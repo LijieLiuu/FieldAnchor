@@ -1,790 +1,455 @@
+import Foundation
+import Observation
 import QuartzCore
-import RealityKit
 import SwiftUI
 
-private struct MetricsSample {
-    let timestamp: TimeInterval
-    let positionDeltaMeters: Float
-    let yawDeltaDegrees: Float
-}
+@MainActor @Observable
+final class AppModel {
+    static let immersiveSpaceID = "FieldAnchor.Space"
+    private(set) var mode: TrackingInputMode = .replayScenario
+    private(set) var scenario: TrackingScenario? = .hiddenStop
+    private(set) var replay: PreparedReplay
+    private(set) var analysis: ReplayAnalysis
+    private(set) var transport: Transport
+    private(set) var frame: ReplayFrame
+    private(set) var movie: MoviePlayback?
+    private(set) var live: LiveTracking
+    private(set) var metrics = LiveDiagnostics.Snapshot()
+    @ObservationIgnored private var diagnostics = LiveDiagnostics()
+    private(set) var parameters = StabilizerParameters.defaults
+    private(set) var title = TrackingScenario.hiddenStop.label
+    private(set) var results: [ValidationResult] = []
+    private(set) var evaluating = false
+    var camera: StageCamera
+    var options = StageOptions()
+    var debug = DebugOptions()
+    var showVideo = true
+    var originalVideo = false
+    var manualVisible = true
+    var issue: String?
+    var replacingTake = false
+    var probeHint: String?
+    let files = StudioFiles()
+    @ObservationIgnored private var manual = ManualTrackingDriver(at: CACurrentMediaTime())
+    @ObservationIgnored private var display: DisplayDriver?
+    @ObservationIgnored private var evaluation: Task<Void, Never>?
+    @ObservationIgnored private var suspended = false
+    @ObservationIgnored private var windows: [UUID: Bool] = [:]
+    @ObservationIgnored private var previousTime: Double?
+    @ObservationIgnored private var nextPin = 0
+    @ObservationIgnored private var lastIdentity: UUID?
 
-private struct ValidationRunAccumulator {
-    var sampleCount = 0
-    var positionDeltaSum: Float = 0
-    var maxPositionDeltaMeters: Float = 0
-    var maxYawDeltaDegrees: Float = 0
-    var stateTransitionCount = 0
-    var yawRejectCount = 0
-    var temporaryLossCount = 0
-    var lostCount = 0
-}
-
-@MainActor
-final class AppModel: ObservableObject {
-    static let immersiveSpaceID = "TrackingImmersiveSpace"
-    static let maxTimelineEvents = 12
-    static let metricsWindowDuration: TimeInterval = 8.0
-
-    @Published var inputMode: TrackingInputMode = .replayScenario
-    @Published var selectedScenario: TrackingScenario = .steadyOrbit
-    @Published var validationMode: ValidationMode = .normalField
-    @Published var debugOptions = DebugOptions()
-    @Published var manualObjectVisible = true
-    @Published var stabilizerParameters = StabilizerParameters.defaults
-    @Published private(set) var replayPlaybackState = ReplayPlaybackState.defaults
-    @Published private(set) var appliedPreset: StabilizerPreset? = .balanced
-    @Published private(set) var debugSnapshot = TrackingDebugSnapshot.empty(
-        mode: .replayScenario,
-        scenarioName: TrackingScenario.steadyOrbit.label
-    )
-    @Published private(set) var runtimeSummary = TrackingRuntimeSummary.initial(mode: .replayScenario)
-    @Published private(set) var stabilizedState = StabilizedTrackedState.notSeen(kind: .box)
-    @Published private(set) var metricsSnapshot = TrackingMetricsSnapshot.empty(
-        windowDurationSeconds: 8.0
-    )
-    @Published private(set) var trackingTimeline: [TrackingEvent] = []
-    @Published private(set) var validationSuiteStatus = ValidationSuiteStatus.idle
-    @Published private(set) var validationResults: [ValidationRunResult] = []
-    @Published private(set) var validationOverview = ValidationOverview.empty
-    @Published private(set) var validationAttentionResults: [ValidationRunResult] = []
-    @Published private(set) var validationPresetSummaries: [ValidationPresetSummary] = []
-    @Published private(set) var validationRecommendation = "Run the validation suite to compare presets automatically."
-    @Published private(set) var validationReportText = "Run the validation suite to generate a readable validation report."
-    @Published private(set) var fieldVisualSourceName = "Loading field asset..."
-
-    let sceneRootEntity = Entity()
-    private static let objectTrackingActivationDelay: Duration = .milliseconds(700)
-
-    private let referenceCatalog = ReferenceObjectCatalog()
-    private lazy var trackingCoordinator = TrackingCoordinator(referenceCatalog: referenceCatalog)
-    private lazy var objectTrackingInputSource = ObjectTrackingInputSource(trackingCoordinator: trackingCoordinator)
-    private let manualInputSource = ManualScriptedInputSource()
-    private let replayInputSource = ReplayScenarioInputSource()
-    private var trackingStabilizer: TrackingStabilizer
-    private let fieldRenderer = FieldRenderer()
-
-    private var immersiveSpaceOpened = false
-    private var runtimeLoopTask: Task<Void, Never>?
-    private var inputClockOrigin: TimeInterval?
-    private var lastTickTime: TimeInterval?
-    private var metricsSamples: [MetricsSample] = []
-    private var metricsEvents: [TrackingEvent] = []
-    private var validationDefinitions: [ValidationRunDefinition] = []
-    private var validationCurrentIndex = 0
-    private var validationSuiteStartTime: TimeInterval?
-    private var validationAccumulator: ValidationRunAccumulator?
+    #if os(visionOS)
+    enum Presentation { case closed, opening, open, closing }
+    var hasWindow: Bool { !windows.isEmpty }
+    var compact = true
+    var space = Presentation.closed
+    let renderer = FieldRenderer()
+    let provider = TrackingCoordinator()
+    var reference: TrackedObjectKind?
+    var highRate = false
+    var analytic = true
+    var assetStatus = "Load the immersive scene to inspect the asset."
+    @ObservationIgnored private var sceneInstalled = false
+    #endif
 
     init() {
-        trackingStabilizer = TrackingStabilizer(parameters: .defaults)
-        sceneRootEntity.name = "SceneRoot"
-        sceneRootEntity.addChild(fieldRenderer.rootEntity)
-        refreshRuntimeSummary()
+        // A fixed, in-process fixture covered by all preset tests. File inputs
+        // always go through a throwing decoder before they reach this type.
+        let take = try! TrackingScenario.hiddenStop.makeTake()
+        let initial = PreparedReplay(take)
+        replay = initial
+        analysis = ReplayAnalysis(initial)
+        transport = Transport(duration: initial.duration)
+        frame = initial.sample(at: 0)
+        camera = StageCamera(take: take)
+        live = LiveTracking(parameters: .defaults)
     }
 
-    deinit {
-        runtimeLoopTask?.cancel()
-    }
-
-    func activate(openImmersiveSpace: OpenImmersiveSpaceAction) async {
-        await fieldRenderer.loadPreferredFieldVisualIfNeeded()
-        fieldVisualSourceName = fieldRenderer.fieldVisualSourceName
-
-        if immersiveSpaceOpened == false {
-            _ = await openImmersiveSpace(id: Self.immersiveSpaceID)
-            immersiveSpaceOpened = true
+    var preset: StabilizerPreset? { StabilizerPreset.allCases.first { $0.parameters == parameters } }
+    var playing: Bool { mode == .replayScenario && (movie?.playing ?? transport.playing) }
+    var rate: Double { movie?.rate ?? transport.rate }
+    var isReplay: Bool { mode == .replayScenario }
+    var isHardware: Bool { mode == .objectTracking }
+    var source: String {
+        switch mode {
+        case .manualScripted: "Scripted"
+        case .objectTracking: "ARKit"
+        case .replayScenario: replay.take.source == .synthetic ? "Synthetic" : "Recorded"
         }
-
-        await startRuntimeLoopIfNeeded()
     }
 
-    func sceneInstalled() {
-        fieldRenderer.update(
-            state: stabilizedState,
-            debugOptions: debugOptions,
-            runtimeSummary: runtimeSummary,
-            validationMode: validationMode,
-            now: CACurrentMediaTime()
-        )
+    func connectWindow(_ id: UUID, autoplay: Bool) {
+        windows[id] = true
+        if display == nil { appear(autoplay: autoplay) }
+        else if suspended { resume() }
     }
 
-    func startRuntimeLoopIfNeeded() async {
-        guard runtimeLoopTask == nil else {
+    func window(_ id: UUID, active: Bool) {
+        guard windows[id] != nil else { return }
+        windows[id] = active
+        if windows.values.contains(true) { resume() }
+        else { suspend() }
+    }
+
+    func disconnectWindow(_ id: UUID) -> Bool {
+        windows[id] = nil
+        guard windows.isEmpty else {
+            if !windows.values.contains(true) { suspend() }
+            return false
+        }
+        disappear()
+        return true
+    }
+
+    func appear(autoplay: Bool) {
+        guard display == nil else { return }
+        let driver = DisplayDriver { [weak self] now in self?.tick(at: now) }
+        display = driver
+        driver.start()
+        suspended = false
+        if autoplay && isReplay && !playing { play() }
+        tick(at: CACurrentMediaTime(), force: true)
+    }
+
+    func disappear() {
+        suspend()
+        display?.stop()
+        display = nil
+        cancelEvaluation()
+        files.cancel()
+        detachMovie()
+    }
+
+    func suspend() {
+        guard !suspended else { return }
+        pause()
+        suspended = true
+        display?.paused = true
+        #if os(visionOS)
+        provider.stop()
+        renderer.reset()
+        #endif
+        clearLive()
+    }
+
+    func resume() {
+        guard suspended else { return }
+        suspended = false
+        display?.paused = false
+        restartInput()
+    }
+
+    func select(_ input: TrackingInputMode) {
+        guard mode != input, canChangeSource() else { return }
+        pause()
+        mode = input
+        clearProbes()
+        restartInput()
+    }
+
+    private func canChangeSource() -> Bool {
+        guard !live.recordingActive else {
+            issue = "Stop recording before switching takes."
+            return false
+        }
+        return true
+    }
+
+    func select(_ scenario: TrackingScenario, preservingTime: Bool = false) {
+        guard canChangeSource() else { return }
+        do {
+            let take = try scenario.makeTake(parameters: parameters)
+            let time = preservingTime && isReplay ? frame.time : 0
+            let start = preservingTime ? playing : true
+            let priorCamera = camera
+            let priorPins = options.probes
+            let section = options.showSection
+            let next = nextPin
+            install(PreparedReplay(take), name: scenario.label, scenario: scenario, time: time, play: start)
+            if preservingTime {
+                // Keep projection and object-space landmarks fixed for A/B comparisons.
+                camera = priorCamera
+                options.probes = priorPins
+                options.showSection = section
+                nextPin = next
+            }
+        } catch { issue = error.localizedDescription }
+    }
+
+    func install(_ prepared: PreparedReplay, name: String, scenario: TrackingScenario? = nil,
+                 time: Double = 0, play: Bool = false, file: ScopedFile? = nil,
+                 format: TakeMovie.Format = .standard, analysis precomputed: ReplayAnalysis? = nil) {
+        guard canChangeSource() else { return }
+        pause()
+        movie?.close()
+        movie = nil
+        let previousRate = transport.rate
+        let loops = transport.loops
+        mode = .replayScenario
+        self.scenario = scenario
+        title = name
+        replay = prepared
+        frame = prepared.sample(at: time)
+        analysis = precomputed ?? ReplayAnalysis(prepared)
+        parameters = prepared.parameters
+        camera = StageCamera(take: prepared.take)
+        clearProbes()
+        options.showSection = false
+        transport = Transport(duration: prepared.duration)
+        transport.loops = loops
+        if let file { movie = MoviePlayback(file: file, duration: prepared.duration, format: format) }
+        showVideo = true
+        originalVideo = false
+        restartInput()
+        setRate(previousRate)
+        if time != 0 { seek(time) }
+        if play { self.play() }
+    }
+
+    func detachMovie() {
+        guard let movie else { return }
+        let time = movie.time
+        movie.close()
+        self.movie = nil
+        originalVideo = false
+        transport.seek(to: time, at: CACurrentMediaTime())
+    }
+
+    func apply(_ updated: StabilizerParameters) {
+        guard updated.isValid, updated != parameters else { return }
+        guard !live.recordingActive else { issue = "Stop recording before changing the filter."; return }
+        parameters = updated
+        replay = PreparedReplay(replay.take, parameters: updated)
+        analysis = ReplayAnalysis(replay)
+        if !isReplay { clearLive() }
+        resetRendering()
+        tick(at: CACurrentMediaTime(), force: true)
+    }
+
+    func play() {
+        guard isReplay, !suspended else { return }
+        if let movie { movie.play() } else { transport.play(at: CACurrentMediaTime()) }
+        display?.paused = false
+    }
+
+    func pause() {
+        let now = CACurrentMediaTime()
+        movie?.pause()
+        transport.pause(at: now)
+        tick(at: now, force: true)
+    }
+
+    func seek(_ time: Double) {
+        guard isReplay, time.isFinite else { return }
+        let now = CACurrentMediaTime()
+        // Seeking to the right edge should hold the last pose, even when looping.
+        if time >= replay.duration { pause() }
+        if let movie {
+            display?.paused = false
+            movie.seek(time)
+        } else { transport.seek(to: time, at: now) }
+        resetRendering()
+        tick(at: now, force: true)
+    }
+
+    func step(_ direction: Int) {
+        guard isReplay, !suspended else { return }
+        pause()
+        var index = frame.index
+        if direction > 0 { index += 1 }
+        else if abs(replay.take.frames[index].seconds - frame.time) < 0.0001 { index -= 1 }
+        seek(replay.take.frames[min(replay.take.frames.count - 1, max(0, index))].seconds)
+    }
+
+    func setRate(_ value: Double) {
+        let now = CACurrentMediaTime()
+        transport.setRate(value, at: now)
+        movie?.setRate(value)
+    }
+
+    func toggleLoop() {
+        let now = CACurrentMediaTime()
+        transport.seek(to: transport.time(at: now), at: now)
+        transport.loops.toggle()
+    }
+
+    func resetView() {
+        camera = isReplay ? StageCamera(take: replay.take) :
+            StageCamera(focus: SpatialTake.stageOrigin + SIMD3(0, 0.06, 0), distance: 1.04)
+    }
+
+    func pin(_ candidate: FieldProbe?) {
+        guard frame.state.trackingState == .tracked, let candidate else {
+            probeHint = "Choose a tracked point inside the section and away from the center."
             return
         }
-
-        await resetActiveInputSource(resetTimeline: true, resetClock: true)
-
-        runtimeLoopTask = Task { [weak self] in
-            guard let self else {
-                return
-            }
-
-            while Task.isCancelled == false {
-                await self.tick(now: CACurrentMediaTime())
-                try? await Task.sleep(for: .milliseconds(33))
-            }
-        }
-    }
-
-    func setInputMode(_ mode: TrackingInputMode) {
-        guard inputMode != mode else {
-            return
-        }
-
-        inputMode = mode
-        if mode != .replayScenario {
-            replayPlaybackState = ReplayPlaybackState.defaults
-        }
-
-        Task { [weak self] in
-            guard let self else {
-                return
-            }
-
-            await self.resetActiveInputSource(resetTimeline: true, resetClock: true)
-            await self.tick(now: CACurrentMediaTime())
-        }
-    }
-
-    func setScenario(_ scenario: TrackingScenario) {
-        guard selectedScenario != scenario else {
-            return
-        }
-
-        selectedScenario = scenario
-        replayInputSource.scenario = scenario
-        restartReplayState(resetInputClock: false)
-
-        Task { [weak self] in
-            guard let self else {
-                return
-            }
-            await self.tick(now: CACurrentMediaTime())
-        }
-    }
-
-    func setValidationMode(_ mode: ValidationMode) {
-        validationMode = mode
-    }
-
-    func startValidationSuite() {
-        validationDefinitions = Self.makeValidationDefinitions()
-        validationResults.removeAll()
-        validationOverview = .empty
-        validationAttentionResults = []
-        validationPresetSummaries = []
-        validationReportText = "Validation suite is running. The report will appear when the full matrix completes."
-        validationRecommendation = "Validation suite is running."
-        validationCurrentIndex = 0
-        validationSuiteStartTime = CACurrentMediaTime()
-
-        inputMode = .replayScenario
-        validationMode = .diagnosticsOnly
-        replayInputSource.scenario = selectedScenario
-
-        beginValidationRun(at: 0)
-    }
-
-    func stopValidationSuite() {
-        validationDefinitions.removeAll()
-        validationAccumulator = nil
-        validationCurrentIndex = 0
-        validationSuiteStartTime = nil
-        validationSuiteStatus = .idle
-        refreshValidationPresentation()
-        validationRecommendation = "Validation suite stopped."
-    }
-
-    func toggleReplayPlayback() {
-        guard inputMode == .replayScenario else {
-            return
-        }
-        replayPlaybackState.isPlaying.toggle()
-    }
-
-    func restartReplay() {
-        restartReplayState(resetInputClock: false)
-    }
-
-    func setReplaySpeed(_ speedMultiplier: Double) {
-        replayPlaybackState.speedMultiplier = speedMultiplier
-    }
-
-    func applyPreset(_ preset: StabilizerPreset) {
-        stabilizerParameters = preset.parameters
-        trackingStabilizer.parameters = preset.parameters
-        appliedPreset = preset
-    }
-
-    func resetParametersToDefaults() {
-        stabilizerParameters = .defaults
-        trackingStabilizer.parameters = .defaults
-        appliedPreset = .balanced
-    }
-
-    func updateStabilizerParameters(_ update: (inout StabilizerParameters) -> Void) {
-        var nextParameters = stabilizerParameters
-        update(&nextParameters)
-        stabilizerParameters = nextParameters
-        trackingStabilizer.parameters = nextParameters
-        appliedPreset = nil
-    }
-
-    private func tick(now: TimeInterval) async {
-        let deltaTime = max(now - (lastTickTime ?? now), 0)
-        lastTickTime = now
-
-        manualInputSource.isEnabled = manualObjectVisible
-        replayInputSource.scenario = selectedScenario
-        trackingStabilizer.parameters = stabilizerParameters
-
-        if inputMode == .replayScenario, replayPlaybackState.isPlaying {
-            replayPlaybackState.elapsedSeconds += deltaTime * replayPlaybackState.speedMultiplier
-        }
-
-        let rawObservation = await currentRawObservation(at: now)
-        let decision = rawObservation.map { trackingStabilizer.ingest($0) } ?? trackingStabilizer.miss(at: now)
-        let stepResult = summarize(trackingStabilizer.sample(at: now), decision: decision)
-        stabilizedState = stepResult.state
-
-        fieldRenderer.update(
-            state: stabilizedState,
-            debugOptions: debugOptions,
-            runtimeSummary: runtimeSummary,
-            validationMode: validationMode,
-            now: now
-        )
-
-        appendTimelineEvents(stepResult.events)
-        accumulateMetrics(from: stepResult, now: now)
-        advanceValidationSuite(with: stepResult, now: now)
-        refreshRuntimeSummary()
-        debugSnapshot = enrich(
-            snapshot: stepResult.debugSnapshot,
-            fieldOpacity: fieldRenderer.currentOpacity
-        )
-        metricsSnapshot = makeMetricsSnapshot()
-    }
-
-    private func summarize(_ state: StabilizedTrackedState, decision: TrackingDecision) -> TrackingStepResult {
-        let now = state.timestamp
-        let raw = state.rawWorldTransform
-        let display = state.displayWorldTransform
-        var events: [TrackingEvent] = []
-        if state.trackingState != stabilizedState.trackingState {
-            events.append(TrackingEvent(timestamp: now, title: "State Transition",
-                detail: "\(stabilizedState.trackingState.label) -> \(state.trackingState.label)"))
-        }
-        if decision == .yawRejected || decision == .outlier {
-            let title = decision == .outlier ? "Position Jump Rejected" : "Yaw Flip Rejected"
-            events.append(TrackingEvent(timestamp: now, title: title, detail: "Waiting for consistent observations."))
-        }
-        let snapshot = TrackingDebugSnapshot(
-            rawPosition: raw.translation, displayPosition: display.translation,
-            rawYawDegrees: radiansToDegrees(raw.yawRadians), displayYawDegrees: radiansToDegrees(display.yawRadians),
-            rawDisplayPositionDeltaMeters: simd_distance(raw.translation, display.translation),
-            rawDisplayYawDeltaDegrees: abs(radiansToDegrees(shortestAngleDifference(from: raw.yawRadians, to: display.yawRadians))),
-            lastSeenAgeSeconds: state.lastSeenTimestamp.map { now - $0 }, lifecycleState: state.trackingState,
-            activeScenarioName: selectedScenario.label, isSyntheticInput: inputMode.isSynthetic,
-            fieldOpacity: fieldRenderer.currentOpacity, replayElapsedSeconds: replayPlaybackState.elapsedSeconds
-        )
-        return TrackingStepResult(state: state, debugSnapshot: snapshot, events: events)
-    }
-
-    private func currentRawObservation(at now: TimeInterval) async -> RawTrackedObservation? {
-        let elapsedTime: TimeInterval
-        if inputMode == .replayScenario {
-            elapsedTime = replayPlaybackState.elapsedSeconds
+        probeHint = nil
+        if options.probes.count < 2 {
+            options.probes.append(candidate)
         } else {
-            let clockOrigin = inputClockOrigin ?? now
-            elapsedTime = now - clockOrigin
-        }
-        return await activeInputSource.observation(at: elapsedTime, absoluteTime: now)
-    }
-
-    private var activeInputSource: TrackingInputSource {
-        switch inputMode {
-        case .manualScripted:
-            return manualInputSource
-        case .replayScenario:
-            return replayInputSource
-        case .objectTracking:
-            return objectTrackingInputSource
+            options.probes[nextPin] = candidate
+            nextPin = 1 - nextPin
         }
     }
 
-    private func resetActiveInputSource(resetTimeline: Bool, resetClock: Bool) async {
-        await manualInputSource.deactivate()
-        await replayInputSource.deactivate()
-        await objectTrackingInputSource.deactivate()
-
-        if resetTimeline {
-            trackingTimeline.removeAll()
-            metricsEvents.removeAll()
-            metricsSamples.removeAll()
-            metricsSnapshot = TrackingMetricsSnapshot.empty(windowDurationSeconds: Self.metricsWindowDuration)
-        }
-        if resetClock {
-            let currentTime = CACurrentMediaTime()
-            inputClockOrigin = currentTime
-            lastTickTime = currentTime
-            if inputMode == .replayScenario {
-                replayPlaybackState = ReplayPlaybackState.defaults
-            }
-        }
-
-        trackingStabilizer.reset(for: .box)
-        if inputMode == .objectTracking {
-            try? await Task.sleep(for: Self.objectTrackingActivationDelay)
-        }
-        await activeInputSource.activate()
+    func clearProbes() {
+        options.probes = []
+        nextPin = 0
+        probeHint = nil
     }
 
-    private func appendTimelineEvents(_ events: [TrackingEvent]) {
-        guard events.isEmpty == false else {
-            return
-        }
-
-        trackingTimeline = Array((events.reversed() + trackingTimeline).prefix(Self.maxTimelineEvents))
-    }
-
-    private func refreshRuntimeSummary() {
-        runtimeSummary = TrackingRuntimeSummary(
-            inputMode: inputMode,
-            referenceAssetNames: referenceCatalog.descriptorAvailabilitySummary(),
-            providerState: trackingCoordinator.status.providerState,
-            authorizationState: trackingCoordinator.status.authorizationState,
-            latestError: trackingCoordinator.status.latestError,
-            objectTrackingSupported: trackingCoordinator.status.objectTrackingSupported,
-            activeScenarioName: inputMode == .replayScenario ? selectedScenario.label : "n/a",
-            isSyntheticInput: inputMode.isSynthetic,
-            validationMode: validationMode
-        )
-    }
-
-    private func enrich(snapshot: TrackingDebugSnapshot, fieldOpacity: Float) -> TrackingDebugSnapshot {
-        TrackingDebugSnapshot(
-            rawPosition: snapshot.rawPosition,
-            displayPosition: snapshot.displayPosition,
-            rawYawDegrees: snapshot.rawYawDegrees,
-            displayYawDegrees: snapshot.displayYawDegrees,
-            rawDisplayPositionDeltaMeters: snapshot.rawDisplayPositionDeltaMeters,
-            rawDisplayYawDeltaDegrees: snapshot.rawDisplayYawDeltaDegrees,
-            lastSeenAgeSeconds: snapshot.lastSeenAgeSeconds,
-            lifecycleState: snapshot.lifecycleState,
-            activeScenarioName: inputMode == .replayScenario ? selectedScenario.label : "n/a",
-            isSyntheticInput: inputMode.isSynthetic,
-            fieldOpacity: fieldOpacity,
-            replayElapsedSeconds: inputMode == .replayScenario ? replayPlaybackState.elapsedSeconds : nil
-        )
-    }
-
-    private func restartReplayState(resetInputClock: Bool) {
-        trackingTimeline.removeAll()
-        metricsEvents.removeAll()
-        metricsSamples.removeAll()
-        metricsSnapshot = TrackingMetricsSnapshot.empty(windowDurationSeconds: Self.metricsWindowDuration)
-        replayPlaybackState = ReplayPlaybackState.defaults
-        trackingStabilizer.reset(for: .box)
-        if resetInputClock {
-            inputClockOrigin = CACurrentMediaTime()
-        }
-        lastTickTime = CACurrentMediaTime()
-    }
-
-    private func accumulateMetrics(from stepResult: TrackingStepResult, now: TimeInterval) {
-        metricsSamples.append(
-            MetricsSample(
-                timestamp: now,
-                positionDeltaMeters: stepResult.debugSnapshot.rawDisplayPositionDeltaMeters,
-                yawDeltaDegrees: stepResult.debugSnapshot.rawDisplayYawDeltaDegrees
-            )
-        )
-        metricsEvents.append(contentsOf: stepResult.events)
-
-        let cutoff = now - Self.metricsWindowDuration
-        metricsSamples.removeAll { $0.timestamp < cutoff }
-        metricsEvents.removeAll { $0.timestamp < cutoff }
-    }
-
-    private func makeMetricsSnapshot() -> TrackingMetricsSnapshot {
-        guard metricsSamples.isEmpty == false else {
-            return TrackingMetricsSnapshot.empty(windowDurationSeconds: Self.metricsWindowDuration)
-        }
-
-        let positionValues = metricsSamples.map(\.positionDeltaMeters)
-        let yawValues = metricsSamples.map(\.yawDeltaDegrees)
-        let averagePosition = positionValues.reduce(0, +) / Float(positionValues.count)
-        let transitionCount = metricsEvents.filter { $0.title == "State Transition" }.count
-        let yawRejectCount = metricsEvents.filter { $0.title == "Yaw Flip Rejected" }.count
-        let temporaryLossCount = metricsEvents.filter {
-            guard $0.title == "State Transition",
-                  let (_, newState) = parseStateTransition(from: $0.detail) else {
-                return false
-            }
-
-            return newState == .temporarilyLost
-        }.count
-
-        return TrackingMetricsSnapshot(
-            windowDurationSeconds: Self.metricsWindowDuration,
-            sampleCount: metricsSamples.count,
-            maxPositionDeltaMeters: positionValues.max() ?? 0,
-            averagePositionDeltaMeters: averagePosition,
-            maxYawDeltaDegrees: yawValues.max() ?? 0,
-            temporaryLossCount: temporaryLossCount,
-            recentTransitionCount: transitionCount,
-            yawRejectCount: yawRejectCount
-        )
-    }
-
-    private func advanceValidationSuite(with stepResult: TrackingStepResult, now: TimeInterval) {
-        guard validationDefinitions.isEmpty == false,
-              validationCurrentIndex < validationDefinitions.count else {
-            return
-        }
-
-        let definition = validationDefinitions[validationCurrentIndex]
-        updateValidationStatus(now: now)
-        accumulateValidation(stepResult.events, snapshot: stepResult.debugSnapshot)
-
-        guard replayPlaybackState.elapsedSeconds >= definition.durationSeconds else {
-            return
-        }
-
-        finalizeValidationRun(definition: definition)
-    }
-
-    private func accumulateValidation(_ events: [TrackingEvent], snapshot: TrackingDebugSnapshot) {
-        guard var accumulator = validationAccumulator else {
-            return
-        }
-
-        accumulator.sampleCount += 1
-        accumulator.positionDeltaSum += snapshot.rawDisplayPositionDeltaMeters
-        accumulator.maxPositionDeltaMeters = max(accumulator.maxPositionDeltaMeters, snapshot.rawDisplayPositionDeltaMeters)
-        accumulator.maxYawDeltaDegrees = max(accumulator.maxYawDeltaDegrees, snapshot.rawDisplayYawDeltaDegrees)
-
-        for event in events {
-            switch event.title {
-            case "State Transition":
-                accumulator.stateTransitionCount += 1
-                if let (_, newState) = parseStateTransition(from: event.detail),
-                   newState == .temporarilyLost {
-                    accumulator.temporaryLossCount += 1
-                }
-                if let (_, newState) = parseStateTransition(from: event.detail),
-                   newState == .lost {
-                    accumulator.lostCount += 1
-                }
-            case "Yaw Flip Rejected":
-                accumulator.yawRejectCount += 1
-            default:
-                break
-            }
-        }
-
-        validationAccumulator = accumulator
-    }
-
-    private func beginValidationRun(at index: Int) {
-        guard validationDefinitions.indices.contains(index) else {
-            completeValidationSuite()
-            return
-        }
-
-        let definition = validationDefinitions[index]
-        validationCurrentIndex = index
-        validationAccumulator = ValidationRunAccumulator()
-        selectedScenario = definition.scenario
-        replayInputSource.scenario = definition.scenario
-        applyPreset(definition.preset)
-        restartReplayState(resetInputClock: false)
-        updateValidationStatus(now: CACurrentMediaTime())
-    }
-
-    private func finalizeValidationRun(definition: ValidationRunDefinition) {
-        guard let accumulator = validationAccumulator else {
-            return
-        }
-
-        let averagePosition = accumulator.sampleCount > 0
-            ? accumulator.positionDeltaSum / Float(accumulator.sampleCount)
-            : 0
-        let verdict = verdict(for: definition, accumulator: accumulator, averagePosition: averagePosition)
-        let result = ValidationRunResult(
-            scenario: definition.scenario,
-            preset: definition.preset,
-            durationSeconds: definition.durationSeconds,
-            averagePositionDeltaMeters: averagePosition,
-            maxPositionDeltaMeters: accumulator.maxPositionDeltaMeters,
-            maxYawDeltaDegrees: accumulator.maxYawDeltaDegrees,
-            stateTransitionCount: accumulator.stateTransitionCount,
-            yawRejectCount: accumulator.yawRejectCount,
-            temporaryLossCount: accumulator.temporaryLossCount,
-            lostCount: accumulator.lostCount,
-            verdict: verdict,
-            summary: summary(for: definition, accumulator: accumulator, verdict: verdict)
-        )
-
-        validationResults.append(result)
-        refreshValidationPresentation()
-        validationAccumulator = nil
-
-        let nextIndex = validationCurrentIndex + 1
-        if nextIndex < validationDefinitions.count {
-            beginValidationRun(at: nextIndex)
+    func toggleRecord(replace: Bool = false) {
+        guard isHardware, !suspended else { return }
+        let now = CACurrentMediaTime()
+        if live.recordingActive {
+            live.stopRecording(at: now)
+        } else if live.recording != nil && !replace {
+            replacingTake = true
+        } else if live.filter.sample(at: now).trackingState == .tracked {
+            live.arm(at: now)
         } else {
-            completeValidationSuite()
+            issue = "Wait for a tracked pose before starting a recording."
         }
     }
 
-    private func completeValidationSuite() {
-        replayPlaybackState.isPlaying = false
-        validationCurrentIndex = validationDefinitions.count
-        validationAccumulator = nil
-        validationDefinitions.removeAll()
-        validationSuiteStatus = ValidationSuiteStatus(
-            phase: .completed,
-            currentRunIndex: validationResults.count,
-            totalRuns: validationResults.count,
-            currentScenarioName: "n/a",
-            currentPresetName: "n/a",
-            currentRunElapsed: 0,
-            totalElapsed: (validationSuiteStartTime.map { CACurrentMediaTime() - $0 }) ?? 0,
-            summary: "Validation suite completed."
-        )
-        refreshValidationPresentation()
-        validationRecommendation = makeValidationRecommendation()
-    }
-
-    private func updateValidationStatus(now: TimeInterval) {
-        guard validationDefinitions.isEmpty == false,
-              validationCurrentIndex < validationDefinitions.count else {
-            return
-        }
-
-        let definition = validationDefinitions[validationCurrentIndex]
-        validationSuiteStatus = ValidationSuiteStatus(
-            phase: .running,
-            currentRunIndex: validationCurrentIndex + 1,
-            totalRuns: validationDefinitions.count,
-            currentScenarioName: definition.scenario.label,
-            currentPresetName: definition.preset.label,
-            currentRunElapsed: replayPlaybackState.elapsedSeconds,
-            totalElapsed: validationSuiteStartTime.map { now - $0 } ?? 0,
-            summary: "Running \(definition.scenario.label) with \(definition.preset.label)."
-        )
-    }
-
-    private func verdict(
-        for definition: ValidationRunDefinition,
-        accumulator: ValidationRunAccumulator,
-        averagePosition: Float
-    ) -> ValidationRunVerdict {
-        switch definition.scenario {
-        case .yawFlipStress:
-            return accumulator.yawRejectCount > 0 ? .pass : .attention
-        case .temporaryLoss:
-            return accumulator.temporaryLossCount > 0 && accumulator.lostCount == 0 ? .pass : .attention
-        case .hardLoss, .hiddenMotion, .hiddenStop:
-            return accumulator.lostCount > 0 ? .pass : .attention
-        case .reacquireOffset:
-            return averagePosition < 0.080 ? .pass : .attention
-        case .steadyOrbit, .microJitter:
-            return averagePosition < 0.050 && accumulator.maxYawDeltaDegrees < 35 ? .pass : .attention
+    func evaluate() {
+        guard !evaluating else { return }
+        evaluating = true
+        evaluation = Task { [weak self] in
+            do {
+                let rows = try await ValidationResult.runAll()
+                try Task.checkCancellation()
+                self?.results = rows
+            } catch is CancellationError { return }
+            catch { self?.issue = error.localizedDescription }
+            self?.evaluating = false
         }
     }
 
-    private func summary(
-        for definition: ValidationRunDefinition,
-        accumulator: ValidationRunAccumulator,
-        verdict: ValidationRunVerdict
-    ) -> String {
-        switch definition.scenario {
-        case .yawFlipStress:
-            return "\(verdict.label): \(accumulator.yawRejectCount) yaw flips rejected."
-        case .temporaryLoss:
-            return "\(verdict.label): temporary loss count \(accumulator.temporaryLossCount), lost count \(accumulator.lostCount)."
-        case .hardLoss, .hiddenMotion, .hiddenStop:
-            return "\(verdict.label): lost count \(accumulator.lostCount)."
-        case .reacquireOffset:
-            return "\(verdict.label): \(accumulator.stateTransitionCount) state transitions during offset reacquisition."
-        case .steadyOrbit, .microJitter:
-            return "\(verdict.label): max yaw delta \(String(format: "%.1f", accumulator.maxYawDeltaDegrees))°."
+    func cancelEvaluation() {
+        evaluation?.cancel()
+        evaluation = nil
+        evaluating = false
+    }
+
+    func restartInput() {
+        clearLive()
+        manual = ManualTrackingDriver(at: CACurrentMediaTime())
+        resetRendering()
+        resetView()
+        #if os(visionOS)
+        provider.stop()
+        if isHardware && sceneInstalled && !suspended {
+            provider.start(kind: reference, highRate: highRate, receive: { [weak self] event in
+                self?.receive(event)
+            }, onInterrupt: { [weak self] in
+                self?.clearLive()
+                self?.resetRendering()
+            })
+        }
+        #endif
+        display?.paused = suspended
+        tick(at: CACurrentMediaTime(), force: true)
+    }
+
+    private func receive(_ event: SensorEvent) {
+        let prior = live.count
+        live.consume(event)
+        guard prior != live.count else { return }
+        let timestamp = switch event {
+        case .update(let observation): observation.timestamp
+        case .removed(_, let time): time
+        }
+        diagnostics.record(live.decision, at: timestamp)
+        if lastIdentity != live.filter.activeID {
+            lastIdentity = live.filter.activeID
+            clearProbes()
+            resetRendering()
         }
     }
 
-    private func makeValidationRecommendation() -> String {
-        let ranked = rankedValidationPresets()
-        guard let best = ranked.first else {
-            return "No validation results available."
+    private func clearLive() {
+        replacingTake = false
+        diagnostics = LiveDiagnostics()
+        metrics = .init()
+        live.clearSource(at: CACurrentMediaTime(), parameters: parameters)
+        lastIdentity = nil
+        if !isReplay {
+            clearProbes()
+            frame = live.sample(at: CACurrentMediaTime(), relative: isHardware)
         }
-        return "Best overall preset: \(best.0.label). Compare detailed run results below before changing hardware settings."
     }
 
-    private func parseStateTransition(from detail: String) -> (TrackingLifecycleState, TrackingLifecycleState)? {
-        let parts = detail.components(separatedBy: " -> ")
-        guard parts.count == 2,
-              let oldState = lifecycleState(for: parts[0]),
-              let newState = lifecycleState(for: parts[1]) else {
-            return nil
-        }
-
-        return (oldState, newState)
+    private func resetRendering() {
+        previousTime = nil
+        #if os(visionOS)
+        renderer.reset()
+        #endif
     }
 
-    private func lifecycleState(for label: String) -> TrackingLifecycleState? {
-        TrackingLifecycleState.allCases.first { $0.label == label }
-    }
-
-    private func rankedValidationPresets() -> [(StabilizerPreset, Float)] {
-        let grouped = Dictionary(grouping: validationResults, by: \.preset)
-        return grouped.map { preset, results -> (StabilizerPreset, Float) in
-            let score = results.reduce(Float.zero) { partial, result in
-                partial
-                    + result.averagePositionDeltaMeters * 1000
-                    + result.maxPositionDeltaMeters * 400
-                    + result.maxYawDeltaDegrees * 0.7
-                    + Float(result.lostCount * 20 + result.temporaryLossCount * 4)
+    func tick(at now: Double, force: Bool = false) {
+        guard !suspended else { return }
+        if isReplay {
+            movie?.update(loops: transport.loops)
+            if movie?.failed == true {
+                detachMovie()
+                issue = MovieProblem.playback.localizedDescription
             }
-            return (preset, score / Float(results.count))
-        }
-        .sorted { $0.1 < $1.1 }
-    }
-
-    private func refreshValidationPresentation() {
-        guard validationResults.isEmpty == false else {
-            validationOverview = .empty
-            validationAttentionResults = []
-            validationPresetSummaries = []
-            validationReportText = "Run the validation suite to generate a readable validation report."
-            return
-        }
-
-        let passCount = validationResults.filter { $0.verdict == .pass }.count
-        let attentionResults = validationResults.filter { $0.verdict == .attention }
-        let attentionCount = attentionResults.count
-        let totalRuns = validationResults.count
-        let rankedPresets = rankedValidationPresets()
-        let bestPresetName = rankedPresets.first?.0.label ?? "n/a"
-        let primaryConcern = makePrimaryConcern(from: attentionResults)
-
-        validationOverview = ValidationOverview(
-            overallAssessment: makeOverallAssessment(passCount: passCount, attentionCount: attentionCount, totalRuns: totalRuns),
-            bestPresetName: bestPresetName,
-            totalRuns: totalRuns,
-            passCount: passCount,
-            attentionCount: attentionCount,
-            primaryConcern: primaryConcern
-        )
-        validationAttentionResults = attentionResults
-        validationPresetSummaries = StabilizerPreset.allCases.compactMap { preset in
-            let results = validationResults.filter { $0.preset == preset }
-            guard results.isEmpty == false else {
-                return nil
+            let time = movie?.time ?? transport.time(at: now)
+            if movie == nil && time >= replay.duration && !transport.loops && playing {
+                transport.pause(at: now)
             }
-
-            let averagePosition = results.reduce(Float.zero) { $0 + $1.averagePositionDeltaMeters } / Float(results.count)
-            let averageYaw = results.reduce(Float.zero) { $0 + $1.maxYawDeltaDegrees } / Float(results.count)
-            let passCount = results.filter { $0.verdict == .pass }.count
-            let attentionCount = results.count - passCount
-
-            return ValidationPresetSummary(
-                preset: preset,
-                passCount: passCount,
-                attentionCount: attentionCount,
-                averagePositionDeltaMeters: averagePosition,
-                averageMaxYawDeltaDegrees: averageYaw
-            )
-        }
-        validationReportText = makeValidationReport(
-            totalRuns: totalRuns,
-            passCount: passCount,
-            attentionResults: attentionResults,
-            bestPresetName: bestPresetName
-        )
-    }
-
-    private func makeOverallAssessment(passCount: Int, attentionCount: Int, totalRuns: Int) -> String {
-        if attentionCount == 0 {
-            return "Qualified for the current simulator-only phase."
-        }
-        if totalRuns > 0, passCount * 100 / totalRuns >= 80 {
-            return "Mostly qualified for simulator validation. Fix the remaining attention items before moving to hardware."
-        }
-        return "Not yet qualified. Too many attention items remain in the simulator suite."
-    }
-
-    private func makePrimaryConcern(from attentionResults: [ValidationRunResult]) -> String {
-        guard attentionResults.isEmpty == false else {
-            return "No attention items. The current synthetic suite looks stable."
-        }
-
-        let grouped = Dictionary(grouping: attentionResults, by: \.scenario)
-        guard let topIssue = grouped.max(by: { $0.value.count < $1.value.count }) else {
-            return "Attention items exist, but no dominant scenario was detected."
-        }
-
-        return "\(topIssue.key.label) is the main weak point with \(topIssue.value.count) attention run(s)."
-    }
-
-    private func makeValidationReport(
-        totalRuns: Int,
-        passCount: Int,
-        attentionResults: [ValidationRunResult],
-        bestPresetName: String
-    ) -> String {
-        let attentionCount = attentionResults.count
-        let presetLines = validationPresetSummaries.map { summary in
-            "- \(summary.preset.label): \(summary.scoreSummary), avg pos \(summary.formattedAveragePositionDelta), avg max yaw \(summary.formattedAverageMaxYawDelta)"
-        }
-        let attentionLines = attentionResults.isEmpty
-            ? ["- None"]
-            : attentionResults.map { result in
-                "- \(result.scenario.label) / \(result.preset.label): \(result.summary)"
+            if force || frame.time != time || previousTime == nil {
+                if let previousTime, time < previousTime { resetRendering() }
+                previousTime = time
+                frame = replay.sample(at: time)
             }
-        let detailLines = validationResults.map { result in
-            "- \(result.scenario.label) / \(result.preset.label) / \(result.verdict.label): avg pos \(result.formattedAveragePositionDelta), max pos \(result.formattedMaxPositionDelta), max yaw \(result.formattedMaxYawDelta)"
-        }
-
-        return [
-            "# BoxFieldLab Validation Report",
-            "",
-            "Overall assessment: \(validationOverview.overallAssessment)",
-            "Best overall preset: \(bestPresetName)",
-            "Totals: \(passCount) pass, \(attentionCount) attention, \(totalRuns) run(s)",
-            "Primary concern: \(validationOverview.primaryConcern)",
-            "",
-            "## Preset Comparison",
-            presetLines.joined(separator: "\n"),
-            "",
-            "## Attention Items",
-            attentionLines.joined(separator: "\n"),
-            "",
-            "## Detailed Runs",
-            detailLines.joined(separator: "\n")
-        ].joined(separator: "\n")
-    }
-
-    private static func makeValidationDefinitions() -> [ValidationRunDefinition] {
-        let scenarios: [(TrackingScenario, TimeInterval)] = [
-            (.steadyOrbit, 4.5),
-            (.microJitter, 4.5),
-            (.yawFlipStress, 5.5),
-            (.temporaryLoss, 6.0),
-            (.hardLoss, 6.5),
-            (.reacquireOffset, 6.5),
-        ]
-
-        return StabilizerPreset.allCases.flatMap { preset in
-            scenarios.map { scenario, duration in
-                ValidationRunDefinition(
-                    scenario: scenario,
-                    preset: preset,
-                    durationSeconds: duration
-                )
+            if !playing && movie?.target == nil { display?.paused = true }
+        } else {
+            if mode == .manualScripted, let event = manual.event(at: now, visible: manualVisible) {
+                receive(event)
             }
+            if live.needsStop(at: now) { live.endIfNeeded(at: now) }
+            let idle = frame.state.trackingState == .lost || frame.state.trackingState == .notSeen
+            // Keep age and the recording clock moving slowly when the scene is
+            // static. Publish the first valid observation immediately.
+            guard force || live.count != 0 || frame.state.trackingState != .notSeen else { return }
+            if !force && idle && live.count == frame.index && now - frame.time < 0.1 { return }
+            frame = live.sample(at: now, relative: isHardware)
+            if let published = diagnostics.sample(frame) { metrics = published }
         }
     }
+
+    #if os(visionOS)
+    func installed() {
+        guard hasWindow else { return }
+        sceneInstalled = true
+        compact = true
+        space = .open
+        restartInput()
+    }
+
+    func uninstalled() {
+        sceneInstalled = false
+        space = .closed
+        provider.stop()
+        clearLive()
+        renderer.reset()
+    }
+
+    func updateScene() {
+        guard sceneInstalled, !suspended else { return }
+        let now = CACurrentMediaTime()
+        let sample: ReplayFrame
+        if isReplay {
+            sample = replay.sample(at: movie?.time ?? transport.time(at: now))
+        } else {
+            sample = live.sample(at: now, relative: false)
+        }
+        renderer.update(state: sample.state, debugOptions: debug, options: options,
+                        isSynthetic: !isHardware, lossDuration: parameters.temporaryLossDuration,
+                        analytic: analytic || options.showSection, now: sample.time, reference: sample.reference)
+    }
+    #endif
 }

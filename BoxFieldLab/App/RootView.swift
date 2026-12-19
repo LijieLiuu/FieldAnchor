@@ -1,534 +1,377 @@
 import SwiftUI
+import VideoToolbox
 
-struct RootView: View {
-    @EnvironmentObject private var appModel: AppModel
-    @Environment(\.openImmersiveSpace) private var openImmersiveSpace
+enum StudioTheme {
+    static let cyan = Color(red: 0.39, green: 0.9, blue: 0.82)
+    static let amber = Color(red: 1, green: 0.80, blue: 0.52)
+    static let coral = Color(red: 1, green: 0.54, blue: 0.49)
+    static let muted = Color(red: 0.65, green: 0.73, blue: 0.80)
+    static let dark = Color(red: 0.034, green: 0.059, blue: 0.10)
+    static let panel = Color(red: 0.07, green: 0.109, blue: 0.16)
+    static let stroke = Color.white.opacity(0.105)
+    static let body = Font.system(size: 15, weight: .medium)
+    static let small = Font.system(size: 13, weight: .medium)
+    static let tag = Font.system(size: 11, weight: .bold)
+    static let mono = Font.system(size: 13, weight: .medium, design: .monospaced)
+}
 
-    var body: some View {
-        NavigationStack {
-            Form {
-                Section("Runtime") {
-                    Picker(
-                        "Input Source",
-                        selection: Binding(
-                            get: { appModel.inputMode },
-                            set: { appModel.setInputMode($0) }
-                        )
-                    ) {
-                        ForEach(TrackingInputMode.allCases) { mode in
-                            Text(mode.label).tag(mode)
-                        }
-                    }
+struct StudioButton: ButtonStyle {
+    var selected = false
+    var prominent = false
+    var compact = false
+    @Environment(\.isEnabled) private var enabled
 
-                    Picker(
-                        "Validation Mode",
-                        selection: Binding(
-                            get: { appModel.validationMode },
-                            set: { appModel.setValidationMode($0) }
-                        )
-                    ) {
-                        ForEach(ValidationMode.allCases) { mode in
-                            Text(mode.label).tag(mode)
-                        }
-                    }
-
-                    Text(appModel.validationMode.summary)
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-
-                    if appModel.inputMode == .replayScenario {
-                        Picker(
-                            "Scenario",
-                            selection: Binding(
-                                get: { appModel.selectedScenario },
-                                set: { appModel.setScenario($0) }
-                            )
-                        ) {
-                            ForEach(TrackingScenario.allCases) { scenario in
-                                Text(scenario.label).tag(scenario)
-                            }
-                        }
-
-                        Text(appModel.selectedScenario.summary)
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
-
-                        HStack {
-                            Button(appModel.replayPlaybackState.isPlaying ? "Pause" : "Play") {
-                                appModel.toggleReplayPlayback()
-                            }
-                            .buttonStyle(.borderedProminent)
-
-                            Button("Restart") {
-                                appModel.restartReplay()
-                            }
-                            .buttonStyle(.bordered)
-                        }
-
-                        Picker("Playback Speed", selection: replaySpeedBinding) {
-                            Text("0.5x").tag(0.5)
-                            Text("1.0x").tag(1.0)
-                            Text("2.0x").tag(2.0)
-                        }
-
-                        LabeledContent("Replay Status", value: appModel.replayPlaybackState.statusLabel)
-                        LabeledContent("Replay Elapsed", value: appModel.replayPlaybackState.formattedElapsed)
-                    }
-
-                    if appModel.inputMode == .manualScripted {
-                        Toggle(
-                            "Show Manual Box",
-                            isOn: Binding(
-                                get: { appModel.manualObjectVisible },
-                                set: { appModel.manualObjectVisible = $0 }
-                            )
-                        )
-
-                        Text("Manual Scripted is only a smoke test path. Replay Scenario is the preferred simulator workflow.")
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
-                    }
-
-                    if appModel.inputMode == .objectTracking {
-                        Text("Object Tracking requires Vision Pro hardware. Stay in mixed immersive mode so the real box remains visible while ARKit tracking runs.")
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
-                        Text("To detect extra objects, add their matching .referenceObject files under Resources/ReferenceObjects. This build is set up for box, phone, and keyboard.")
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
-                    }
-
-                    LabeledContent("Lifecycle", value: appModel.stabilizedState.trackingState.label)
-                    LabeledContent("Synthetic Input", value: appModel.runtimeSummary.isSyntheticInput ? "Yes" : "No")
-                    LabeledContent("Active Scenario", value: appModel.runtimeSummary.activeScenarioName)
-                    LabeledContent("Reference Assets", value: appModel.runtimeSummary.referenceAssetNames.isEmpty ? "none" : appModel.runtimeSummary.referenceAssetNames)
-                    LabeledContent("Field Visual", value: appModel.fieldVisualSourceName)
-                    LabeledContent("Provider State", value: appModel.runtimeSummary.providerState)
-                    LabeledContent("Authorization", value: appModel.runtimeSummary.authorizationState)
-
-                    if let latestError = appModel.runtimeSummary.latestError, latestError.isEmpty == false {
-                        Text(latestError)
-                            .font(.footnote)
-                            .foregroundStyle(.red)
-                    }
-                }
-
-                Section("Auto Validation") {
-                    HStack {
-                        Button("Run Validation Suite") {
-                            appModel.startValidationSuite()
-                        }
-                        .buttonStyle(.borderedProminent)
-
-                        Button("Stop") {
-                            appModel.stopValidationSuite()
-                        }
-                        .buttonStyle(.bordered)
-                    }
-
-                    LabeledContent("Suite Status", value: appModel.validationSuiteStatus.phase.label)
-                    LabeledContent("Current Run", value: "\(appModel.validationSuiteStatus.currentRunIndex)/\(appModel.validationSuiteStatus.totalRuns)")
-                    LabeledContent("Scenario", value: appModel.validationSuiteStatus.currentScenarioName)
-                    LabeledContent("Preset", value: appModel.validationSuiteStatus.currentPresetName)
-                    LabeledContent("Run Elapsed", value: appModel.validationSuiteStatus.formattedCurrentElapsed)
-                    LabeledContent("Suite Elapsed", value: appModel.validationSuiteStatus.formattedTotalElapsed)
-
-                    Text(appModel.validationSuiteStatus.summary)
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-
-                    Text(appModel.validationRecommendation)
-                        .font(.footnote)
-                }
-
-                Section("Validation Summary") {
-                    LabeledContent("Overall", value: appModel.validationOverview.overallAssessment)
-                    LabeledContent("Best Preset", value: appModel.validationOverview.bestPresetName)
-                    LabeledContent("Pass Runs", value: "\(appModel.validationOverview.passCount)")
-                    LabeledContent("Attention Runs", value: "\(appModel.validationOverview.attentionCount)")
-                    LabeledContent("Total Runs", value: "\(appModel.validationOverview.totalRuns)")
-
-                    Text(appModel.validationOverview.primaryConcern)
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                }
-
-                Section("Preset Comparison") {
-                    if appModel.validationPresetSummaries.isEmpty {
-                        Text("No preset comparison yet.")
-                            .foregroundStyle(.secondary)
-                    } else {
-                        ForEach(appModel.validationPresetSummaries) { summary in
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text(summary.preset.label)
-                                    .font(.subheadline.weight(.semibold))
-                                Text(summary.scoreSummary)
-                                    .font(.footnote)
-                                Text("Avg Pos \(summary.formattedAveragePositionDelta), Avg Max Yaw \(summary.formattedAverageMaxYawDelta)")
-                                    .font(.footnote)
-                                    .foregroundStyle(.secondary)
-                            }
-                        }
-                    }
-                }
-
-                Section("Stabilizer Parameters") {
-                    LabeledContent("Current Preset", value: appModel.appliedPreset?.label ?? "Custom")
-
-                    Menu("Apply Preset") {
-                        ForEach(StabilizerPreset.allCases) { preset in
-                            Button(preset.label) {
-                                appModel.applyPreset(preset)
-                            }
-                        }
-                    }
-
-                    Button("Reset to Defaults") {
-                        appModel.resetParametersToDefaults()
-                    }
-
-                    parameterRow(
-                        title: "Position Lerp",
-                        value: positionLerpBinding,
-                        formattedValue: String(format: "%.3f", appModel.stabilizerParameters.positionLerpFactor),
-                        range: 0.05...0.6,
-                        step: 0.01
-                    )
-
-                    parameterRow(
-                        title: "Position Deadband",
-                        value: positionDeadbandBinding,
-                        formattedValue: String(format: "%.4f", appModel.stabilizerParameters.positionDeadbandMeters),
-                        range: 0.0...0.02,
-                        step: 0.0005
-                    )
-
-                    parameterRow(
-                        title: "Position gain (α)",
-                        value: predictionAlphaBinding,
-                        formattedValue: String(format: "%.2f", appModel.stabilizerParameters.predictionAlpha),
-                        range: 0.05...0.8,
-                        step: 0.01
-                    )
-
-                    parameterRow(
-                        title: "Velocity gain (β)",
-                        value: predictionBetaBinding,
-                        formattedValue: String(format: "%.2f", appModel.stabilizerParameters.predictionBeta),
-                        range: 0.01...0.4,
-                        step: 0.01
-                    )
-
-                    parameterRow(
-                        title: "Prediction horizon",
-                        value: predictionLeadBinding,
-                        formattedValue: String(format: "%.2fs", appModel.stabilizerParameters.predictionLeadTime),
-                        range: 0.0...0.2,
-                        step: 0.01
-                    )
-
-                    parameterRow(
-                        title: "Prediction distance limit",
-                        value: maxPredictionStepBinding,
-                        formattedValue: String(format: "%.3fm", appModel.stabilizerParameters.maxPredictionStepMeters),
-                        range: 0.005...0.12,
-                        step: 0.005
-                    )
-
-                    parameterRow(
-                        title: "Yaw Lerp",
-                        value: yawLerpBinding,
-                        formattedValue: String(format: "%.3f", appModel.stabilizerParameters.yawLerpFactor),
-                        range: 0.05...0.5,
-                        step: 0.01
-                    )
-
-                    parameterRow(
-                        title: "Yaw Flip Threshold",
-                        value: yawFlipThresholdBinding,
-                        formattedValue: String(format: "%.1f°", radiansToDegrees(appModel.stabilizerParameters.yawFlipThresholdRadians)),
-                        range: 15...180,
-                        step: 1
-                    )
-
-                    parameterRow(
-                        title: "Loss timeout",
-                        value: temporaryLossBinding,
-                        formattedValue: String(format: "%.2fs", appModel.stabilizerParameters.temporaryLossDuration),
-                        range: 0.1...2.0,
-                        step: 0.05
-                    )
-                }
-
-                Section("Stability Summary") {
-                    LabeledContent("Lifecycle", value: appModel.debugSnapshot.lifecycleState.label)
-                    LabeledContent("Position Delta", value: appModel.debugSnapshot.formattedPositionDelta)
-                    LabeledContent("Yaw Delta", value: appModel.debugSnapshot.formattedYawDelta)
-                    LabeledContent("Last Seen Age", value: appModel.debugSnapshot.formattedLastSeenAge)
-                    LabeledContent("Recent Transitions", value: "\(appModel.metricsSnapshot.recentTransitionCount)")
-                    LabeledContent("Yaw Rejects", value: "\(appModel.metricsSnapshot.yawRejectCount)")
-                }
-
-                Section("Rolling Metrics") {
-                    LabeledContent("Window", value: appModel.metricsSnapshot.formattedWindow)
-                    LabeledContent("Samples", value: "\(appModel.metricsSnapshot.sampleCount)")
-                    LabeledContent("Max Position Delta", value: appModel.metricsSnapshot.formattedMaxPositionDelta)
-                    LabeledContent("Avg Position Delta", value: appModel.metricsSnapshot.formattedAveragePositionDelta)
-                    LabeledContent("Max Yaw Delta", value: appModel.metricsSnapshot.formattedMaxYawDelta)
-                    LabeledContent("Temporary-Loss Entries", value: "\(appModel.metricsSnapshot.temporaryLossCount)")
-                }
-
-                Section("Debug Toggles") {
-                    Toggle(
-                        "Show Raw Anchor Gizmo",
-                        isOn: Binding(
-                            get: { appModel.debugOptions.showRawAnchorGizmo },
-                            set: { appModel.debugOptions.showRawAnchorGizmo = $0 }
-                        )
-                    )
-                    Toggle(
-                        "Show Stabilized Gizmo",
-                        isOn: Binding(
-                            get: { appModel.debugOptions.showDisplayAnchorGizmo },
-                            set: { appModel.debugOptions.showDisplayAnchorGizmo = $0 }
-                        )
-                    )
-                    Toggle(
-                        "Show Bounding Box",
-                        isOn: Binding(
-                            get: { appModel.debugOptions.showBoundingBox },
-                            set: { appModel.debugOptions.showBoundingBox = $0 }
-                        )
-                    )
-                    Toggle(
-                        "Show Raw Pose Ghost",
-                        isOn: Binding(
-                            get: { appModel.debugOptions.showRawPoseGhost },
-                            set: { appModel.debugOptions.showRawPoseGhost = $0 }
-                        )
-                    )
-                    Toggle(
-                        "Show Stabilized Pose Ghost",
-                        isOn: Binding(
-                            get: { appModel.debugOptions.showDisplayPoseGhost },
-                            set: { appModel.debugOptions.showDisplayPoseGhost = $0 }
-                        )
-                    )
-                    Toggle(
-                        "Show Attachment Offset Marker",
-                        isOn: Binding(
-                            get: { appModel.debugOptions.showAttachmentOffsetMarker },
-                            set: { appModel.debugOptions.showAttachmentOffsetMarker = $0 }
-                        )
-                    )
-                    Toggle(
-                        "Show Field Mount Marker",
-                        isOn: Binding(
-                            get: { appModel.debugOptions.showFieldMountMarker },
-                            set: { appModel.debugOptions.showFieldMountMarker = $0 }
-                        )
-                    )
-                    Toggle(
-                        "Show Raw Trail",
-                        isOn: Binding(
-                            get: { appModel.debugOptions.showRawTrail },
-                            set: { appModel.debugOptions.showRawTrail = $0 }
-                        )
-                    )
-                    Toggle(
-                        "Show Display Trail",
-                        isOn: Binding(
-                            get: { appModel.debugOptions.showDisplayTrail },
-                            set: { appModel.debugOptions.showDisplayTrail = $0 }
-                        )
-                    )
-                }
-
-                Section("Marker Guide") {
-                    Text("Red visuals represent raw tracking input.")
-                    Text("Green visuals represent the stabilized display pose.")
-                    Text("Yellow visuals represent the attachment offset and field mount point.")
-                }
-
-                Section("Debug Snapshot") {
-                    LabeledContent("Raw Position", value: appModel.debugSnapshot.formattedRawPosition)
-                    LabeledContent("Display Position", value: appModel.debugSnapshot.formattedDisplayPosition)
-                    LabeledContent("Raw Yaw", value: appModel.debugSnapshot.formattedRawYaw)
-                    LabeledContent("Display Yaw", value: appModel.debugSnapshot.formattedDisplayYaw)
-                    LabeledContent("Position Delta", value: appModel.debugSnapshot.formattedPositionDelta)
-                    LabeledContent("Yaw Delta", value: appModel.debugSnapshot.formattedYawDelta)
-                    LabeledContent("Last Seen Age", value: appModel.debugSnapshot.formattedLastSeenAge)
-                    LabeledContent("Replay Elapsed", value: appModel.debugSnapshot.formattedReplayElapsed)
-                    LabeledContent("Field Opacity", value: appModel.debugSnapshot.formattedFieldOpacity)
-                }
-
-                Section("Event Timeline") {
-                    if appModel.trackingTimeline.isEmpty {
-                        Text("No events yet.")
-                            .foregroundStyle(.secondary)
-                    } else {
-                        ForEach(appModel.trackingTimeline) { event in
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(event.title)
-                                    .font(.subheadline.weight(.semibold))
-                                Text("\(event.formattedTimestamp)  \(event.detail)")
-                                    .font(.footnote)
-                                    .foregroundStyle(.secondary)
-                            }
-                        }
-                    }
-                }
-
-                Section("Attention Items") {
-                    if appModel.validationAttentionResults.isEmpty {
-                        Text("No attention items. The current suite looks qualified for simulator-only work.")
-                            .foregroundStyle(.secondary)
-                    } else {
-                        ForEach(appModel.validationAttentionResults) { result in
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text("\(result.scenario.label) • \(result.preset.label)")
-                                    .font(.subheadline.weight(.semibold))
-                                Text(result.summary)
-                                    .font(.footnote)
-                                Text("Avg Pos \(result.formattedAveragePositionDelta), Max Pos \(result.formattedMaxPositionDelta), Max Yaw \(result.formattedMaxYawDelta)")
-                                    .font(.footnote)
-                                    .foregroundStyle(.secondary)
-                            }
-                        }
-                    }
-                }
-
-                Section("Validation Report") {
-                    Text("This block is meant to be copied into notes, a weekly report, or a handoff document.")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-
-                    DisclosureGroup("Show Full Report") {
-                        Text(appModel.validationReportText)
-                            .font(.system(.footnote, design: .monospaced))
-                            .textSelection(.enabled)
-                    }
-                }
-
-                Section("Notes") {
-                    Text("Use Replay Scenario as the default no-hardware workflow. Compare presets, replay speed, raw/display deltas, and lifecycle behavior before moving to Vision Pro hardware.")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                }
-            }
-            .navigationTitle("Box Field Lab")
-        }
-        .task {
-            await appModel.activate(openImmersiveSpace: openImmersiveSpace)
-        }
-    }
-
-    private func parameterRow(
-        title: String,
-        value: Binding<Double>,
-        formattedValue: String,
-        range: ClosedRange<Double>,
-        step: Double
-    ) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack {
-                Text(title)
-                Spacer()
-                Text(formattedValue)
-                    .foregroundStyle(.secondary)
-            }
-
-            Slider(value: value, in: range, step: step)
-        }
-    }
-
-    private var positionLerpBinding: Binding<Double> {
-        Binding(
-            get: { Double(appModel.stabilizerParameters.positionLerpFactor) },
-            set: { newValue in
-                appModel.updateStabilizerParameters { $0.positionLerpFactor = Float(newValue) }
-            }
-        )
-    }
-
-    private var positionDeadbandBinding: Binding<Double> {
-        Binding(
-            get: { Double(appModel.stabilizerParameters.positionDeadbandMeters) },
-            set: { newValue in
-                appModel.updateStabilizerParameters { $0.positionDeadbandMeters = Float(newValue) }
-            }
-        )
-    }
-
-    private var predictionAlphaBinding: Binding<Double> {
-        Binding(
-            get: { Double(appModel.stabilizerParameters.predictionAlpha) },
-            set: { newValue in
-                appModel.updateStabilizerParameters { $0.predictionAlpha = Float(newValue) }
-            }
-        )
-    }
-
-    private var predictionBetaBinding: Binding<Double> {
-        Binding(
-            get: { Double(appModel.stabilizerParameters.predictionBeta) },
-            set: { newValue in
-                appModel.updateStabilizerParameters { $0.predictionBeta = Float(newValue) }
-            }
-        )
-    }
-
-    private var predictionLeadBinding: Binding<Double> {
-        Binding(
-            get: { appModel.stabilizerParameters.predictionLeadTime },
-            set: { newValue in
-                appModel.updateStabilizerParameters { $0.predictionLeadTime = newValue }
-            }
-        )
-    }
-
-    private var maxPredictionStepBinding: Binding<Double> {
-        Binding(
-            get: { Double(appModel.stabilizerParameters.maxPredictionStepMeters) },
-            set: { newValue in
-                appModel.updateStabilizerParameters { $0.maxPredictionStepMeters = Float(newValue) }
-            }
-        )
-    }
-
-    private var yawLerpBinding: Binding<Double> {
-        Binding(
-            get: { Double(appModel.stabilizerParameters.yawLerpFactor) },
-            set: { newValue in
-                appModel.updateStabilizerParameters { $0.yawLerpFactor = Float(newValue) }
-            }
-        )
-    }
-
-    private var yawFlipThresholdBinding: Binding<Double> {
-        Binding(
-            get: { Double(radiansToDegrees(appModel.stabilizerParameters.yawFlipThresholdRadians)) },
-            set: { newValue in
-                appModel.updateStabilizerParameters { $0.yawFlipThresholdRadians = Float(newValue) * .pi / 180 }
-            }
-        )
-    }
-
-    private var temporaryLossBinding: Binding<Double> {
-        Binding(
-            get: { appModel.stabilizerParameters.temporaryLossDuration },
-            set: { newValue in
-                appModel.updateStabilizerParameters { $0.temporaryLossDuration = newValue }
-            }
-        )
-    }
-
-    private var replaySpeedBinding: Binding<Double> {
-        Binding(
-            get: { appModel.replayPlaybackState.speedMultiplier },
-            set: { newValue in
-                appModel.setReplaySpeed(newValue)
-            }
-        )
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(compact ? StudioTheme.small : StudioTheme.body)
+            .lineLimit(1)
+            .foregroundStyle(prominent ? StudioTheme.dark : selected ? StudioTheme.cyan : Color.white)
+            .padding(.horizontal, compact ? 10 : 14)
+            #if os(visionOS)
+            .frame(minHeight: compact ? 40 : 46)
+            #else
+            .frame(minHeight: compact ? 31 : 36)
+            #endif
+            .contentShape(.capsule)
+            .background(prominent ? StudioTheme.cyan : selected ? StudioTheme.cyan.opacity(0.16) :
+                         Color.white.opacity(0.075), in: .capsule)
+            .opacity(enabled ? (configuration.isPressed ? 0.65 : 1) : 0.38)
+            #if os(visionOS)
+            .hoverEffect()
+            #endif
     }
 }
+
+extension View {
+    func studioPanel() -> some View {
+        self.background(StudioTheme.panel, in: RoundedRectangle(cornerRadius: 21))
+            .overlay(RoundedRectangle(cornerRadius: 21).strokeBorder(StudioTheme.stroke))
+    }
+}
+
+struct SectionTitle: View {
+    let value: String
+    init(_ value: String) { self.value = value }
+    var body: some View {
+        Text(value.uppercased()).font(StudioTheme.tag).tracking(1.25).foregroundStyle(StudioTheme.muted)
+    }
+}
+
+enum StudioSheet: String, Identifiable {
+    case tuning, evaluation, diagnostics, export, help
+    var id: String { rawValue }
+}
+
+struct RootView: View {
+    @Bindable var studio: AppModel
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var sheet: StudioSheet?
+    @State private var hasStarted = false
+    @State private var windowID = UUID()
+    #if os(visionOS)
+    @Environment(\.dismissImmersiveSpace) private var dismissImmersiveSpace
+    // A second window may inspect the same scene but must not duplicate
+    // another window's Files panel or consume its cancellation callback.
+    @State private var windowFiles = StudioFiles()
+    private var files: StudioFiles { windowFiles }
+    #else
+    private var files: StudioFiles { studio.files }
+    #endif
+
+    var body: some View {
+        @Bindable var files = self.files
+        ZStack(alignment: .top) {
+            #if os(visionOS)
+            if (studio.space == .open || studio.space == .closing) && studio.compact {
+                SpaceControls(studio: studio)
+                    .disabled(studio.space == .closing)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            } else {
+                workstation.clipShape(RoundedRectangle(cornerRadius: 32))
+            }
+            #else
+            workstation
+            #endif
+        }
+        .frame(minWidth: 970, minHeight: 680)
+        .foregroundStyle(.white)
+        .tint(StudioTheme.cyan)
+        .preferredColorScheme(.dark)
+        .disabled(files.activity != nil)
+        .overlay {
+            if let activity = files.activity {
+                ZStack {
+                    Color.black.opacity(0.58).ignoresSafeArea()
+                    VStack(spacing: 16) {
+                        Text(activity).font(.headline)
+                        if let value = files.progress { ProgressView(value: value).frame(width: 280) }
+                        else { ProgressView() }
+                        Button("Cancel") { files.cancel() }.buttonStyle(StudioButton())
+                    }.padding(32).studioPanel()
+                }
+            }
+        }
+        .onAppear {
+            studio.connectWindow(windowID, autoplay: !hasStarted && !reduceMotion)
+            hasStarted = true
+        }
+        .onDisappear {
+            files.cancel()
+            files.discardExport()
+            guard studio.disconnectWindow(windowID) else { return }
+            #if os(visionOS)
+            if studio.space == .open { Task { await dismissImmersiveSpace() } }
+            #endif
+        }
+        .onChange(of: scenePhase) { _, state in
+            if state == .background { studio.window(windowID, active: false) }
+            if state == .active { studio.window(windowID, active: true) }
+        }
+        .sheet(item: $sheet) { section in StudioSheetView(studio: studio, section: section, owner: files) }
+        .fileImporter(isPresented: $files.importing, allowedContentTypes: [.json, .quickTimeMovie]) { result in
+            switch result {
+            case .success(let url): files.open(url, in: studio)
+            case .failure(let error): files.problem = error.localizedDescription
+            }
+        }
+        .fileExporter(isPresented: $files.exporting, document: files.document, contentTypes: [files.type],
+                      defaultFilename: files.name, onCompletion: { files.finish($0) },
+                      onCancellation: { files.discardExport() })
+        .confirmationDialog("Replace the last recording?", isPresented: $studio.replacingTake, titleVisibility: .visible) {
+            Button("Record new take", role: .destructive) { studio.toggleRecord(replace: true) }
+            Button("Keep last take", role: .cancel) {}
+        } message: {
+            Text("A new take replaces the recording in memory. Review and export the last take first if you want to keep it.")
+        }
+        .alert("FieldAnchor", isPresented: Binding(
+            get: { studio.issue != nil || files.problem != nil },
+            set: { if !$0 { studio.issue = nil; files.problem = nil } }
+        )) {
+            Button("OK", role: .cancel) {}
+        } message: { Text(studio.issue ?? files.problem ?? "") }
+        .onOpenURL { url in if url.isFileURL { files.open(url, in: studio) } }
+    }
+
+    private var workstation: some View {
+        VStack(spacing: 16) {
+            StudioHeader(studio: studio, sheet: $sheet, files: files)
+            HStack(alignment: .top, spacing: 16) {
+                VStack(spacing: 14) {
+                    StageView(studio: studio)
+                    if studio.isReplay { TransportView(studio: studio) }
+                    else { LiveStrip(studio: studio) }
+                }
+                InspectorView(studio: studio, sheet: $sheet)
+                    .frame(width: 318)
+            }
+        }
+        .padding(20)
+        .frame(minWidth: 970, minHeight: 680)
+        .background(StudioTheme.dark)
+    }
+}
+
+private struct StudioHeader: View {
+    @Bindable var studio: AppModel
+    @Binding var sheet: StudioSheet?
+    let files: StudioFiles
+    #if os(visionOS)
+    @Environment(\.openImmersiveSpace) private var openImmersiveSpace
+    @Environment(\.dismissImmersiveSpace) private var dismissImmersiveSpace
+    #endif
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "cube.transparent")
+                .font(.system(size: 27, weight: .medium)).foregroundStyle(StudioTheme.cyan)
+            Text("FieldAnchor").font(.system(size: 23, weight: .bold, design: .rounded))
+                .padding(.trailing, 12)
+            HStack(spacing: 3) {
+                ForEach(TrackingInputMode.allCases) { mode in
+                    #if os(macOS)
+                    if mode != .objectTracking { modeButton(mode) }
+                    #else
+                    modeButton(mode)
+                    #endif
+                }
+            }
+            Spacer(minLength: 4)
+            Button { files.importing = true } label: { Label("Open", systemImage: "folder") }
+                .disabled(studio.live.recordingActive)
+            Button { studio.pause(); sheet = .export } label: {
+                Label("Export", systemImage: "square.and.arrow.up")
+            }.disabled(!studio.isReplay)
+            Button { sheet = .evaluation } label: {
+                Label("Evaluate", systemImage: "chart.xyaxis.line")
+            }.disabled(studio.live.recordingActive)
+            #if os(visionOS)
+            if studio.space == .open {
+                Button { studio.compact = true } label: { Image(systemName: "rectangle.compress.vertical") }
+                    .accessibilityLabel("Compact immersive controls")
+            }
+            Button {
+                Task { await toggleSpace() }
+            } label: {
+                Label(studio.space == .open ? "Exit space" : "Enter space", systemImage: "visionpro")
+            }
+            .disabled(studio.space == .opening || studio.space == .closing)
+            .buttonStyle(StudioButton(prominent: true))
+            #endif
+            Button { sheet = .help } label: { Image(systemName: "questionmark") }
+                .accessibilityLabel("Demo guide")
+        }
+        .buttonStyle(StudioButton())
+        .labelStyle(.titleAndIcon)
+        .lineLimit(1)
+        .minimumScaleFactor(0.85)
+        #if os(visionOS) && targetEnvironment(simulator)
+        .task {
+            // Opt-in rehearsal hooks for simctl. Never start a hardware provider.
+            let args = CommandLine.arguments
+            if studio.space != .closed { return }
+            if args.contains("--demo-space") || args.contains("--demo-asset") {
+                studio.pause()
+                studio.seek(1.5)
+                studio.analytic = !args.contains("--demo-asset")
+                if studio.space == .closed { await toggleSpace() }
+            } else if args.contains("--demo-movie") {
+                let file = ScopedFile(URL.documentsDirectory.appendingPathComponent("FieldAnchorDemo.mov"))
+                do {
+                    let clip = try await TakeMovie.inspect(file.url)
+                    studio.install(PreparedReplay(clip.take), name: "Spatial replay", play: true, file: file, format: clip.format)
+                    studio.originalVideo = true
+                } catch { studio.issue = error.localizedDescription }
+            } else if args.contains("--demo-evaluate") { sheet = .evaluation }
+        }
+        #endif
+    }
+
+    #if os(visionOS)
+    private func toggleSpace() async {
+        if studio.space == .open {
+            studio.space = .closing
+            await dismissImmersiveSpace()
+        } else if studio.space == .closed {
+            studio.space = .opening
+            let result = await openImmersiveSpace(id: AppModel.immersiveSpaceID)
+            switch result {
+            case .opened:
+                if !studio.hasWindow {
+                    await dismissImmersiveSpace()
+                    studio.space = .closed
+                }
+            case .userCancelled: studio.space = .closed
+            case .error:
+                studio.space = .closed
+                studio.issue = "The immersive space could not open. Close any other immersive app and retry."
+            @unknown default: studio.space = .closed
+            }
+        }
+    }
+    #endif
+
+    private func modeButton(_ mode: TrackingInputMode) -> some View {
+        Button(mode.rawValue) { studio.select(mode) }
+            .buttonStyle(StudioButton(selected: studio.mode == mode, compact: true))
+            .disabled(studio.live.recordingActive)
+            .accessibilityAddTraits(studio.mode == mode ? .isSelected : [])
+    }
+}
+#if os(visionOS)
+/// A compact, world-independent transport leaves the center of the space clear
+/// for the actual object and avoids a second dashboard occluding the field.
+private struct SpaceControls: View {
+    @Bindable var studio: AppModel
+    @Environment(\.dismissImmersiveSpace) private var dismiss
+
+    var body: some View {
+        VStack(spacing: 10) {
+            HStack(spacing: 12) {
+                Image(systemName: "cube.transparent").font(.title2).foregroundStyle(StudioTheme.cyan)
+                Text("FieldAnchor").font(.headline)
+                StatusBadge(frame: studio.frame)
+                if studio.isReplay {
+                    Button { studio.playing ? studio.pause() : studio.play() } label: {
+                        Image(systemName: studio.playing ? "pause.fill" : "play.fill")
+                    }.buttonStyle(StudioButton(prominent: true))
+                        .accessibilityLabel(studio.playing ? "Pause" : "Play")
+                    Text(String(format: "%05.2f s", studio.frame.time)).monospacedDigit()
+                    if let error = studio.frame.positionErrorMM {
+                        Text(String(format: "%.1f mm", error)).foregroundStyle(StudioTheme.amber).monospacedDigit()
+                    }
+                } else if studio.isHardware {
+                    Button(studio.live.recordingActive ? "Stop recording" : "Record") { studio.toggleRecord() }
+                        .disabled(!studio.live.recordingActive && studio.frame.state.trackingState != .tracked)
+                } else {
+                    Button(studio.manualVisible ? "Hide box" : "Show box") { studio.manualVisible.toggle() }
+                }
+                Button { studio.options.showSection.toggle() } label: { Label("Probe", systemImage: "scope") }
+                    .buttonStyle(StudioButton(selected: studio.options.showSection))
+                Button("Inspector") { studio.compact = false }
+                Button("Exit space") {
+                    Task {
+                        studio.space = .closing
+                        await dismiss()
+                    }
+                }
+            }
+            if studio.options.showSection {
+                HStack {
+                    if studio.options.probes.isEmpty {
+                        Text("Tap the object-local section to sample the modeled field.")
+                    }
+                    ForEach(studio.options.probes.indices, id: \.self) { index in
+                        Text(String(format: "%@   %.3f", index == 0 ? "A" : "B",
+                                    studio.options.probes[index].magnitude)).monospacedDigit()
+                    }
+                    if studio.options.probes.count == 2 {
+                        Text(String(format: "B − A   %+.3f",
+                                    studio.options.probes[1].magnitude - studio.options.probes[0].magnitude))
+                            .monospacedDigit()
+                    }
+                    Button("Clear") { studio.clearProbes() }
+                }
+            } else if let scenario = studio.scenario, studio.isReplay {
+                HStack {
+                    Text(scenario.label).font(StudioTheme.body).foregroundStyle(StudioTheme.muted)
+                    ForEach(scenario.cues, id: \.time) { cue in
+                        Button(cue.title) { studio.pause(); studio.seek(cue.time) }
+                    }
+                    if scenario == .hiddenStop || scenario == .hiddenMotion {
+                        Button("Compare") {
+                            studio.select(scenario == .hiddenStop ? .hiddenMotion : .hiddenStop, preservingTime: true)
+                        }
+                    }
+                }.buttonStyle(StudioButton(compact: true))
+            } else if studio.isHardware {
+                HStack(spacing: 12) {
+                    if let recorder = studio.live.recorder {
+                        Text(String(format: "Recording   %.1f / 60 s", max(0, studio.frame.time - recorder.start)))
+                            .monospacedDigit().foregroundStyle(StudioTheme.coral)
+                    } else if studio.live.armed {
+                        Text("Waiting for the next pose…")
+                    } else if let notice = studio.live.notice {
+                        Text(notice).foregroundStyle(StudioTheme.amber)
+                    } else {
+                        Text(studio.provider.error ?? studio.provider.phase)
+                            .foregroundStyle(studio.provider.error == nil ? StudioTheme.muted : StudioTheme.amber)
+                        if let hz = studio.metrics.sourceHz {
+                            Text(String(format: "%.1f Hz", hz)).monospacedDigit()
+                        }
+                        if let age = studio.metrics.ageP95MS {
+                            Text(String(format: "P95 age   %.0f ms", age)).monospacedDigit()
+                        }
+                    }
+                }
+            }
+        }
+        .buttonStyle(StudioButton())
+        .font(StudioTheme.body)
+        .lineLimit(1)
+        .padding(16)
+        .background(StudioTheme.dark.opacity(0.88), in: RoundedRectangle(cornerRadius: 32))
+        .glassBackgroundEffect(in: RoundedRectangle(cornerRadius: 32))
+    }
+}
+#endif

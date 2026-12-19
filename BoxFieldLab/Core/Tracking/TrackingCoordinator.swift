@@ -1,153 +1,146 @@
 import ARKit
 import Foundation
+import Observation
+import QuartzCore
 
-struct TrackingCoordinatorStatus {
-    var providerState = "idle"
-    var authorizationState = "not requested"
-    var latestError: String?
-    var objectTrackingSupported = ObjectTrackingProvider.isSupported
-    var loadedReferenceAssets = "none"
-}
-
-@MainActor
+/// One session for each presentation and target selection. The session identity
+/// guards every resumption, including authorization dialogs that outlive a space.
+@MainActor @Observable
 final class TrackingCoordinator {
-    private let referenceCatalog: ReferenceObjectCatalog
-    private let session = ARKitSession()
-
-    private var objectTrackingProvider: ObjectTrackingProvider?
-    private var anchorUpdatesTask: Task<Void, Never>?
-    private var sessionEventsTask: Task<Void, Never>?
-    private var referenceKindByID: [ReferenceObject.ID: TrackedObjectKind] = [:]
-
-    private(set) var latestObservation: RawTrackedObservation?
-    private(set) var status = TrackingCoordinatorStatus()
-
-    init(referenceCatalog: ReferenceObjectCatalog) {
-        self.referenceCatalog = referenceCatalog
+    static var supported: Bool { ObjectTrackingProvider.isSupported }
+    static var highRateAvailable: Bool {
+        #if compiler(>=6.4)
+        if #available(visionOS 27.0, *) { return true }
+        #endif
+        return false
     }
+    private(set) var phase = "Idle"
+    private(set) var assets = ""
+    private(set) var authorization = "Not requested"
+    private(set) var error: String?
+    private(set) var mappedClock = false
+    @ObservationIgnored private var clock = SensorClock()
+    @ObservationIgnored private var session: ARKitSession?
+    @ObservationIgnored private var startup: Task<Void, Never>?
+    @ObservationIgnored private var events: Task<Void, Never>?
+    @ObservationIgnored private var updates: Task<Void, Never>?
+    @ObservationIgnored private var route: ((SensorEvent) -> Void)?
+    @ObservationIgnored private var interrupted: (() -> Void)?
 
-    func startTracking() async {
-        await stop()
-
-        guard ObjectTrackingProvider.isSupported else {
-            status.objectTrackingSupported = false
-            status.providerState = "unsupported"
-            status.latestError = "Object tracking is not supported on the current runtime. Use Replay Scenario in the simulator."
+    func start(kind: TrackedObjectKind?, highRate: Bool,
+               receive: @escaping (SensorEvent) -> Void, onInterrupt: @escaping () -> Void) {
+        stop()
+        guard Self.supported else {
+            phase = "Unsupported"
+            error = "Object tracking requires Apple Vision Pro. Replay works without a device."
             return
         }
-
-        status = TrackingCoordinatorStatus()
-        status.providerState = "loading reference object"
-
-        do {
-            let requestedKinds = TrackedObjectKind.allCases
-            let referenceObjects = try await referenceCatalog.loadReferenceObjects(for: requestedKinds)
-            status.loadedReferenceAssets = referenceObjects
-                .keys
-                .sorted { $0.rawValue < $1.rawValue }
-                .map { referenceCatalog.descriptor(for: $0).displayName }
-                .joined(separator: ", ")
-            referenceKindByID = Dictionary(uniqueKeysWithValues: referenceObjects.map { ($0.value.id, $0.key) })
-
-            let provider = ObjectTrackingProvider(referenceObjects: Array(referenceObjects.values))
-            objectTrackingProvider = provider
-
-            let authorizationMap = await session.requestAuthorization(for: ObjectTrackingProvider.requiredAuthorizations)
-            status.authorizationState = authorizationSummary(from: authorizationMap)
-
-            let deniedTypes = authorizationMap.filter { $0.value != .allowed }
-            guard deniedTypes.isEmpty else {
-                status.providerState = "authorization denied"
-                status.latestError = "Object tracking requires ARKit authorizations: \(authorizationSummary(from: authorizationMap))"
-                return
-            }
-
-            beginListening(provider: provider)
-
-            try await session.run([provider])
-            status.providerState = provider.state.description
-        } catch {
-            status.providerState = "failed"
-            status.latestError = error.localizedDescription
-        }
-    }
-
-    func stop() async {
-        anchorUpdatesTask?.cancel()
-        anchorUpdatesTask = nil
-
-        sessionEventsTask?.cancel()
-        sessionEventsTask = nil
-
-        objectTrackingProvider = nil
-        latestObservation = nil
-        referenceKindByID.removeAll()
-        status.loadedReferenceAssets = "none"
-        session.stop()
-    }
-
-    private func beginListening(provider: ObjectTrackingProvider) {
-        anchorUpdatesTask = Task { [weak self] in
-            guard let self else {
-                return
-            }
-
-            for await update in provider.anchorUpdates {
-                self.consume(anchorUpdate: update)
-            }
-        }
-
-        sessionEventsTask = Task { [weak self] in
-            guard let self else {
-                return
-            }
-
-            for await event in session.events {
-                self.consume(sessionEvent: event)
+        let current = ARKitSession()
+        session = current
+        route = receive
+        interrupted = onInterrupt
+        phase = "Loading references"
+        startup = Task { [weak self] in
+            do {
+                let loaded = try await ReferenceObjectCatalog.load(kind: kind, highRate: highRate && kind != nil)
+                guard let self, self.session === current, !Task.isCancelled else { return }
+                self.assets = loaded.keys.map(\.label).sorted().joined(separator: ", ")
+                let required = ObjectTrackingProvider.requiredAuthorizations
+                self.phase = "Requesting world sensing"
+                let statuses = await current.requestAuthorization(for: required)
+                guard self.session === current, !Task.isCancelled else { return }
+                guard required.allSatisfy({ statuses[$0] == .allowed }) else {
+                    self.authorization = "Denied"
+                    self.fail("Enable World Sensing in Settings and try again.")
+                    return
+                }
+                self.authorization = "Allowed"
+                self.phase = "Starting"
+                let provider = ObjectTrackingProvider(referenceObjects: Array(loaded.values))
+                self.listen(to: current, provider: provider, kinds: Dictionary(
+                    uniqueKeysWithValues: loaded.map { ($0.value.id, $0.key) }))
+                try await current.run([provider])
+                guard self.session === current, !Task.isCancelled else {
+                    current.stop()
+                    return
+                }
+                self.phase = provider.state.description.capitalized
+            } catch {
+                guard let self, self.session === current, !Task.isCancelled else { return }
+                self.fail(error.localizedDescription)
             }
         }
     }
 
-    private func consume(anchorUpdate: AnchorUpdate<ObjectAnchor>) {
-        let anchor = anchorUpdate.anchor
-        let kind = referenceKindByID[anchor.referenceObject.id] ?? .box
-        let boundingBox = anchor.boundingBox
-
-        latestObservation = RawTrackedObservation(
-            kind: kind,
-            observationID: anchor.id,
-            timestamp: anchorUpdate.timestamp,
-            rawWorldTransform: anchor.originFromAnchorTransform,
-            rawBoundingBoxCenter: boundingBox.center,
-            rawBoundingBoxExtent: boundingBox.extent,
-            isCurrentlyDetected: anchorUpdate.event != .removed && anchor.isTracked
-        )
-
-        status.providerState = objectTrackingProvider?.state.description ?? "running"
-    }
-
-    private func consume(sessionEvent: ARKitSession.Event) {
-        switch sessionEvent {
-        case let .authorizationChanged(type, statusValue):
-            status.authorizationState = "\(type.description): \(statusValue.description)"
-        case let .dataProviderStateChanged(_, newState, error):
-            status.providerState = newState.description
-            status.latestError = error?.localizedDescription
-        @unknown default:
-            break
+    private func listen(to current: ARKitSession, provider: ObjectTrackingProvider,
+                        kinds: [ReferenceObject.ID: TrackedObjectKind]) {
+        updates = Task { [weak self] in
+            for await change in provider.anchorUpdates {
+                guard let self, self.session === current, !Task.isCancelled else { return }
+                guard provider.state == .running, let kind = kinds[change.anchor.referenceObject.id],
+                      let time = self.clock.time(sensor: change.timestamp, received: CACurrentMediaTime())
+                else { continue }
+                if self.clock.mappedEpoch && !self.mappedClock { self.mappedClock = true }
+                let anchor = change.anchor
+                if change.event == .removed {
+                    self.route?(.removed(anchor.id, time))
+                } else {
+                    self.route?(.update(.init(kind: kind, observationID: anchor.id, timestamp: time,
+                        rawWorldTransform: anchor.originFromAnchorTransform,
+                        rawBoundingBoxCenter: anchor.boundingBox.center,
+                        rawBoundingBoxExtent: anchor.boundingBox.extent,
+                        isCurrentlyDetected: anchor.isTracked)))
+                }
+            }
+            guard let self, self.session === current, !Task.isCancelled else { return }
+            self.fail("The object update stream ended. Restart tracking.")
+        }
+        events = Task { [weak self] in
+            for await event in current.events {
+                guard let self, self.session === current, !Task.isCancelled else { return }
+                switch event {
+                case let .authorizationChanged(type, status):
+                    guard ObjectTrackingProvider.requiredAuthorizations.contains(type) else { continue }
+                    self.authorization = status.description.capitalized
+                    if status != .allowed { self.fail("World sensing permission changed. Check Settings.") }
+                case let .dataProviderStateChanged(_, state, error):
+                    self.phase = state.description.capitalized
+                    if let error { self.fail(error.localizedDescription) }
+                    else if state == .stopped { self.fail("ARKit stopped. Restart tracking.") }
+                    else if state == .paused { self.interrupted?() }
+                @unknown default: break
+                }
+            }
         }
     }
 
-    private func authorizationSummary(
-        from authorizationMap: [ARKitSession.AuthorizationType: ARKitSession.AuthorizationStatus]
-    ) -> String {
-        if authorizationMap.isEmpty {
-            return "not requested"
-        }
+    private func fail(_ explanation: String) {
+        let callback = interrupted
+        let access = authorization
+        stop()
+        error = explanation
+        authorization = access
+        phase = "Stopped"
+        callback?()
+    }
 
-        return authorizationMap
-            .map { "\($0.key.description): \($0.value.description)" }
-            .sorted()
-            .joined(separator: ", ")
+    func stop() {
+        let current = session
+        session = nil
+        startup?.cancel()
+        startup = nil
+        updates?.cancel()
+        updates = nil
+        events?.cancel()
+        events = nil
+        route = nil
+        interrupted = nil
+        current?.stop()
+        phase = "Idle"
+        assets = ""
+        authorization = "Not requested"
+        error = nil
+        mappedClock = false
+        clock = SensorClock()
     }
 }

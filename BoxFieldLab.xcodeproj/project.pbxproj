@@ -7,6 +7,14 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		85F92AF997A9AD19626368C3 /* LiveDiagnostics.swift in Sources */ = {isa = PBXBuildFile; fileRef = 83291858A51CB7765789A86C /* LiveDiagnostics.swift */; };
+		6F0A40524C02C8B3FC0F79D8 /* MoviePortal.swift in Sources */ = {isa = PBXBuildFile; fileRef = FF32A1DBFCD0C7F2C86F6FE6 /* MoviePortal.swift */; };
+		F9B3AEBB6037BD32183C9F28 /* StudioSheetView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B8E12CD2C24B5A8BB31307C1 /* StudioSheetView.swift */; };
+		954A77765BE03FAD95BF5E22 /* InspectorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 857F5F44447D1F020F974D62 /* InspectorView.swift */; };
+		823FBA7DC488EA0BC4552207 /* TransportView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 660F7AE88E818638FB79C82C /* TransportView.swift */; };
+		43AA47301A72C59F47442956 /* StageView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B71BD279792E13580874B712 /* StageView.swift */; };
+		3ED01E03D58C2C1EBFF9B0E8 /* StudioFiles.swift in Sources */ = {isa = PBXBuildFile; fileRef = 808F7F81877B53DB3B0F29A1 /* StudioFiles.swift */; };
+		A6049367F870E3862E6BB34D /* DisplayDriver.swift in Sources */ = {isa = PBXBuildFile; fileRef = B308061EB79713688D8D84CC /* DisplayDriver.swift */; };
 		7270A249271D9048F701D5BB /* MoviePlayback.swift in Sources */ = {isa = PBXBuildFile; fileRef = DBD11137F47AAFF6C09AE168 /* MoviePlayback.swift */; };
 		87D1012CB0475F06F5A2E243 /* LiveTracking.swift in Sources */ = {isa = PBXBuildFile; fileRef = D2CBFB786353ABBA0C3B833A /* LiveTracking.swift */; };
 		437415D411C09432BDAF785C /* TakeMovie.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8378D5BA27A365A95D50AD31 /* TakeMovie.swift */; };
@@ -33,6 +41,14 @@
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
+		83291858A51CB7765789A86C /* LiveDiagnostics.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveDiagnostics.swift; sourceTree = "<group>"; };
+		FF32A1DBFCD0C7F2C86F6FE6 /* MoviePortal.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MoviePortal.swift; sourceTree = "<group>"; };
+		B8E12CD2C24B5A8BB31307C1 /* StudioSheetView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StudioSheetView.swift; sourceTree = "<group>"; };
+		857F5F44447D1F020F974D62 /* InspectorView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InspectorView.swift; sourceTree = "<group>"; };
+		660F7AE88E818638FB79C82C /* TransportView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TransportView.swift; sourceTree = "<group>"; };
+		B71BD279792E13580874B712 /* StageView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StageView.swift; sourceTree = "<group>"; };
+		808F7F81877B53DB3B0F29A1 /* StudioFiles.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StudioFiles.swift; sourceTree = "<group>"; };
+		B308061EB79713688D8D84CC /* DisplayDriver.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DisplayDriver.swift; sourceTree = "<group>"; };
 		DBD11137F47AAFF6C09AE168 /* MoviePlayback.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MoviePlayback.swift; sourceTree = "<group>"; };
 		D2CBFB786353ABBA0C3B833A /* LiveTracking.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveTracking.swift; sourceTree = "<group>"; };
 		8378D5BA27A365A95D50AD31 /* TakeMovie.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TakeMovie.swift; sourceTree = "<group>"; };
@@ -96,6 +112,13 @@
 		A40000010000000000000003 /* App */ = {
 			isa = PBXGroup;
 			children = (
+				FF32A1DBFCD0C7F2C86F6FE6 /* MoviePortal.swift */,
+				B8E12CD2C24B5A8BB31307C1 /* StudioSheetView.swift */,
+				857F5F44447D1F020F974D62 /* InspectorView.swift */,
+				660F7AE88E818638FB79C82C /* TransportView.swift */,
+				B71BD279792E13580874B712 /* StageView.swift */,
+				808F7F81877B53DB3B0F29A1 /* StudioFiles.swift */,
+				B308061EB79713688D8D84CC /* DisplayDriver.swift */,
 				A20000010000000000000001 /* BoxFieldLabApp.swift */,
 				A20000010000000000000002 /* RootView.swift */,
 				A20000010000000000000003 /* ImmersiveTrackingView.swift */,
@@ -117,6 +140,7 @@
 		A40000010000000000000005 /* Tracking */ = {
 			isa = PBXGroup;
 			children = (
+				83291858A51CB7765789A86C /* LiveDiagnostics.swift */,
 				D2CBFB786353ABBA0C3B833A /* LiveTracking.swift */,
 				F56766458CE235F2FBDA99E3 /* ReplayAnalysis.swift */,
 				A7CB56B5D8301929CD91809C /* Simulation.swift */,
@@ -249,6 +273,14 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				85F92AF997A9AD19626368C3 /* LiveDiagnostics.swift in Sources */,
+				6F0A40524C02C8B3FC0F79D8 /* MoviePortal.swift in Sources */,
+				F9B3AEBB6037BD32183C9F28 /* StudioSheetView.swift in Sources */,
+				954A77765BE03FAD95BF5E22 /* InspectorView.swift in Sources */,
+				823FBA7DC488EA0BC4552207 /* TransportView.swift in Sources */,
+				43AA47301A72C59F47442956 /* StageView.swift in Sources */,
+				3ED01E03D58C2C1EBFF9B0E8 /* StudioFiles.swift in Sources */,
+				A6049367F870E3862E6BB34D /* DisplayDriver.swift in Sources */,
 				7270A249271D9048F701D5BB /* MoviePlayback.swift in Sources */,
 				87D1012CB0475F06F5A2E243 /* LiveTracking.swift in Sources */,
 				437415D411C09432BDAF785C /* TakeMovie.swift in Sources */,
@@ -286,7 +318,7 @@
 				GCC_OPTIMIZATION_LEVEL = 0;
 				ONLY_ACTIVE_ARCH = YES;
 				SDKROOT = xros;
-				SWIFT_VERSION = 5.0;
+				SWIFT_VERSION = 6.0;
 			};
 			name = Debug;
 		};
@@ -300,13 +332,14 @@
 				SDKROOT = xros;
 				SWIFT_COMPILATION_MODE = wholemodule;
 				SWIFT_OPTIMIZATION_LEVEL = "-O";
-				SWIFT_VERSION = 5.0;
+				SWIFT_VERSION = 6.0;
 			};
 			name = Release;
 		};
 		A70000010000000000000003 /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = YES;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
@@ -320,13 +353,13 @@
 					"@executable_path/Frameworks",
 				);
 				MARKETING_VERSION = 1.0;
-				PRODUCT_BUNDLE_IDENTIFIER = com.example.BoxFieldLab;
+				PRODUCT_BUNDLE_IDENTIFIER = io.github.lijieliuu.FieldAnchor;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = xros;
 				SUPPORTED_PLATFORMS = "xros xrsimulator";
 				SWIFT_EMIT_LOC_STRINGS = YES;
 				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
-				SWIFT_VERSION = 5.0;
+				SWIFT_VERSION = 6.0;
 				TARGETED_DEVICE_FAMILY = 7;
 				XROS_DEPLOYMENT_TARGET = 2.0;
 			};
@@ -335,6 +368,7 @@
 		A70000010000000000000004 /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = YES;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
@@ -347,13 +381,13 @@
 					"@executable_path/Frameworks",
 				);
 				MARKETING_VERSION = 1.0;
-				PRODUCT_BUNDLE_IDENTIFIER = com.example.BoxFieldLab;
+				PRODUCT_BUNDLE_IDENTIFIER = io.github.lijieliuu.FieldAnchor;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = xros;
 				SUPPORTED_PLATFORMS = "xros xrsimulator";
 				SWIFT_EMIT_LOC_STRINGS = YES;
 				SWIFT_OPTIMIZATION_LEVEL = "-O";
-				SWIFT_VERSION = 5.0;
+				SWIFT_VERSION = 6.0;
 				TARGETED_DEVICE_FAMILY = 7;
 				XROS_DEPLOYMENT_TARGET = 2.0;
 			};

@@ -1,0 +1,128 @@
+import AVFoundation
+import Foundation
+import QuartzCore
+import Testing
+import VideoToolbox
+@testable import FieldAnchor
+
+@Suite("Movie import and studio transport", .serialized)
+@MainActor
+struct MediaIntegrationTests {
+    /// Crossing either boundary by even one media tick changes the selected event.
+    /// The terminal removal at 143456 µs rounds down to 143450 µs on the movie clock.
+    private func fixture() throws -> SpatialTake {
+        let source = try TrackingScenario.hiddenStop.makeTake()
+        var frames = Array(source.frames.prefix(5))
+        frames[1] = .init(timeUs: 33_333, event: .unavailable, observation: nil, reference: frames[1].reference)
+        frames.append(.init(timeUs: 143_456, event: .removed, observation: nil, reference: frames[4].reference))
+        return try SpatialTake(source: source.source, kind: source.kind, center: source.center,
+                               extent: source.extent, parameters: source.parameters, frames: frames)
+    }
+
+    private func waitFor(_ ready: () -> Bool) async throws {
+        let deadline = ContinuousClock.now + .seconds(5)
+        while !ready() {
+            try #require(ContinuousClock.now < deadline, "Timed out waiting for the media operation")
+            try await Task.sleep(for: .milliseconds(5))
+        }
+    }
+
+    @available(macOS 26.0, *)
+    @Test func standardMovie() async throws {
+        try await exerciseTransport(.standard)
+    }
+
+    @available(macOS 26.0, *)
+    @Test(.enabled(if: VTIsStereoMVHEVCEncodeSupported() && VTIsStereoMVHEVCDecodeSupported(),
+                   "Requires a stereo MV-HEVC encoder and decoder"))
+    func spatialMovie() async throws {
+        try await exerciseTransport(.spatial)
+    }
+
+    @available(macOS 26.0, *)
+    private func exerciseTransport(_ format: TakeMovie.Format) async throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".mov")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let replay = PreparedReplay(try fixture())
+        try await TakeMovie(replay, format: format, width: 640).write(to: url)
+        let studio = AppModel()
+        defer { studio.disappear() }
+        studio.files.open(url, in: studio)
+        try await waitFor { studio.files.activity == nil }
+        try #require(studio.files.problem == nil)
+        let movie = try #require(studio.movie)
+        #expect(movie.format == format)
+        #expect(studio.replay.take == replay.take)
+
+        for direction in [1, -1] {
+            for step in 1..<replay.take.frames.count {
+                studio.step(direction)
+                try await waitFor { movie.target == nil }
+                studio.tick(at: CACurrentMediaTime())
+                let index = direction > 0 ? step : replay.take.frames.count - step - 1
+                let event = replay.take.frames[index]
+                #expect(studio.frame.index == index)
+                #expect(studio.frame.time == event.seconds)
+                #expect(studio.frame.state.trackingState == replay.sample(at: event.seconds).state.trackingState)
+                if index < replay.take.frames.count - 1 {
+                    #expect(abs(movie.player.currentTime().seconds - Double(index) / 30) < 0.000001)
+                }
+            }
+        }
+        studio.toggleLoop()
+        studio.play()
+        try await waitFor {
+            studio.tick(at: CACurrentMediaTime())
+            return !studio.playing
+        }
+        #expect(!movie.failed)
+        #expect(studio.frame.time == replay.duration)
+        #expect(studio.frame.state.trackingState == .lost)
+        // Play from the end must restart. The following natural end must loop.
+        let previous = movie.issuedSeeks
+        studio.toggleLoop()
+        studio.play()
+        try await waitFor {
+            studio.tick(at: CACurrentMediaTime())
+            return movie.issuedSeeks >= previous + 2 && movie.target == nil
+        }
+        #expect(studio.playing && !movie.failed)
+    }
+
+    @available(macOS 26.0, *)
+    @Test func supersededImportsAndClosingDuringSeekReleaseOwnership() async throws {
+        let base = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let url = base.appendingPathExtension("mov")
+        let json = base.appendingPathExtension("json")
+        defer {
+            try? FileManager.default.removeItem(at: url)
+            try? FileManager.default.removeItem(at: json)
+        }
+        let replay = PreparedReplay(try fixture())
+        try await TakeMovie(replay, format: .standard, width: 640).write(to: url)
+        try replay.take.encode().write(to: json)
+        let studio = AppModel()
+        weak var permission: ScopedFile?
+        weak var initial: MoviePlayback?
+        do {
+            let file = ScopedFile(url)
+            permission = file
+            studio.install(replay, name: "Initial", file: file)
+            initial = studio.movie
+        }
+        studio.select(.manualScripted)
+        studio.select(.replayScenario)
+        #expect(permission != nil && initial != nil)
+        studio.files.open(json, in: studio)
+        studio.files.cancel()
+        studio.files.open(json, in: studio)
+        studio.files.open(url, in: studio)
+        try await waitFor { studio.files.activity == nil && permission == nil && initial == nil }
+        #expect(studio.files.problem == nil)
+        let winner = try #require(studio.movie)
+        studio.seek(0.067)
+        studio.disappear()
+        #expect(winner.player.currentItem == nil && winner.target == nil)
+        #expect(studio.movie == nil && !studio.playing)
+    }
+}

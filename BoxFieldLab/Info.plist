@@ -20,10 +20,10 @@
 	<string>$(CURRENT_PROJECT_VERSION)</string>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
-	<key>NSMainCameraUsageDescription</key>
-	<string>BoxFieldLab uses camera access for known-object tracking on Vision Pro.</string>
+	<key>CFBundleDisplayName</key>
+	<string>FieldAnchor</string>
 	<key>NSWorldSensingUsageDescription</key>
-	<string>BoxFieldLab uses world sensing to detect and stabilize known tabletop objects.</string>
+	<string>FieldAnchor uses world sensing to attach a field to a matching object. You can optionally record relative motion for local replay.</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>

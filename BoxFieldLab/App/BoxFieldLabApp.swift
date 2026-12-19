@@ -2,18 +2,34 @@ import SwiftUI
 
 @main
 struct BoxFieldLabApp: App {
-    @StateObject private var appModel = AppModel()
+    @State private var studio = AppModel()
 
     var body: some Scene {
-        WindowGroup {
-            RootView()
-                .environmentObject(appModel)
+        #if os(macOS)
+        Window("FieldAnchor", id: "studio") {
+            RootView(studio: studio)
         }
+        .defaultSize(width: 1190, height: 790)
+        .windowResizability(.contentMinSize)
+        .commands {
+            CommandGroup(replacing: .newItem) {
+                Button("Open Take or Movie…") { studio.files.importing = true }
+                    .keyboardShortcut("o")
+                    .disabled(studio.files.busy || studio.live.recordingActive)
+            }
+        }
+        #else
+        WindowGroup(id: "studio") {
+            RootView(studio: studio)
+        }
+        .windowStyle(.plain)
+        .defaultSize(width: 1200, height: 815)
+        .windowResizability(.contentMinSize)
 
         ImmersiveSpace(id: AppModel.immersiveSpaceID) {
-            ImmersiveTrackingView()
-                .environmentObject(appModel)
+            ImmersiveTrackingView(studio: studio)
         }
         .immersionStyle(selection: .constant(.mixed), in: .mixed)
+        #endif
     }
 }

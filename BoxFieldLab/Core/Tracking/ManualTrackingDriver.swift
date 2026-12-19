@@ -1,111 +1,26 @@
 import Foundation
 import simd
 
-private func makeSyntheticObservation(
-    observationID: UUID,
-    timestamp: TimeInterval,
-    position: SIMD3<Float>,
-    yaw: Float,
-    bboxCenter: SIMD3<Float>,
-    bboxExtent: SIMD3<Float>
-) -> RawTrackedObservation {
-    RawTrackedObservation(
-        kind: .box,
-        observationID: observationID,
-        timestamp: timestamp,
-        rawWorldTransform: simd_float4x4.worldUp(position: position, yaw: yaw),
-        rawBoundingBoxCenter: bboxCenter,
-        rawBoundingBoxExtent: bboxExtent,
-        isCurrentlyDetected: true
-    )
-}
+struct ManualTrackingDriver {
+    private let id = UUID()
+    private let start: Double
+    private var lastTick = -1
+    private var lastVisible = false
 
-@MainActor
-protocol TrackingInputSource: AnyObject {
-    var isSynthetic: Bool { get }
-    var label: String { get }
+    init(at time: Double) { start = time }
 
-    func activate() async
-    func deactivate() async
-    func observation(at elapsedTime: TimeInterval, absoluteTime: TimeInterval) async -> RawTrackedObservation?
-}
-
-@MainActor
-final class ManualScriptedInputSource: TrackingInputSource {
-    let isSynthetic = true
-    let label = "Manual Scripted"
-
-    var isEnabled = true
-
-    private let observationID = UUID(uuidString: "11111111-1111-1111-1111-111111111111") ?? UUID()
-    private let bboxCenter = SIMD3<Float>(0, 0.06, 0)
-    private let bboxExtent = SIMD3<Float>(0.18, 0.12, 0.18)
-    private let basePosition = SIMD3<Float>(0, 1.05, -1.0)
-
-    func activate() async {}
-
-    func deactivate() async {}
-
-    func observation(at elapsedTime: TimeInterval, absoluteTime: TimeInterval) async -> RawTrackedObservation? {
-        guard isEnabled else {
-            return nil
-        }
-
-        let x = basePosition.x + Float(sin(elapsedTime * 0.55) * 0.03)
-        let y = basePosition.y + Float(sin(elapsedTime * 0.27) * 0.015)
-        let z = basePosition.z + Float(cos(elapsedTime * 0.33) * 0.02)
-        let yaw = Float(sin(elapsedTime * 0.42) * 0.25)
-
-        return makeSyntheticObservation(
-            observationID: observationID,
-            timestamp: absoluteTime,
-            position: SIMD3<Float>(x, y, z),
-            yaw: yaw,
-            bboxCenter: bboxCenter,
-            bboxExtent: bboxExtent
-        )
-    }
-}
-
-@MainActor
-final class ReplayScenarioInputSource: TrackingInputSource {
-    let isSynthetic = true
-    let label = "Replay Scenario"
-
-    var scenario: TrackingScenario = .steadyOrbit
-
-    private let observationID = UUID(uuidString: "22222222-2222-2222-2222-222222222222") ?? UUID()
-    func activate() async {}
-
-    func deactivate() async {}
-
-    func observation(at elapsedTime: TimeInterval, absoluteTime: TimeInterval) async -> RawTrackedObservation? {
-        scenario.observation(at: elapsedTime, timestamp: absoluteTime, id: observationID)
-    }
-}
-
-@MainActor
-final class ObjectTrackingInputSource: TrackingInputSource {
-    let isSynthetic = false
-    let label = "Object Tracking"
-
-    private let trackingCoordinator: TrackingCoordinator
-
-    init(trackingCoordinator: TrackingCoordinator) {
-        self.trackingCoordinator = trackingCoordinator
-    }
-
-    func activate() async {
-        await trackingCoordinator.startTracking()
-    }
-
-    func deactivate() async {
-        await trackingCoordinator.stop()
-    }
-
-    func observation(at elapsedTime: TimeInterval, absoluteTime: TimeInterval) async -> RawTrackedObservation? {
-        let _ = elapsedTime
-        let _ = absoluteTime
-        return trackingCoordinator.latestObservation
+    mutating func event(at now: Double, visible: Bool) -> SensorEvent? {
+        let tick = Int(max(0, now - start) * 30)
+        guard tick > lastTick else { return nil }
+        lastTick = tick
+        guard visible || lastVisible else { return nil }
+        lastVisible = visible
+        let t = Double(tick) / 30
+        let position = SIMD3<Float>(Float(sin(t * 0.55) * 0.03), Float(sin(t * 0.27) * 0.015),
+                                    Float(cos(t * 0.33) * 0.02)) + SpatialTake.stageOrigin
+        let pose = simd_float4x4.worldUp(position: position, yaw: Float(sin(t * 0.42) * 0.25))
+        return .update(RawTrackedObservation(kind: .box, observationID: id, timestamp: start + t,
+            rawWorldTransform: pose, rawBoundingBoxCenter: [0, 0.06, 0],
+            rawBoundingBoxExtent: [0.18, 0.12, 0.18], isCurrentlyDetected: visible))
     }
 }

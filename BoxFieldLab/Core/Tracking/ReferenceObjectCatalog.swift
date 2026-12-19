@@ -1,121 +1,40 @@
 import ARKit
 import Foundation
 
-struct ReferenceObjectAssetDescriptor: Sendable {
-    let resourceName: String
-    let fileExtension: String
-    let subdirectory: String?
-    let bundle: Bundle
-
-    var displayName: String {
-        "\(resourceName).\(fileExtension)"
-    }
-}
-
-enum ReferenceObjectCatalogError: LocalizedError {
-    case noAvailableReferenceObjects([TrackedObjectKind])
-    case missingResource(ReferenceObjectAssetDescriptor)
-    case loadFailed(ReferenceObjectAssetDescriptor, Error)
-
-    var errorDescription: String? {
-        switch self {
-        case let .noAvailableReferenceObjects(kinds):
-            return "No reference objects found for: \(kinds.map(\.label).joined(separator: ", "))."
-        case let .missingResource(descriptor):
-            if let subdirectory = descriptor.subdirectory {
-                return "Missing reference object: \(subdirectory)/\(descriptor.displayName)"
-            }
-            return "Missing reference object: \(descriptor.displayName)"
-        case let .loadFailed(descriptor, error):
-            return "Failed to load \(descriptor.displayName): \(error.localizedDescription)"
-        }
-    }
-}
-
 struct ReferenceObjectCatalog {
-    private let descriptors: [TrackedObjectKind: ReferenceObjectAssetDescriptor]
-
-    init(
-        descriptors: [TrackedObjectKind: ReferenceObjectAssetDescriptor] = [
-            .box: ReferenceObjectAssetDescriptor(
-                resourceName: "Box",
-                fileExtension: "referenceObject",
-                subdirectory: "ReferenceObjects",
-                bundle: .main
-            ),
-            .phone: ReferenceObjectAssetDescriptor(
-                resourceName: "Phone",
-                fileExtension: "referenceObject",
-                subdirectory: "ReferenceObjects",
-                bundle: .main
-            ),
-            .keyboard: ReferenceObjectAssetDescriptor(
-                resourceName: "Keyboard",
-                fileExtension: "referenceObject",
-                subdirectory: "ReferenceObjects",
-                bundle: .main
-            )
-        ]
-    ) {
-        self.descriptors = descriptors
-    }
-
-    func descriptor(for kind: TrackedObjectKind) -> ReferenceObjectAssetDescriptor {
-        descriptors[kind]!
-    }
-
-    func availableKinds(for kinds: [TrackedObjectKind] = TrackedObjectKind.allCases) -> [TrackedObjectKind] {
-        kinds.filter { kind in
-            let descriptor = descriptor(for: kind)
-            return descriptor.bundle.url(
-                forResource: descriptor.resourceName,
-                withExtension: descriptor.fileExtension,
-                subdirectory: descriptor.subdirectory
-            ) != nil
-        }
-    }
-
-    func availableDescriptorDisplayNames(for kinds: [TrackedObjectKind] = TrackedObjectKind.allCases) -> [String] {
-        availableKinds(for: kinds).map { descriptor(for: $0).displayName }
-    }
-
-    func descriptorAvailabilitySummary(for kinds: [TrackedObjectKind] = TrackedObjectKind.allCases) -> String {
-        kinds.map { kind in
-            let descriptor = descriptor(for: kind)
-            let isAvailable = availableKinds(for: [kind]).isEmpty == false
-            return "\(descriptor.displayName) \(isAvailable ? "(loaded)" : "(missing)")"
-        }
-        .joined(separator: ", ")
-    }
-
-    func loadReferenceObjects(for kinds: [TrackedObjectKind]) async throws -> [TrackedObjectKind: ReferenceObject] {
-        var loadedObjects: [TrackedObjectKind: ReferenceObject] = [:]
-
-        let availableKinds = availableKinds(for: kinds)
-        guard availableKinds.isEmpty == false else {
-            throw ReferenceObjectCatalogError.noAvailableReferenceObjects(kinds)
-        }
-
-        for kind in availableKinds {
-            let descriptor = descriptor(for: kind)
-
-            guard
-                let url = descriptor.bundle.url(
-                    forResource: descriptor.resourceName,
-                    withExtension: descriptor.fileExtension,
-                    subdirectory: descriptor.subdirectory
-                )
-            else {
-                throw ReferenceObjectCatalogError.missingResource(descriptor)
-            }
-
-            do {
-                loadedObjects[kind] = try await ReferenceObject(from: url)
-            } catch {
-                throw ReferenceObjectCatalogError.loadFailed(descriptor, error)
+    enum Problem: LocalizedError {
+        case missing(TrackedObjectKind)
+        case duplicate
+        var errorDescription: String? {
+            switch self {
+            case .missing(let kind): "Missing \(kind.label).referenceObject in the app bundle."
+            case .duplicate: "Two reference objects have the same identifier."
             }
         }
+    }
 
-        return loadedObjects
+    static func load(kind: TrackedObjectKind?, highRate: Bool) async throws -> [TrackedObjectKind: ReferenceObject] {
+        let kinds = kind.map { [$0] } ?? TrackedObjectKind.allCases
+        var objects: [TrackedObjectKind: ReferenceObject] = [:]
+        for kind in kinds {
+            try Task.checkCancellation()
+            guard let url = Bundle.main.url(forResource: kind.label, withExtension: "referenceObject",
+                                            subdirectory: "ReferenceObjects") else {
+                if kinds.count > 1 { continue }
+                throw Problem.missing(kind)
+            }
+            #if compiler(>=6.4)
+            if #available(visionOS 27.0, *), highRate {
+                var options = ReferenceObject.Configuration()
+                options.highFrameRateTrackingEnabled = true
+                objects[kind] = try await ReferenceObject(from: url, configuration: options)
+                continue
+            }
+            #endif
+            objects[kind] = try await ReferenceObject(from: url)
+        }
+        guard !objects.isEmpty else { throw Problem.missing(kind ?? .box) }
+        guard Set(objects.values.map(\.id)).count == objects.count else { throw Problem.duplicate }
+        return objects
     }
 }
