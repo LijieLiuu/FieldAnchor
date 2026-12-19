@@ -1,335 +1,347 @@
 import RealityKit
-import SwiftUI
+#if os(macOS)
+import AppKit
+private typealias FieldColor = NSColor
+#else
+import UIKit
+private typealias FieldColor = UIColor
+#endif
 
+/// The raw pose, display pose and optional known reference each own one transform.
+/// All field geometry and pins live under the display pose in object-local space.
 @MainActor
 final class FieldRenderer {
-    private static let externalFieldCoverageMultiplier: Float = 3.4
-    private static let externalFieldMinimumScale: Float = 0.18
-    private static let externalFieldMountVerticalBias: Float = 0.0
-    private static let externalFieldLocalCenterBias: Float = 0.22
-
     let rootEntity = Entity()
-    private(set) var fieldVisualSourceName = "Procedural Magnetic Field (Fallback)"
+    let section = Entity()
+    private(set) var presentation: UUID?
+    private(set) var fieldVisualSourceName = "Particle trace not loaded"
+    private(set) var geometryError: String?
 
-    private let rawAnchorEntity = Entity()
-    private let rawGizmoEntity = Entity()
-    private let boundingBoxEntity: ModelEntity
+    private let rawAnchor = Entity()
+    private let displayAnchor = Entity()
+    private let mountPoint = Entity()
+    private let normalizedField = Entity()
+    private let dipole = Entity()
+    private let externalField = Entity()
+    private let rawTrail = Trail(color: .systemRed)
+    private let displayTrail = Trail(color: .systemMint)
 
-    private let displayAnchorEntity = Entity()
-    private let fieldMountEntity = Entity()
-    private let displayGizmoEntity = Entity()
-    private let fieldVisualEntity = Entity()
+    // Construct meshes only when an immersive scene first needs them.
+    private lazy var unitBox = MeshResource.generateBox(size: 1)
+    private lazy var markerMesh = MeshResource.generateSphere(radius: 0.046)
+    private lazy var probes = [FieldColor.systemOrange, FieldColor.systemPurple].map {
+        ModelEntity(mesh: markerMesh, materials: [UnlitMaterial(color: $0)])
+    }
+    private lazy var rawGizmo = makeAxisGizmo(scale: 0.12)
+    private lazy var displayGizmo = makeAxisGizmo(scale: 0.09, thickness: 0.003)
+    private let bounds = ModelEntity()
+    private let referenceBox = ModelEntity()
+    private let heading = ModelEntity()
+    private lazy var referenceDot = ModelEntity(mesh: markerMesh, materials: [UnlitMaterial(color: .systemOrange)])
+    private lazy var rawGhost = ghostBox(.systemRed, opacity: 0.16)
+    private lazy var displayGhost = ghostBox(.systemMint, opacity: 0.22)
+    private lazy var offset = ModelEntity(mesh: unitBox, materials: [UnlitMaterial(color: .yellow)])
+    private lazy var mountMarker = ModelEntity(
+        mesh: .generateSphere(radius: 0.012), materials: [UnlitMaterial(color: .yellow)]
+    )
 
-    private let rawGhostAnchorEntity = Entity()
-    private let rawGhostBoxEntity: ModelEntity
-    private let displayGhostAnchorEntity = Entity()
-    private let displayGhostBoxEntity: ModelEntity
+    private var built = false
+    private var externalLoaded = false
+    private var fallbackLoaded = false
+    private var lastRaw: simd_float4x4?
+    private var lastDisplay: simd_float4x4?
+    private var lastReference: simd_float4x4?
+    private var lastOpacity: Float?
+    private var lastLayout: Layout?
+    private var lastTime: Double?
 
-    private let attachmentOffsetEntity: ModelEntity
-    private let fieldMountMarkerEntity: ModelEntity
-
-    private let rawTrailParent = Entity()
-    private let displayTrailParent = Entity()
-    private let rawTrailEntities: [ModelEntity]
-    private let displayTrailEntities: [ModelEntity]
-
-    private var lastUpdateTime: TimeInterval?
-    private(set) var currentOpacity: Float = 0
-    private var rawTrailHistory: [SIMD3<Float>] = []
-    private var displayTrailHistory: [SIMD3<Float>] = []
-    private var hasAttemptedExternalLoad = false
-    private var usesExternalFieldVisual = false
-
-    init() {
-        let boxMaterial = SimpleMaterial(color: .cyan.withAlphaComponent(0.15), isMetallic: false)
-        boundingBoxEntity = ModelEntity(mesh: .generateBox(size: SIMD3<Float>(1, 1, 1)), materials: [boxMaterial])
-
-        rawGhostBoxEntity = ModelEntity(
-            mesh: .generateBox(size: SIMD3<Float>(1, 1, 1)),
-            materials: [SimpleMaterial(color: .red.withAlphaComponent(0.18), isMetallic: false)]
-        )
-        displayGhostBoxEntity = ModelEntity(
-            mesh: .generateBox(size: SIMD3<Float>(1, 1, 1)),
-            materials: [SimpleMaterial(color: .green.withAlphaComponent(0.18), isMetallic: false)]
-        )
-
-        attachmentOffsetEntity = ModelEntity(
-            mesh: .generateBox(size: SIMD3<Float>(0.006, 1.0, 0.006)),
-            materials: [SimpleMaterial(color: .yellow.withAlphaComponent(0.7), isMetallic: false)]
-        )
-        fieldMountMarkerEntity = ModelEntity(
-            mesh: .generateSphere(radius: 0.015),
-            materials: [SimpleMaterial(color: .yellow, isMetallic: false)]
-        )
-
-        rawTrailEntities = (0..<18).map { index in
-            let alpha = max(0.15, 0.8 - Float(index) * 0.035)
-            return ModelEntity(
-                mesh: .generateSphere(radius: 0.008),
-                materials: [SimpleMaterial(color: .red.withAlphaComponent(CGFloat(alpha)), isMetallic: false)]
-            )
-        }
-        displayTrailEntities = (0..<18).map { index in
-            let alpha = max(0.15, 0.8 - Float(index) * 0.035)
-            return ModelEntity(
-                mesh: .generateSphere(radius: 0.008),
-                materials: [SimpleMaterial(color: .green.withAlphaComponent(CGFloat(alpha)), isMetallic: false)]
-            )
-        }
-
-        rootEntity.name = "FieldRendererRoot"
-        rawAnchorEntity.name = "RawAnchorEntity"
-        displayAnchorEntity.name = "DisplayAnchorEntity"
-        fieldMountEntity.name = "FieldMountEntity"
-
-        configureHierarchy()
+    private struct Layout: Equatable {
+        let center: SIMD3<Float>
+        let extent: SIMD3<Float>
+        let kind: TrackedObjectKind
+        let synthetic: Bool
+        let elevatedFallback: Bool
     }
 
-    func loadPreferredFieldVisualIfNeeded() async {
-        guard hasAttemptedExternalLoad == false else {
-            return
+    func mount(_ owner: UUID) {
+        presentation = owner
+        if !built {
+            configureHierarchy()
+            built = true
         }
+        reset()
+    }
 
-        hasAttemptedExternalLoad = true
-        let subdirectory = "EffectAssets/demo_static_trim"
-        let candidates = [("ParticleField", "usdz"), ("ParticleField", "usda")]
+    func unmount() {
+        presentation = nil
+        reset()
+        // Keep small procedural meshes for remounts. The optional USD hierarchy
+        // can be tens of megabytes and should not survive a closed space.
+        externalField.children.removeAll()
+        externalField.orientation = simd_quatf()
+        externalLoaded = false
+        fallbackLoaded = false
+        fieldVisualSourceName = "Particle trace not loaded"
+    }
+
+    func reset() {
+        rootEntity.isEnabled = false
+        lastRaw = nil
+        lastDisplay = nil
+        lastReference = nil
+        lastOpacity = nil
+        lastTime = nil
+        lastLayout = nil
+        rawTrail.clear()
+        displayTrail.clear()
+    }
+
+    func loadPreferredFieldVisualIfNeeded(
+        for owner: UUID,
+        locate: (String) -> URL? = { ext in
+            Bundle.main.url(forResource: "ParticleField", withExtension: ext,
+                            subdirectory: "EffectAssets/demo_static_trim")
+        }
+    ) async {
+        guard presentation == owner, !externalLoaded, !fallbackLoaded else { return }
         var failures: [String] = []
-
-        for (resourceName, resourceExtension) in candidates {
-            guard let url = Bundle.main.url(
-                forResource: resourceName,
-                withExtension: resourceExtension,
-                subdirectory: subdirectory
-            ) else {
-                failures.append("\(resourceExtension): missing from bundle")
+        for ext in ["usdz", "usda"] {
+            guard presentation == owner, !Task.isCancelled else { return }
+            guard let url = locate(ext) else {
+                failures.append("\(ext) missing")
                 continue
             }
-
             do {
-                let loadedEntity = try await Entity(contentsOf: url)
-                let normalizedEntity = makeNormalizedExternalFieldEntity(from: loadedEntity)
-
-                replaceFieldVisualContent(with: normalizedEntity)
-                usesExternalFieldVisual = true
-                fieldVisualSourceName = "demo_static_trim Particle Trace (\(resourceExtension))"
+                let loaded = try await Entity(contentsOf: url)
+                guard presentation == owner, !Task.isCancelled, !externalLoaded, !fallbackLoaded else { return }
+                let bounds = loaded.visualBounds(recursive: true, relativeTo: nil)
+                let size = bounds.extents.max()
+                guard size.isFinite, size > 0.0001, simd_length(bounds.center).isFinite else {
+                    failures.append("\(ext) has invalid bounds")
+                    continue
+                }
+                // Center above the object as in the original particle trace. Move
+                // a wrapper so translations authored inside the USD stay intact.
+                let normalized = Entity()
+                let centered = Entity()
+                centered.position = -bounds.center + [0, bounds.extents.y * 0.22, 0]
+                centered.addChild(loaded)
+                normalized.scale = .init(repeating: 1 / size)
+                normalized.addChild(centered)
+                externalField.addChild(normalized)
+                externalLoaded = true
+                fieldVisualSourceName = "Particle trace (\(ext.uppercased()))"
                 return
             } catch {
-                failures.append("\(resourceExtension): \(String(describing: error))")
+                failures.append("\(ext) failed to load")
             }
         }
-
-        usesExternalFieldVisual = false
-        fieldVisualSourceName = "Procedural Magnetic Field (Fallback) | \(failures.joined(separator: " | "))"
+        guard presentation == owner, !Task.isCancelled, !externalLoaded, !fallbackLoaded else { return }
+        fallbackLoaded = true
+        externalField.addChild(makeMagneticFieldModel())
+        fieldVisualSourceName = "Procedural fallback • " + failures.joined(separator: ", ")
     }
 
     func update(
-        state: StabilizedTrackedState,
-        debugOptions: DebugOptions,
-        runtimeSummary: TrackingRuntimeSummary,
-        validationMode: ValidationMode,
-        now: TimeInterval
+        state: StabilizedTrackedState, debugOptions debug: DebugOptions, options: StageOptions,
+        isSynthetic: Bool, lossDuration: Double, analytic: Bool, now: TimeInterval,
+        reference: simd_float4x4? = nil
     ) {
-        let attachmentSpec = attachmentSpec(for: state.kind)
-        let deltaTime = max(Float(now - (lastUpdateTime ?? now)), 0.016)
-        lastUpdateTime = now
-
-        rawAnchorEntity.setTransformMatrix(state.rawWorldTransform, relativeTo: nil)
-        displayAnchorEntity.setTransformMatrix(state.displayWorldTransform, relativeTo: nil)
-        rawGhostAnchorEntity.setTransformMatrix(state.rawWorldTransform, relativeTo: nil)
-        displayGhostAnchorEntity.setTransformMatrix(state.displayWorldTransform, relativeTo: nil)
-
-        let renderExtent = renderExtent(for: state)
-        let topOffset = max(renderExtent.y * 0.5 + attachmentSpec.localOffset.y, 0.03)
-        let centeredMountPosition = state.rawBoundingBoxCenter
-            + SIMD3<Float>(0, renderExtent.y * Self.externalFieldMountVerticalBias, 0)
-        let elevatedMountPosition = state.rawBoundingBoxCenter + SIMD3<Float>(attachmentSpec.localOffset.x, topOffset, attachmentSpec.localOffset.z)
-        fieldMountEntity.position = usesExternalFieldVisual ? centeredMountPosition : elevatedMountPosition
-        fieldMountMarkerEntity.position = .zero
-
-        if usesExternalFieldVisual {
-            attachmentOffsetEntity.position = .zero
-            attachmentOffsetEntity.scale = SIMD3<Float>(1, 0.001, 1)
+        guard built, presentation != nil else { return }
+        if let lastTime, now < lastTime || now - lastTime > 0.25 {
+            rawTrail.clear()
+            displayTrail.clear()
+        }
+        lastTime = now
+        let showReference = options.showReference && reference != nil
+        guard state.hasPose || showReference else {
+            if rootEntity.isEnabled { reset() }
+            return
+        }
+        let layout = Layout(center: state.rawBoundingBoxCenter, extent: state.rawBoundingBoxExtent,
+                            kind: state.kind, synthetic: isSynthetic, elevatedFallback: !analytic && fallbackLoaded)
+        if lastLayout != layout {
+            sizeGeometry(layout)
+            lastLayout = layout
+        }
+        rootEntity.show(true)
+        let tracked = state.trackingState == .tracked
+        let opacity = state.opacity(lossDuration: lossDuration)
+        let visible = state.hasPose && opacity > 0
+        rawAnchor.show(tracked && options.showRaw)
+        displayAnchor.show(visible)
+        if lastOpacity != opacity {
+            displayAnchor.components.set(OpacityComponent(opacity: opacity))
+            lastOpacity = opacity
+        }
+        if let reference, showReference {
+            referenceDot.show(true)
+            if reference != lastReference {
+                let center = reference.transformPoint(layout.center)
+                referenceDot.position = center
+                referenceBox.transform = Transform(scale: layout.extent, rotation: simd_quatf(reference),
+                                                   translation: center)
+                lastReference = reference
+            }
+            // A synthetic reference remains available through total loss. Real
+            // observations never supply this transform.
+            let display = state.displayWorldTransform
+            let alignment = abs(simd_dot(simd_quatf(reference).vector, simd_quatf(display).vector))
+            referenceBox.show(!tracked || simd_distance(reference.translation, display.translation) > 0.0007 ||
+                              alignment < cos(0.6 * .pi / 360))
         } else {
-            attachmentOffsetEntity.position = SIMD3<Float>(0, topOffset * 0.5, 0)
-            attachmentOffsetEntity.scale = SIMD3<Float>(1, max(topOffset, 0.001), 1)
+            referenceBox.show(false)
+            referenceDot.show(false)
+        }
+        guard visible else {
+            rawTrail.clear()
+            displayTrail.clear()
+            return
         }
 
-        let objectMaxDimension = max(renderExtent.x, max(renderExtent.y, renderExtent.z))
-        let fieldScale: Float
-        if usesExternalFieldVisual {
-            fieldScale = max(
-                objectMaxDimension * Self.externalFieldCoverageMultiplier,
-                Self.externalFieldMinimumScale
-            )
-        } else {
-            fieldScale = runtimeSummary.isSyntheticInput ? attachmentSpec.scale * 2.8 : attachmentSpec.scale
+        if tracked && options.showRaw && state.rawWorldTransform != lastRaw {
+            rawAnchor.transform = Transform(matrix: state.rawWorldTransform)
+            lastRaw = state.rawWorldTransform
         }
-        fieldVisualEntity.scale = SIMD3<Float>(repeating: fieldScale)
+        if state.displayWorldTransform != lastDisplay {
+            displayAnchor.transform = Transform(matrix: state.displayWorldTransform)
+            lastDisplay = state.displayWorldTransform
+        }
 
-        boundingBoxEntity.position = state.rawBoundingBoxCenter
-        boundingBoxEntity.scale = max(renderExtent, SIMD3<Float>(repeating: 0.001))
-        rawGhostBoxEntity.position = state.rawBoundingBoxCenter
-        rawGhostBoxEntity.scale = boundingBoxEntity.scale
-        displayGhostBoxEntity.position = state.rawBoundingBoxCenter
-        displayGhostBoxEntity.scale = boundingBoxEntity.scale
-
-        rawGizmoEntity.isEnabled = debugOptions.showRawAnchorGizmo && state.trackingState == .tracked
-        displayGizmoEntity.isEnabled = debugOptions.showDisplayAnchorGizmo
-            && state.trackingState != .notSeen
-            && state.trackingState != .lost
-        boundingBoxEntity.isEnabled = debugOptions.showBoundingBox && state.trackingState == .tracked
-        rawGhostAnchorEntity.isEnabled = debugOptions.showRawPoseGhost && state.trackingState != .notSeen
-        displayGhostAnchorEntity.isEnabled = debugOptions.showDisplayPoseGhost && state.trackingState != .notSeen
-        attachmentOffsetEntity.isEnabled = debugOptions.showAttachmentOffsetMarker && state.trackingState != .notSeen
-        fieldMountMarkerEntity.isEnabled = debugOptions.showFieldMountMarker && state.trackingState != .notSeen
-
-        let targetOpacity: Float
-        if validationMode == .diagnosticsOnly {
-            targetOpacity = 0.0
-        } else {
-            switch state.trackingState {
-            case .tracked, .temporarilyLost:
-                targetOpacity = 1.0
-            case .notSeen, .lost:
-                targetOpacity = 0.0
+        bounds.show(debug.showBoundingBox)
+        rawGizmo.show(debug.showRawAnchorGizmo)
+        rawGhost.show(debug.showRawPoseGhost)
+        displayGizmo.show(debug.showDisplayAnchorGizmo)
+        displayGhost.show(debug.showDisplayPoseGhost)
+        heading.show(debug.showDisplayPoseGhost)
+        offset.show(debug.showAttachmentOffsetMarker && simd_length_squared(mountPoint.position) > 1e-8)
+        mountMarker.show(debug.showFieldMountMarker)
+        dipole.show(options.showField && analytic)
+        externalField.show(options.showField && !analytic && (externalLoaded || fallbackLoaded))
+        if layout.elevatedFallback && options.showField {
+            // Absolute time prevents spin while paused and drift after a seek.
+            externalField.orientation = simd_quatf(angle: Float((now * 0.35).truncatingRemainder(dividingBy: 2 * .pi)),
+                                                  axis: [0, 1, 0])
+        }
+        section.show(options.showSection && tracked)
+        for (index, pin) in probes.enumerated() {
+            let exists = options.probes.indices.contains(index)
+            pin.show(exists)
+            if exists && pin.position != options.probes[index].local {
+                pin.position = options.probes[index].local
             }
         }
 
-        currentOpacity += (targetOpacity - currentOpacity) * min(deltaTime * 8.0, 1.0)
-        fieldVisualEntity.components.set(OpacityComponent(opacity: currentOpacity))
-        fieldVisualEntity.isEnabled = currentOpacity > 0.01
-        if usesExternalFieldVisual {
-            fieldVisualEntity.orientation = simd_quatf()
-        } else {
-            fieldVisualEntity.orientation *= simd_quatf(angle: deltaTime * 0.35, axis: SIMD3<Float>(0, 1, 0))
-        }
-
-        updateTrails(state: state, debugOptions: debugOptions)
-
-        if state.trackingState == .notSeen && runtimeSummary.inputMode == .objectTracking {
-            rawGizmoEntity.isEnabled = false
-            boundingBoxEntity.isEnabled = false
-            rawGhostAnchorEntity.isEnabled = false
-            displayGhostAnchorEntity.isEnabled = false
-        }
+        if debug.showRawTrail && options.showRaw && tracked, let seen = state.lastSeenTimestamp {
+            rawTrail.append(state.rawWorldTransform.transformPoint(layout.center), at: seen, opacity: 1)
+        } else { rawTrail.clear() }
+        if debug.showDisplayTrail {
+            displayTrail.append(state.displayWorldTransform.transformPoint(layout.center), at: now, opacity: opacity)
+        } else { displayTrail.clear() }
     }
 
-    private func attachmentSpec(for kind: TrackedObjectKind) -> FieldAttachmentSpec {
-        switch kind {
-        case .box:
-            return .phaseOneBox
-        case .phone:
-            return .phaseOnePhone
-        case .keyboard:
-            return .phaseOneKeyboard
+    private func sizeGeometry(_ layout: Layout) {
+        // Extents are already in anchor axes, including tilted phones. Apply
+        // the object's full rotation once, at the parent, without swapping axes.
+        for box in [bounds, rawGhost, displayGhost, heading] {
+            box.position = layout.center
+            box.scale = layout.extent
         }
-    }
-
-    private func renderExtent(for state: StabilizedTrackedState) -> SIMD3<Float> {
-        switch state.kind {
-        case .phone:
-            return SIMD3<Float>(
-                state.rawBoundingBoxExtent.x,
-                state.rawBoundingBoxExtent.z,
-                state.rawBoundingBoxExtent.y
-            )
-        case .box, .keyboard:
-            return state.rawBoundingBoxExtent
+        lastReference = nil
+        let width = layout.extent.max()
+        referenceDot.scale = .init(repeating: width * 0.7)
+        normalizedField.position = layout.center
+        normalizedField.scale = .init(repeating: width)
+        let spec: FieldAttachmentSpec = switch layout.kind {
+        case .box: .phaseOneBox
+        case .phone: .phaseOnePhone
+        case .keyboard: .phaseOneKeyboard
         }
+        var anchor = layout.center
+        if layout.elevatedFallback { anchor += spec.localOffset + [0, layout.extent.y * 0.5, 0] }
+        mountPoint.position = anchor
+        let length = simd_length(anchor)
+        offset.position = anchor * 0.5
+        offset.scale = [0.004, max(length, 0.001), 0.004]
+        if length > 0.0001 { offset.orientation = simd_quatf(from: [0, 1, 0], to: anchor / length) }
+        let scale = layout.elevatedFallback ? spec.scale * (layout.synthetic ? 2.8 : 1) : max(width * 3.4, 0.18)
+        externalField.scale = .init(repeating: scale)
     }
 
     private func configureHierarchy() {
-        rawGizmoEntity.addChild(makeAxisGizmo(scale: 0.12))
-        displayGizmoEntity.addChild(makeAxisGizmo(scale: 0.09, thickness: 0.003))
-        boundingBoxEntity.components.set(OpacityComponent(opacity: 0.2))
-        rawGhostBoxEntity.components.set(OpacityComponent(opacity: 0.28))
-        displayGhostBoxEntity.components.set(OpacityComponent(opacity: 0.28))
-
-        rawAnchorEntity.addChild(rawGizmoEntity)
-        rawAnchorEntity.addChild(boundingBoxEntity)
-        rawGhostAnchorEntity.addChild(rawGhostBoxEntity)
-        displayGhostAnchorEntity.addChild(displayGhostBoxEntity)
-
-        fieldVisualEntity.addChild(makeMagneticFieldModel())
-        fieldVisualEntity.components.set(OpacityComponent(opacity: 0))
-        fieldVisualEntity.isEnabled = false
-
-        displayAnchorEntity.addChild(attachmentOffsetEntity)
-        fieldMountEntity.addChild(fieldVisualEntity)
-        fieldMountEntity.addChild(displayGizmoEntity)
-        fieldMountEntity.addChild(fieldMountMarkerEntity)
-        displayAnchorEntity.addChild(fieldMountEntity)
-
-        for entity in rawTrailEntities {
-            rawTrailParent.addChild(entity)
+        rootEntity.name = "FieldAnchor"
+        rawAnchor.name = "Observation"
+        displayAnchor.name = "Display"
+        mountPoint.name = "Mount"
+        normalizedField.name = "Object-local field"
+        referenceBox.name = "Synthetic reference"
+        externalField.name = "Particle trace"
+        rawTrail.root.name = "Raw trail"
+        displayTrail.root.name = "Display trail"
+        for node in [rawAnchor, displayAnchor, referenceBox, referenceDot, rawTrail.root, displayTrail.root] {
+            rootEntity.addChild(node)
         }
-        for entity in displayTrailEntities {
-            displayTrailParent.addChild(entity)
+        for node in [rawGizmo, bounds, rawGhost] { rawAnchor.addChild(node) }
+        for node in [displayGhost, heading, normalizedField, mountPoint, offset] { displayAnchor.addChild(node) }
+        for node in [displayGizmo, mountMarker, externalField] { mountPoint.addChild(node) }
+        normalizedField.addChild(dipole)
+        normalizedField.addChild(section)
+        for (pin, label) in zip(probes, ["A", "B"]) {
+            pin.name = "Probe " + label
+            pin.components.set(BillboardComponent())
+            let text = MeshResource.generateText(label, extrusionDepth: 0.04, font: .boldSystemFont(ofSize: 12))
+            let glyph = ModelEntity(mesh: text, materials: [UnlitMaterial(color: .black)])
+            let scale = 0.052 / max(text.bounds.extents.y, 0.001)
+            glyph.scale = .init(repeating: scale)
+            glyph.position = SIMD3<Float>(0, 0, 0.049) - text.bounds.center * scale
+            pin.addChild(glyph)
+            normalizedField.addChild(pin)
         }
+        configureSection()
 
-        rootEntity.addChild(rawAnchorEntity)
-        rootEntity.addChild(displayAnchorEntity)
-        rootEntity.addChild(rawGhostAnchorEntity)
-        rootEntity.addChild(displayGhostAnchorEntity)
-        rootEntity.addChild(rawTrailParent)
-        rootEntity.addChild(displayTrailParent)
+        do {
+            let wire = try FieldMesh.box()
+            bounds.model = ModelComponent(mesh: wire, materials: [UnlitMaterial(color: .systemRed)])
+            referenceBox.model = ModelComponent(mesh: wire, materials: [UnlitMaterial(color: .systemOrange)])
+            let lines = ModelEntity(mesh: try FieldMesh.flux(), materials: [
+                UnlitMaterial(color: .systemCyan), UnlitMaterial(color: .systemMint)
+            ])
+            lines.name = "Dipole lines"
+            dipole.addChild(lines)
+            var white = UnlitMaterial(color: .white)
+            white.faceCulling = .none
+            heading.model = ModelComponent(mesh: try FieldMesh.heading(), materials: [white])
+        } catch {
+            geometryError = "Unable to build the analytic field. Switch to the particle trace."
+        }
     }
 
-    private func replaceFieldVisualContent(with entity: Entity) {
-        for child in fieldVisualEntity.children {
-            child.removeFromParent()
+    private func configureSection() {
+        section.name = "XY inspection section"
+        let disk = ModelEntity(mesh: .generateCylinder(height: 0.004, radius: 1.45),
+                               materials: [UnlitMaterial(color: .systemPurple)])
+        disk.orientation = simd_quatf(angle: .pi / 2, axis: [1, 0, 0])
+        disk.components.set(OpacityComponent(opacity: 0.16))
+        section.addChild(disk)
+        // Keep local Z normal to this section. Its thin collision hull is for
+        // spatial input only, with physics interactions disabled.
+        var hull: [SIMD3<Float>] = []
+        for i in 0..<32 {
+            let angle = Float(i) * .pi / 16
+            let xy = SIMD2<Float>(cos(angle), sin(angle)) * 1.45
+            hull.append(SIMD3(xy, 0.005))
+            hull.append(SIMD3(xy, -0.005))
         }
-
-        fieldVisualEntity.orientation = simd_quatf()
-        fieldVisualEntity.addChild(entity)
+        var collision = CollisionComponent(shapes: [.generateConvex(from: hull)])
+        collision.filter = CollisionFilter(group: [], mask: [])
+        section.components.set(collision)
+        section.components.set(InputTargetComponent())
     }
 
-    private func makeNormalizedExternalFieldEntity(from loadedEntity: Entity) -> Entity {
-        let bounds = loadedEntity.visualBounds(recursive: true, relativeTo: nil)
-        let extents = max(bounds.extents, SIMD3<Float>(repeating: 0.001))
-        let maxDimension = max(extents.x, max(extents.y, extents.z))
-
-        let centeredEntity = Entity()
-        centeredEntity.name = "CenteredExternalFieldAsset"
-        centeredEntity.addChild(loadedEntity)
-        loadedEntity.position = -bounds.center + SIMD3<Float>(0, extents.y * Self.externalFieldLocalCenterBias, 0)
-
-        let normalizedEntity = Entity()
-        normalizedEntity.name = "ExternalFieldAsset"
-        normalizedEntity.addChild(centeredEntity)
-        normalizedEntity.scale = SIMD3<Float>(repeating: 1 / maxDimension)
-
-        return normalizedEntity
-    }
-
-    private func updateTrails(state: StabilizedTrackedState, debugOptions: DebugOptions) {
-        let rawCenter = state.rawWorldTransform.transformPoint(state.rawBoundingBoxCenter)
-        let displayCenter = state.displayWorldTransform.transformPoint(state.rawBoundingBoxCenter)
-
-        if state.trackingState != .notSeen {
-            rawTrailHistory.insert(rawCenter, at: 0)
-            displayTrailHistory.insert(displayCenter, at: 0)
-            rawTrailHistory = Array(rawTrailHistory.prefix(rawTrailEntities.count))
-            displayTrailHistory = Array(displayTrailHistory.prefix(displayTrailEntities.count))
-        }
-
-        for (index, entity) in rawTrailEntities.enumerated() {
-            if debugOptions.showRawTrail, index < rawTrailHistory.count {
-                entity.isEnabled = true
-                entity.position = rawTrailHistory[index]
-            } else {
-                entity.isEnabled = false
-            }
-        }
-
-        for (index, entity) in displayTrailEntities.enumerated() {
-            if debugOptions.showDisplayTrail, index < displayTrailHistory.count {
-                entity.isEnabled = true
-                entity.position = displayTrailHistory[index]
-            } else {
-                entity.isEnabled = false
-            }
-        }
+    private func ghostBox(_ color: FieldColor, opacity: Float) -> ModelEntity {
+        let box = ModelEntity(mesh: unitBox, materials: [UnlitMaterial(color: color)])
+        box.components.set(OpacityComponent(opacity: opacity))
+        return box
     }
 
     private func makeAxisGizmo(scale: Float, thickness: Float = 0.005) -> Entity {
@@ -390,5 +402,143 @@ final class FieldRenderer {
         }
 
         return root
+    }
+}
+
+private extension Entity {
+    func show(_ visible: Bool) {
+        if isEnabled != visible { isEnabled = visible }
+    }
+}
+
+/// Bounded history, allocated only if diagnostics turn it on. The ring assigns
+/// age by marker index, so there are no per-frame arrays or material changes.
+@MainActor
+private final class Trail {
+    let root = Entity()
+    private let color: FieldColor
+    private var markers: [ModelEntity] = []
+    private var positions = [SIMD3<Float>](repeating: .zero, count: 18)
+    private var cursor = 0
+    private var count = 0
+    private var previous: Double?
+    private var lastOpacity: Float?
+
+    init(color: FieldColor) {
+        self.color = color
+        root.isEnabled = false
+    }
+
+    func clear() {
+        guard count > 0 else { return }
+        root.isEnabled = false
+        count = 0
+        previous = nil
+    }
+
+    func append(_ position: SIMD3<Float>, at time: Double, opacity: Float) {
+        if markers.isEmpty {
+            let mesh = MeshResource.generateSphere(radius: 0.004)
+            let material = UnlitMaterial(color: color)
+            for i in positions.indices {
+                let dot = ModelEntity(mesh: mesh, materials: [material])
+                dot.components.set(OpacityComponent(opacity: 0.85 - Float(i) * 0.04))
+                markers.append(dot)
+                root.addChild(dot)
+            }
+        }
+        if lastOpacity != opacity {
+            root.components.set(OpacityComponent(opacity: opacity))
+            lastOpacity = opacity
+        }
+        if let previous, time >= previous && time - previous < 1.0 / 30 - 0.00001 { return }
+        previous = time
+        cursor = (cursor + 1) % positions.count
+        positions[cursor] = position
+        count = min(count + 1, markers.count)
+        root.show(true)
+        for (i, marker) in markers.enumerated() {
+            marker.show(i < count)
+            if i < count { marker.position = positions[(cursor - i + positions.count) % positions.count] }
+        }
+    }
+}
+
+/// Batch all meridians into a single mesh with two material groups. A dipole
+/// meridian lies in one plane, so its binormal is constant and never twists.
+private struct FieldMesh {
+    private var positions: [SIMD3<Float>] = []
+    private var normals: [SIMD3<Float>] = []
+    private var indices: [UInt32] = []
+
+    @MainActor static func flux() throws -> MeshResource {
+        let descriptors = [true, false].map { outer in
+            var mesh = FieldMesh()
+            for path in Dipole.paths where path.outer == outer {
+                let radial = path.points[path.points.count / 2]
+                let binormal = simd_normalize(simd_cross(Dipole.axis, radial))
+                mesh.addTube(path.points, binormal: binormal, radius: outer ? 0.006 : 0.0045)
+            }
+            return mesh.descriptor(name: outer ? "Outer" : "Inner", material: outer ? 0 : 1)
+        }
+        return try MeshResource.generate(from: descriptors)
+    }
+
+    /// Mark local +X on the upper face, matching the movie's direction arrow.
+    @MainActor static func heading() throws -> MeshResource {
+        var descriptor = MeshDescriptor(name: "Heading")
+        let vertices: [SIMD3<Float>] = [
+            [-0.26, 0.51, -0.05], [0.06, 0.51, -0.05], [0.06, 0.51, -0.2], [0.31, 0.51, 0],
+            [0.06, 0.51, 0.2], [0.06, 0.51, 0.05], [-0.26, 0.51, 0.05]
+        ]
+        descriptor.positions = MeshBuffer(vertices)
+        descriptor.primitives = .triangles([0, 6, 1, 1, 6, 5, 2, 4, 3])
+        return try MeshResource.generate(from: [descriptor])
+    }
+
+    @MainActor static func box() throws -> MeshResource {
+        var mesh = FieldMesh()
+        let axes: [SIMD3<Float>] = [[1, 0, 0], [0, 1, 0], [0, 0, 1]]
+        for i in axes.indices {
+            let u = axes[(i + 1) % 3]
+            let v = axes[(i + 2) % 3]
+            let edge = axes[i] * 0.5
+            for a: Float in [-0.5, 0.5] {
+                for b: Float in [-0.5, 0.5] {
+                    let center = u * a + v * b
+                    mesh.addTube([center - edge, center + edge], binormal: u, radius: 0.007)
+                }
+            }
+        }
+        return try MeshResource.generate(from: [mesh.descriptor(name: "Wireframe", material: 0)])
+    }
+
+    private mutating func addTube(_ path: [SIMD3<Float>], binormal: SIMD3<Float>, radius: Float) {
+        let sides: UInt32 = 6
+        for i in path.indices {
+            let tangent = simd_normalize(path[min(i + 1, path.count - 1)] - path[max(i - 1, 0)])
+            let normal = simd_cross(tangent, binormal)
+            let start = UInt32(positions.count)
+            for j in 0..<sides {
+                let angle = Float(j) * 2 * .pi / Float(sides)
+                let n = binormal * cos(angle) + normal * sin(angle)
+                positions.append(path[i] + n * radius)
+                normals.append(n)
+                if i > 0 {
+                    let a = start + j
+                    let b = start + (j + 1) % sides
+                    indices.append(contentsOf: [a - sides, b - sides, a, a, b - sides, b])
+                }
+            }
+        }
+    }
+
+    private func descriptor(name: String, material: UInt32) -> MeshDescriptor {
+        var descriptor = MeshDescriptor(name: name)
+        descriptor.positions = MeshBuffer(positions)
+        descriptor.normals = MeshBuffer(normals)
+        descriptor.primitives = .triangles(indices)
+        descriptor.materials = .allFaces(material)
+        return descriptor
     }
 }
