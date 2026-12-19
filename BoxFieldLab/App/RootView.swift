@@ -242,6 +242,10 @@ private struct StudioHeader: View {
                     studio.install(PreparedReplay(clip.take), name: "Spatial replay", play: true, file: file, format: clip.format)
                     studio.originalVideo = true
                 } catch { studio.issue = error.localizedDescription }
+            } else if args.contains("--demo-stereo") || args.contains("--demo-matches") {
+                studio.pause()
+                studio.seek(1.5)
+                sheet = .export
             } else if args.contains("--demo-evaluate") { sheet = .evaluation }
         }
         #endif

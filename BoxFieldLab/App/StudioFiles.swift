@@ -109,6 +109,11 @@ final class StudioFiles {
         }
     }
 
+    func savePhotoData(_ data: Data) {
+        guard !busy else { return }
+        save(data, type: .heic, name: "FieldAnchor-Photo")
+    }
+
     #if os(macOS)
     func saveVolume(_ replay: PreparedReplay) {
         export(type: .zip, name: "FieldAnchor-Volume") {

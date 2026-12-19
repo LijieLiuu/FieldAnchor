@@ -10,6 +10,8 @@ struct StudioSheetView: View {
     @State private var draft = StabilizerParameters.defaults
     @State private var evaluatedScenario: TrackingScenario = .hiddenStop
 
+    @State private var photo: PhotoFrame?
+
     private var title: String {
         switch section {
         case .tuning: "Tune the estimator"
@@ -21,6 +23,24 @@ struct StudioSheetView: View {
     }
 
     var body: some View {
+        Group {
+            if let photo {
+                StereoView(frame: photo, back: { self.photo = nil }, save: { data in
+                    files.savePhotoData(data)
+                    dismiss()
+                })
+            } else { sheet }
+        }
+        #if os(visionOS) && targetEnvironment(simulator)
+        .onAppear {
+            if section == .export && CommandLine.arguments.contains(where: { $0 == "--demo-stereo" || $0 == "--demo-matches" }) {
+                photo = PhotoFrame(replay: studio.replay, time: studio.frame.time)
+            }
+        }
+        #endif
+    }
+
+    private var sheet: some View {
         VStack(alignment: .leading, spacing: 18) {
             HStack {
                 Text(title).font(.title2.bold())
@@ -289,7 +309,7 @@ struct StudioSheetView: View {
         Button { files.saveVolume(replay); dismiss() } label: {
             Label("Godot volume · ZIP", systemImage: "cube")
         }
-        Text("Wisualizer can open the ZIP. It contains the take, animated geometry and an ideal dipole grid at 10 Hz. Untracked cells have no reading.")
+        Text("The ZIP follows Wisualizer’s volume format. It includes the take, animated geometry and ideal dipole samples at 10 Hz. Missing samples have no reading.")
             .font(StudioTheme.small).foregroundStyle(StudioTheme.muted)
             .fixedSize(horizontal: false, vertical: true)
         #endif
@@ -299,12 +319,14 @@ struct StudioSheetView: View {
             Button { files.savePhoto(replay, at: studio.frame.time); dismiss() } label: {
                 Label("Stereo HEIC", systemImage: "photo")
             }.disabled(!SpatialPhoto.isSupported || !visible)
+            Button("Inspect stereo") { photo = PhotoFrame(replay: replay, time: studio.frame.time) }
+                .disabled(!SpatialPhoto.isSupported || !visible)
             if !SpatialPhoto.isSupported {
                 Text("HEIC encoding is unavailable here.")
             } else if !visible {
                 Text("Choose a time with a visible estimate.")
             } else {
-                Text(String(format: "Estimate at %.3f s, without overlays or a pose log.", studio.frame.time))
+                Text(String(format: "%.3f s · No overlays or pose log.", studio.frame.time))
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
@@ -335,6 +357,7 @@ struct StudioSheetView: View {
         Text("The curves follow an ideal dipole along local +X. Particle speed is illustrative. Probe readings use the analytic model, independent of the bundled particle asset.")
         SectionTitle("Review")
         Text("Use Space to play or pause and the arrow keys to step between sensor events. Open a FieldAnchor movie to compare its encoded frames with a different filter.")
+        Text("Choose Export, then Inspect stereo. Select a ring to see the same patch in both decoded eyes. Estimated depth uses the focal length, camera separation and measured pixel shift.")
         Text("Export a spatial photo at the playhead for a clean view of the estimated field. Each video frame covers 1/30 second. You can inspect exact sensor times between frames.")
         Button("Start at the blind interval") {
             studio.select(.hiddenStop)

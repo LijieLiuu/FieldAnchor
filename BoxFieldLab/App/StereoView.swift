@@ -1,0 +1,314 @@
+import SwiftUI
+#if os(visionOS)
+import ImageIO
+import RealityKit
+#endif
+
+/// Snapshot the selection once. A second window may continue scrubbing while
+/// the encoder runs, but Save must always write the exact pair on screen.
+struct PhotoFrame {
+    let replay: PreparedReplay
+    let time: Double
+}
+
+struct StereoView: View {
+    let frame: PhotoFrame
+    let back: () -> Void
+    let save: (Data) -> Void
+
+    private enum Mode: String {
+        case matches = "Matches", left = "Left", right = "Right"
+        #if os(visionOS)
+        case spatial = "Spatial"
+        #endif
+    }
+
+    @State private var data: Data?
+    @State private var stereo: StereoInspection?
+    @State private var error: String?
+    @State private var mode = Mode.matches
+    @State private var selected = 0
+    #if os(visionOS)
+    @State private var status = "Preparing presentation"
+    #endif
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Button { back() } label: { Label("Back", systemImage: "chevron.left") }
+                    .keyboardShortcut(.cancelAction)
+                Spacer()
+                Text("Spatial photo").font(.title2.bold())
+                Text(String(format: "%.3f s", frame.time)).font(StudioTheme.mono).foregroundStyle(StudioTheme.muted)
+                Spacer()
+                Button("Save HEIC") { if let data { save(data) } }
+                    .buttonStyle(StudioButton(prominent: true))
+                    .disabled(data == nil)
+            }
+            if let stereo, let data {
+                HStack(spacing: 6) {
+                    choice(.matches)
+                    choice(.left)
+                    choice(.right)
+                    #if os(visionOS)
+                    if #available(visionOS 26.0, *) { choice(.spatial) }
+                    #endif
+                    Spacer()
+                    Text(String(format: "%d × %d per eye", stereo.left.width, stereo.left.height))
+                        .foregroundStyle(StudioTheme.muted).font(StudioTheme.small)
+                }
+                presentation(stereo, data)
+                    .frame(width: 640, height: 360)
+                if mode == .matches {
+                    matches(stereo)
+                } else {
+                    calibration(stereo)
+                }
+            } else {
+                Spacer()
+                Group {
+                    if let error {
+                        Text(error).foregroundStyle(StudioTheme.amber)
+                    } else {
+                        ProgressView("Encoding and comparing both views…")
+                    }
+                }.frame(maxWidth: .infinity)
+            }
+            Spacer(minLength: 0)
+        }
+        .font(StudioTheme.body)
+        .buttonStyle(StudioButton())
+        .padding(.horizontal, 24).padding(.vertical, 20)
+        #if os(visionOS)
+        .frame(width: 688, height: 650)
+        #else
+        .frame(width: 688, height: 625)
+        #endif
+        .foregroundStyle(.white)
+        .tint(StudioTheme.cyan)
+        .background(StudioTheme.dark)
+        .preferredColorScheme(.dark)
+        .task {
+            guard stereo == nil else { return }
+            do {
+                let bytes = try await SpatialPhoto.encode(frame.replay, at: frame.time)
+                let pair = try await StereoInspection.analyze(bytes)
+                try Task.checkCancellation()
+                selected = nearest(to: CGPoint(x: Double(pair.left.width) / 2, y: Double(pair.left.height) / 2), in: pair)
+                #if os(visionOS) && targetEnvironment(simulator)
+                if #available(visionOS 26.0, *), CommandLine.arguments.contains("--demo-stereo") { mode = .spatial }
+                #endif
+                stereo = pair
+                data = bytes
+            } catch { if !Task.isCancelled { self.error = error.localizedDescription } }
+        }
+    }
+
+    private func choice(_ option: Mode) -> some View {
+        Button(option.rawValue) { mode = option }
+            .buttonStyle(StudioButton(selected: option == mode, compact: true))
+            .accessibilityAddTraits(option == mode ? .isSelected : [])
+    }
+
+    @ViewBuilder private func presentation(_ pair: StereoInspection, _ bytes: Data) -> some View {
+        switch mode {
+        case .matches, .left, .right:
+            let eye = mode == .right ? pair.right : pair.left
+            Image(decorative: eye, scale: 1)
+                .resizable().interpolation(.high)
+                .accessibilityLabel(mode == .right ? "Right image" : "Left image")
+                .overlay {
+                    if mode == .matches {
+                        markers(pair)
+                    }
+                }
+                .clipShape(RoundedRectangle(cornerRadius: 14))
+        #if os(visionOS)
+        case .spatial:
+            if #available(visionOS 26.0, *) {
+                PhotoPortal(data: bytes, status: $status).offset(z: 2)
+            }
+        #endif
+        }
+    }
+
+    private func nearest(to point: CGPoint, in pair: StereoInspection) -> Int {
+        func distance(_ i: Int) -> CGFloat {
+            let p = pair.matches[i].leftPoint
+            return hypot(p.x - point.x, p.y - point.y)
+        }
+        return pair.matches.indices.min { distance($0) < distance($1) } ?? 0
+    }
+
+    private func markers(_ pair: StereoInspection) -> some View {
+        GeometryReader { proxy in
+            let scale = proxy.size.width / Double(pair.left.width)
+            Canvas { context, _ in
+                for i in pair.matches.indices {
+                    let point = pair.matches[i].leftPoint
+                    let radius: CGFloat = i == selected ? 9 : 2.7
+                    let rect = CGRect(x: point.x * scale - radius, y: point.y * scale - radius,
+                                      width: 2 * radius, height: 2 * radius)
+                    let ring = Path(ellipseIn: rect)
+                    context.stroke(ring, with: .color(.black.opacity(0.7)), lineWidth: 3.5)
+                    context.stroke(ring, with: .color(i == selected ? .white : StudioTheme.amber), lineWidth: 1.5)
+                }
+            }
+            .contentShape(Rectangle())
+            .gesture(SpatialTapGesture().onEnded { tap in
+                selected = nearest(to: CGPoint(x: tap.location.x / scale, y: tap.location.y / scale), in: pair)
+            })
+            .accessibilityHidden(true)
+        }
+    }
+
+    @ViewBuilder private func matches(_ pair: StereoInspection) -> some View {
+        if pair.matches.indices.contains(selected), let median = pair.medianDisparity, let p95 = pair.verticalP95 {
+            let match = pair.matches[selected]
+            HStack(spacing: 12) {
+                let crops = StereoCrops(match: match, image: pair.left)
+                patch(pair.left, crop: crops.rect, point: match.leftPoint, label: "L")
+                patch(pair.right, crop: crops.rect, point: match.rightPoint, label: "R")
+                VStack(alignment: .leading, spacing: 7) {
+                    HStack(spacing: 6) {
+                        Button { step(-1, count: pair.matches.count) } label: { Image(systemName: "chevron.left") }
+                            .accessibilityLabel("Previous match")
+                        Button { step(1, count: pair.matches.count) } label: { Image(systemName: "chevron.right") }
+                            .accessibilityLabel("Next match")
+                        Text("Match \(selected + 1) of \(pair.matches.count)").monospacedDigit()
+                        Spacer()
+                        Text(String(format: "Δx  %.0f px", match.disparity))
+                            .font(StudioTheme.mono).foregroundStyle(StudioTheme.cyan)
+                    }.buttonStyle(StudioButton(compact: true))
+                    HStack {
+                        Text(String(format: "Δy  %.0f px", match.leftPoint.y - match.rightPoint.y))
+                        if match.disparity > 0 {
+                            let z = pair.focalPixels * pair.baselineMeters / match.disparity
+                            Text(String(format: "Estimated render depth   %.2f m", z))
+                        }
+                    }.font(StudioTheme.mono)
+                    Text(String(format: "Median Δx   %.1f px       P95 |Δy|   %.1f px", median, p95))
+                        .font(StudioTheme.mono).foregroundStyle(StudioTheme.muted)
+                }
+            }
+            Text("Select a ring. Shifts are left minus right in source pixels, before display adjustment.")
+                .font(StudioTheme.small).foregroundStyle(StudioTheme.muted).fixedSize(horizontal: false, vertical: true)
+        } else {
+            Text("Too few distinctive details for a reliable match. Inspect the individual eyes or try a different pose.")
+                .foregroundStyle(StudioTheme.amber).fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private func step(_ by: Int, count: Int) { selected = (selected + by + count) % count }
+
+    @ViewBuilder private func patch(_ image: CGImage, crop: CGRect, point: CGPoint, label: String) -> some View {
+        if let tile = image.cropping(to: crop) {
+            Image(decorative: tile, scale: 1)
+                .resizable().interpolation(.none)
+                .frame(width: 90, height: 90)
+                .overlay {
+                    Circle().stroke(StudioTheme.amber, lineWidth: 1.6).frame(width: 13, height: 13)
+                        .position(x: (point.x - crop.minX) * 90 / crop.width, y: (point.y - crop.minY) * 90 / crop.height)
+                }
+                .overlay(alignment: .topLeading) {
+                    Text(label).font(StudioTheme.tag).padding(5).background(.black.opacity(0.7), in: .circle).padding(3)
+                }
+                .clipShape(RoundedRectangle(cornerRadius: 11))
+                .overlay(RoundedRectangle(cornerRadius: 11).strokeBorder(StudioTheme.stroke))
+                .accessibilityHidden(true)
+        }
+    }
+
+    @ViewBuilder private func calibration(_ pair: StereoInspection) -> some View {
+        HStack(spacing: 22) {
+            Text(String(format: "Baseline   %.1f mm", 1000 * pair.baselineMeters))
+            Text(String(format: "Focal length   %.1f px", pair.focalPixels))
+            Text(String(format: "Adjustment   %+.2f%%", pair.adjustment * 100))
+        }.font(StudioTheme.mono).foregroundStyle(StudioTheme.cyan).padding(.top, 6)
+        #if os(visionOS)
+        if mode == .spatial { Text(status).font(StudioTheme.body) }
+        #endif
+        Text("The cameras have parallel optical axes. Nearby features move farther between views. The HEIC stores a separate horizontal adjustment for presentation.")
+            .font(StudioTheme.small).fixedSize(horizontal: false, vertical: true).foregroundStyle(StudioTheme.muted)
+    }
+}
+
+/// Both crops use the same pixel origin, even at an image boundary. Centering
+/// the crops independently would erase the horizontal shift being measured.
+struct StereoCrops {
+    let rect: CGRect
+
+    init(match: StereoInspection.Match, image: CGImage) {
+        let a = match.leftPoint, b = match.rightPoint
+        let size = min(CGFloat(min(image.width, image.height)), max(75, ceil(abs(a.x - b.x) + 38)))
+        let x = min(max(0, floor((a.x + b.x - size) / 2)), CGFloat(image.width) - size)
+        let y = min(max(0, floor((a.y + b.y - size) / 2)), CGFloat(image.height) - size)
+        rect = CGRect(x: x, y: y, width: size, height: size)
+    }
+}
+#if os(visionOS)
+@available(visionOS 26.0, *)
+private struct PhotoPortal: View {
+    let data: Data
+    @Binding var status: String
+    @State private var surface = Entity()
+    @State private var transition: EventSubscription?
+    @State private var screen = SIMD2<Float>(16.0 / 9.0, 1)
+
+    var body: some View {
+        GeometryReader3D { proxy in
+            RealityView { content in
+                do {
+                    guard let source = CGImageSourceCreateWithData(data as CFData, nil) else {
+                        throw StereoInspection.Problem.decode
+                    }
+                    var photo = try await ImagePresentationComponent(imageSource: source)
+                    try Task.checkCancellation()
+                    let mode: ImagePresentationComponent.ViewingMode = photo.availableViewingModes.contains(.spatialStereo)
+                        ? .spatialStereo : .mono
+                    photo.desiredViewingMode = mode
+                    let extents = content.convert(proxy.frame(in: .local), from: .local, to: .scene).extents
+                    photo.screenHeight = 1
+                    screen = photo.presentationScreenSize
+                    fit(extents)
+                    transition = content.subscribe(to: ImagePresentationEvents.TransitionCompleted.self, on: surface) { event in
+                        if let view = surface.components[ImagePresentationComponent.self] {
+                            screen = view.presentationScreenSize
+                        }
+                        report(event.currentViewingMode)
+                    }
+                    surface.components.set(photo)
+                    content.add(surface)
+                    report(photo.viewingMode)
+                } catch {
+                    if !Task.isCancelled { status = "System preview unavailable. Use Left and Right to inspect the stereo pair." }
+                }
+            } update: { content in
+                fit(content.convert(proxy.frame(in: .local), from: .local, to: .scene).extents)
+            }
+        }
+        .onDisappear {
+            transition?.cancel()
+            transition = nil
+            surface.components.remove(ImagePresentationComponent.self)
+            surface.removeFromParent()
+        }
+    }
+
+    private func fit(_ extents: SIMD3<Float>) {
+        guard screen.x > 0, screen.y > 0 else { return }
+        let scale = min(extents.x / screen.x, extents.y / screen.y)
+        guard scale.isFinite, scale > 0 else { return }
+        // Spatial presentation can extend beyond the reported screen in a
+        // sheet. Leave 10% on each side so the toolbar remains selectable.
+        surface.scale = SIMD3(repeating: scale * 0.8)
+        surface.position = [0, 0, 0.001]
+    }
+
+    private func report(_ mode: ImagePresentationComponent.ViewingMode) {
+        if mode == .spatialStereo { status = "System presentation · Spatial stereo" }
+        else if mode == .mono { status = "System presentation · Mono preview" }
+        else { status = "System presentation · Transitioning" }
+    }
+}
+#endif
