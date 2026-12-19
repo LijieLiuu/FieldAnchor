@@ -80,4 +80,95 @@ struct StressTests {
         let reset = filter.sample(at: 1.8).displayWorldTransform.yawRadians
         #expect(abs(reset + 0.5) < 1e-6)
     }
+
+    @Test(arguments: [true, false])
+    func synchronizedMissingEventsCannotStarveANewAnchor(missingFirst: Bool) {
+        var filter = TrackingStabilizer()
+        let replacement = UUID()
+        filter.ingest(observation(0))
+        for i in 1...60 {
+            let t = Double(i) / 30
+            let absent = observation(t, detected: false)
+            if missingFirst { filter.ingest(absent) }
+            filter.ingest(observation(t, x: 1.5, id: replacement, kind: .phone))
+            if !missingFirst { filter.ingest(absent) }
+            if i == 1 { #expect(filter.activeID == boxID) }
+        }
+        #expect(filter.activeID == replacement)
+        #expect(filter.remove(id: boxID, at: 2) == .ignored)
+        let state = filter.sample(at: 2)
+        #expect(state.trackingState == .tracked && state.kind == .phone)
+        #expect(state.displayWorldTransform.translation.x == 1.5)
+        #expect(filter.remove(id: replacement, at: 2) == .removed)
+        #expect(filter.ingest(observation(2, id: replacement, kind: .phone)) == .ignored)
+    }
+
+    @Test func repeatedLossCancelsPendingJumpInLiveAndReplay() throws {
+        var live = LiveTracking(parameters: .defaults)
+        live.arm()
+        live.consume(.update(observation(0)))
+        for t in [0.02, 0.06] {
+            live.consume(.update(observation(t, detected: false)))
+            live.consume(.update(observation(t + 0.02, x: 0.1)))
+        }
+        live.stopRecording(at: 0.1)
+        let take = try #require(live.recording)
+        let played = PreparedReplay(take).sample(at: 0.1)
+        let observed = live.sample(at: 0.1, relative: true)
+        #expect(observed.decision == .outlier)
+        #expect(observed.state.lastSeenTimestamp == 0)
+        #expect(played.state.lastSeenTimestamp == observed.state.lastSeenTimestamp)
+        #expect(played.state.trackingState == observed.state.trackingState)
+        #expect(played.state.displayWorldTransform.translation == observed.state.displayWorldTransform.translation)
+    }
+
+    @Test(arguments: [TrackedObjectKind.phone, .box])
+    func tiltedSpinUsesBodyLocalRotationAndRejectsIsolatedTurns(kind: TrackedObjectKind) {
+        var filter = TrackingStabilizer()
+        filter.parameters.fullOrientation = kind == .box
+        let start = simd_quatf(angle: 1.7, axis: [1, 0, 0])
+        let axis = simd_normalize(SIMD3<Float>(1, 2, -1))
+        func rotation(_ angle: Float) -> simd_quatf { simd_quatf(angle: angle, axis: axis) }
+        func input(_ t: Double, _ angle: Float) -> RawTrackedObservation {
+            observation(t, kind: kind, transform: simd_float4x4(start * rotation(angle)))
+        }
+        func shown(_ t: Double) -> simd_quatf { simd_quatf(filter.sample(at: t).displayWorldTransform) }
+        for i in 0...60 {
+            filter.ingest(input(Double(i) / 60, 4 * Float(i) / 60))
+        }
+        let corrected = shown(1)
+        #expect(angularDistance(shown(1.01), corrected * rotation(0.04)) < 0.005)
+        #expect(angularDistance(shown(1.6), corrected * rotation(0.1)) < 1e-4)
+        #expect(filter.ingest(input(1.02, 6)) == .outlier)
+        #expect(filter.sample(at: 1.02).lastSeenTimestamp == 1)
+        #expect(filter.ingest(input(1.04, 4.16)) == .corrected)
+        #expect(filter.ingest(input(1.06, 6)) == .outlier)
+        #expect(filter.ingest(input(1.08, 6)) == .reacquired)
+        #expect(angularDistance(shown(1.2), start * rotation(6)) < 1e-5)
+    }
+
+    @Test func coherentPickupRecoversBoundedMotionAfterTwoSamples() {
+        var filter = TrackingStabilizer()
+        filter.ingest(observation(0))
+        #expect(filter.ingest(observation(0.05, x: 0.08)) == .outlier)
+        #expect(filter.sample(at: 0.09).displayWorldTransform.translation.x == 0)
+        #expect(filter.ingest(observation(0.10, x: 0.16)) == .reacquired)
+        let corrected = filter.sample(at: 0.10).displayWorldTransform.translation.x
+        let projected = filter.sample(at: 0.12).displayWorldTransform.translation.x
+        let coasting = filter.sample(at: 0.4).displayWorldTransform.translation.x
+        #expect(corrected == 0.16)
+        #expect(projected > corrected && projected < corrected + 0.032)
+        #expect(coasting >= projected && coasting <= corrected + filter.parameters.maxPredictionStepMeters)
+    }
+
+    @Test func conflictingDisplacementsRelocateWithoutInventingVelocity() {
+        for point in [SIMD3<Float>(0.12, 1, -1), SIMD3<Float>(0.2, 1.08, -1)] {
+            var filter = TrackingStabilizer()
+            filter.ingest(observation(0))
+            #expect(filter.ingest(observation(0.05, x: 0.2)) == .outlier)
+            let next = observation(0.10, transform: .worldUp(position: point, yaw: 0))
+            #expect(filter.ingest(next) == .reacquired)
+            #expect(filter.sample(at: 0.15).displayWorldTransform.translation == point)
+        }
+    }
 }

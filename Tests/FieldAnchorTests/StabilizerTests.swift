@@ -80,12 +80,33 @@ struct StabilizerTests {
         #expect(abs(a.sample(at: 1.51).displayWorldTransform.translation.x - 0.3) < 0.002)
     }
 
-    @Test(arguments: [15, 30, 60, 90, 120])
+    @Test(arguments: [5, 8, 15, 30, 60, 90, 120])
     func constantVelocityConvergesAtDifferentCadences(hz: Int) {
         let filter = moving(hz: hz, speed: 0.5, seconds: 2)
         #expect(abs(filter.sample(at: 2).displayWorldTransform.translation.x - 1.0) < 0.003)
         let interpolated = filter.sample(at: 2.02).displayWorldTransform.translation.x
         #expect(abs(interpolated - 1.01) < 0.004)
+    }
+
+    @Test(arguments: [5, 8])
+    func rareReportsRecoverMotionWithoutMistakingSpikesForVelocity(hz: Int) {
+        for speed: Float in [0.3, 0.5] {
+            var filter = TrackingStabilizer()
+            for i in 0...30 where i != 20 {
+                let now = Double(i) / Double(hz)
+                let x = Float(now) * speed
+                let result = filter.ingest(observation(now, x: x))
+                if i < 10 { continue }
+                let after = filter.sample(at: now + 0.03)
+                #expect(result != .outlier)
+                #expect(after.trackingState == .tracked)
+                #expect(abs(after.displayWorldTransform.translation.x - (x + speed * 0.03)) < 0.008)
+            }
+        }
+        var still = moving(hz: hz, speed: 0, seconds: 3)
+        #expect(still.ingest(observation(3 + 1 / Double(hz), x: 0.15)) == .outlier)
+        still.ingest(observation(3 + 2 / Double(hz)))
+        #expect(still.sample(at: 3 + 2.5 / Double(hz)).displayWorldTransform.translation.x == 0)
     }
 
     @Test func flippedBoxIsRejectedButPersistentTurnRecovers() {
