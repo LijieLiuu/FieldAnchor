@@ -7,6 +7,9 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		437415D411C09432BDAF785C /* TakeMovie.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8378D5BA27A365A95D50AD31 /* TakeMovie.swift */; };
+		D2593B3D6C6510A1B6575262 /* StagePainter.swift in Sources */ = {isa = PBXBuildFile; fileRef = F98E87D5D4291AB056E6C587 /* StagePainter.swift */; };
+		D001B998D0E53E4BAB81E27A /* FieldGeometry.swift in Sources */ = {isa = PBXBuildFile; fileRef = 746998017557C7C6F0FE8407 /* FieldGeometry.swift */; };
 		139DFF20F23B0B4A7E7537E7 /* ReplayAnalysis.swift in Sources */ = {isa = PBXBuildFile; fileRef = F56766458CE235F2FBDA99E3 /* ReplayAnalysis.swift */; };
 		D8547C680266131AF31966A6 /* Simulation.swift in Sources */ = {isa = PBXBuildFile; fileRef = A7CB56B5D8301929CD91809C /* Simulation.swift */; };
 		F4690C0EBAB8515BF928E78E /* Replay.swift in Sources */ = {isa = PBXBuildFile; fileRef = E2F2242A690354DD09CF234A /* Replay.swift */; };
@@ -28,6 +31,9 @@
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
+		8378D5BA27A365A95D50AD31 /* TakeMovie.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TakeMovie.swift; sourceTree = "<group>"; };
+		F98E87D5D4291AB056E6C587 /* StagePainter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StagePainter.swift; sourceTree = "<group>"; };
+		746998017557C7C6F0FE8407 /* FieldGeometry.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FieldGeometry.swift; sourceTree = "<group>"; };
 		F56766458CE235F2FBDA99E3 /* ReplayAnalysis.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReplayAnalysis.swift; sourceTree = "<group>"; };
 		A7CB56B5D8301929CD91809C /* Simulation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Simulation.swift; sourceTree = "<group>"; };
 		E2F2242A690354DD09CF234A /* Replay.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Replay.swift; sourceTree = "<group>"; };
@@ -123,6 +129,9 @@
 		A40000010000000000000006 /* Rendering */ = {
 			isa = PBXGroup;
 			children = (
+				8378D5BA27A365A95D50AD31 /* TakeMovie.swift */,
+				F98E87D5D4291AB056E6C587 /* StagePainter.swift */,
+				746998017557C7C6F0FE8407 /* FieldGeometry.swift */,
 				A2000001000000000000000A /* FieldRenderer.swift */,
 			);
 			path = Rendering;
@@ -234,6 +243,9 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				437415D411C09432BDAF785C /* TakeMovie.swift in Sources */,
+				D2593B3D6C6510A1B6575262 /* StagePainter.swift in Sources */,
+				D001B998D0E53E4BAB81E27A /* FieldGeometry.swift in Sources */,
 				139DFF20F23B0B4A7E7537E7 /* ReplayAnalysis.swift in Sources */,
 				D8547C680266131AF31966A6 /* Simulation.swift in Sources */,
 				F4690C0EBAB8515BF928E78E /* Replay.swift in Sources */,

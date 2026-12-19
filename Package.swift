@@ -8,7 +8,7 @@ let package = Package(
         .target(
             name: "FieldAnchor",
             path: "BoxFieldLab/Core",
-            exclude: ["Rendering", "Tracking/ReferenceObjectCatalog.swift", "Tracking/TrackingCoordinator.swift", "Tracking/ManualTrackingDriver.swift"]
+            exclude: ["Rendering/FieldRenderer.swift", "Tracking/ReferenceObjectCatalog.swift", "Tracking/TrackingCoordinator.swift", "Tracking/ManualTrackingDriver.swift"]
         ),
         .testTarget(name: "FieldAnchorTests", dependencies: ["FieldAnchor"])
     ]

@@ -1,0 +1,118 @@
+import AVFoundation
+import Foundation
+import Testing
+import VideoToolbox
+@testable import FieldAnchor
+
+@Suite("QuickTime round trip", .serialized)
+struct MovieTests {
+    private func shortTake() throws -> SpatialTake {
+        let source = try TrackingScenario.hiddenStop.makeTake()
+        return try .init(source: .synthetic, kind: source.kind, center: source.center, extent: source.extent,
+                         parameters: source.parameters, frames: Array(source.frames.prefix(15)))
+    }
+
+    @available(macOS 26.0, *)
+    @Test(arguments: [TakeMovie.Format.standard, .spatial])
+    func encodesAndReimportsSelectedFilter(_ format: TakeMovie.Format) async throws {
+        if format == .spatial && !VTIsStereoMVHEVCEncodeSupported() { return }
+        let original = try shortTake()
+        let settings = StabilizerPreset.smooth.parameters
+        let replay = PreparedReplay(original, parameters: settings)
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".mov")
+        defer { try? FileManager.default.removeItem(at: url) }
+        try await TakeMovie(replay, format: format, width: 640).write(to: url)
+        let copy = try await TakeMovie.read(url)
+        #expect(copy == (try original.withParameters(settings)))
+        let asset = AVURLAsset(url: url)
+        let tracks = try await asset.loadTracks(withMediaType: .video)
+        let track = try #require(tracks.first)
+        let formats = try await track.load(.formatDescriptions)
+        let description = try #require(formats.first)
+        #expect(description.dimensions.width == 640 && description.dimensions.height == 360)
+        #expect(description.mediaSubType == (format == .spatial ? .hevc : .h264))
+        if format == .spatial {
+            let info = try #require(CMFormatDescriptionGetExtensions(description) as? [String: Any])
+            #expect(info[kCMFormatDescriptionExtension_StereoCameraBaseline as String] as? Int == 36_000)
+            #expect(info[kCMFormatDescriptionExtension_HorizontalFieldOfView as String] as? Int == 54_000)
+            #expect(info[kCMFormatDescriptionExtension_HorizontalDisparityAdjustment as String] as? Int == 0)
+        }
+        if format == .standard || VTIsStereoMVHEVCDecodeSupported() {
+            try await verifyFrames(asset: asset, track: track, stereo: format == .spatial)
+        }
+        let generator = AVAssetImageGenerator(asset: asset)
+        let image = try await generator.image(at: .zero).image
+        #expect(image.width == 640 && image.height == 360)
+    }
+
+    @available(macOS 26.0, *)
+    private func verifyFrames(asset: AVAsset, track: AVAssetTrack, stereo: Bool) async throws {
+        var attributes: [String: Any] = [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA]
+        if stereo {
+            attributes[AVVideoDecompressionPropertiesKey] = [
+                kVTDecompressionPropertyKey_RequestedMVHEVCVideoLayerIDs as String: [0, 1]]
+        }
+        let reader = try AVAssetReader(asset: asset)
+        let output = AVAssetReaderTrackOutput(track: track, outputSettings: attributes)
+        let provider = reader.outputProvider(for: output)
+        try reader.start()
+        var count = 0
+        var previous: [UInt8]?
+        while let sample = try await provider.next() {
+            #expect(abs(sample.presentationTimeStamp.seconds - Double(count) / 30) < 0.0001)
+            count += 1
+            var pixels: [UInt8] = []
+            switch sample.content {
+            case .pixelBuffer(let surface):
+                #expect(!stereo)
+                pixels = luminanceSample(surface)
+            case .taggedBuffers(let buffers):
+                #expect(stereo && buffers.count == 2)
+                let left = try #require(buffers.first { $0.tags.contains(.stereoView(.leftEye)) })
+                let right = try #require(buffers.first { $0.tags.contains(.stereoView(.rightEye)) })
+                guard case let .pixelBuffer(l) = left.content, case let .pixelBuffer(r) = right.content else {
+                    Issue.record("Missing decoded eye surface")
+                    return
+                }
+                pixels = luminanceSample(l)
+                let other = luminanceSample(r)
+                let differences = zip(pixels, other).filter { abs(Int($0) - Int($1)) > 12 }
+                #expect(differences.count > 150)
+            default:
+                Issue.record("Expected a pixel buffer or a stereo pair")
+            }
+            #expect(pixels.max() ?? 0 > 180)
+            if let previous { #expect(previous != pixels) }
+            previous = pixels
+        }
+        #expect(reader.status == .completed)
+        #expect(count == 14)
+    }
+
+    @available(macOS 26.0, *)
+    private func luminanceSample(_ surface: CVReadOnlyPixelBuffer) -> [UInt8] {
+        surface.accessUnsafeRawPlaneBytes { planes in
+            guard let plane = planes.first else { return [] }
+            var values: [UInt8] = []
+            for y in stride(from: 20, to: plane.properties.size.height - 20, by: 3) {
+                for x in stride(from: 20, to: plane.properties.size.width - 20, by: 3) {
+                    values.append(plane.bytes[y * plane.properties.bytesPerRow + x * 4 + 1])
+                }
+            }
+            return values
+        }
+    }
+
+    @available(macOS 26.0, *)
+    @Test func interruptedMovieLeavesNoPartialFile() async throws {
+        let replay = PreparedReplay(try shortTake())
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".mov")
+        let work = Task {
+            try await TakeMovie(replay, format: .standard, width: 640).write(to: url) { progress in
+                if progress > 0 { withUnsafeCurrentTask { $0?.cancel() } }
+            }
+        }
+        await #expect(throws: CancellationError.self) { try await work.value }
+        #expect(!FileManager.default.fileExists(atPath: url.path))
+    }
+}

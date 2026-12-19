@@ -1,0 +1,150 @@
+import Foundation
+import simd
+
+/// Analytic dipole model for the preview. The moment is along local +X. Lengths
+/// are relative to the longest side of the object. No measured values are implied.
+enum Dipole {
+    static let axis = SIMD3<Float>(1, 0, 0)
+
+    static func field(at p: SIMD3<Float>) -> SIMD3<Float>? {
+        let r = simd_length(p)
+        guard r.isFinite, r >= 0.1 else { return nil }
+        let n = p / r
+        return (3 * simd_dot(n, axis) * n - axis) / (r * r * r)
+    }
+
+    static func line(radius: Float, azimuth: Float, t: Float) -> SIMD3<Float> {
+        // A meridian of an ideal point dipole has r = C sin²(theta).
+        let theta = 0.55 + (.pi - 1.1) * t
+        let s = sin(theta)
+        return radius * s * s * SIMD3(cos(theta), s * cos(azimuth), s * sin(azimuth))
+    }
+
+    struct Path: Sendable {
+        let points: [SIMD3<Float>]
+        let phase: Float
+        let outer: Bool
+    }
+
+    static let paths: [Path] = (0..<24).map { i in
+        let azimuth = Float(i) * .pi / 12
+        let outer = i.isMultiple(of: 2)
+        let radius: Float = outer ? 1.08 : 0.8
+        let points = (0...48).map { line(radius: radius, azimuth: azimuth, t: Float($0) / 48) }
+        return Path(points: points, phase: Float(i * 7 % 24) / 24, outer: outer)
+    }
+}
+
+/// Nominal off-axis stereo rig. Both eyes share parallel optical axes, intrinsics,
+/// depth and elevation. The focus plane is at zero disparity, including HUD text.
+struct StageCamera: Sendable {
+    enum Eye: Sendable { case center, left, right }
+    static let horizontalFOV: Float = 54
+    static let baselineMeters: Float = 0.036
+
+    var focus: SIMD3<Float>
+    var distance: Float
+    var azimuth: Float = -0.42
+    var elevation: Float = 0.39
+    var zoom: Float = 1
+
+    init(focus: SIMD3<Float>, distance: Float) {
+        self.focus = focus
+        self.distance = distance
+    }
+
+    init(take: SpatialTake) {
+        var minimum = SIMD3<Float>(repeating: .infinity)
+        var maximum = SIMD3<Float>(repeating: -.infinity)
+        // Fit the input's bounding centers once. This affects framing only.
+        for frame in take.frames {
+            if let pose = frame.observation {
+                let center = pose.matrix.transformPoint(take.center)
+                minimum = simd_min(minimum, center)
+                maximum = simd_max(maximum, center)
+            }
+        }
+        focus = (minimum + maximum) * 0.5
+        let span = maximum - minimum
+        distance = max(0.86, take.extent.max() * 4.65 + max(span.x, span.z) * 0.52 + span.y * 1.6,
+                       simd_length(span) * 1.4 + take.extent.max() * 2.6)
+    }
+
+    struct Projection: Sendable {
+        let right: SIMD3<Float>
+        let up: SIMD3<Float>
+        let toward: SIMD3<Float>
+        let focus: SIMD3<Float>
+        let distance: Float
+        let eyeX: Float
+        let focal: Float
+        let center: SIMD2<Float>
+        var eye: SIMD3<Float> { focus + toward * distance + right * eyeX }
+
+        func depth(_ world: SIMD3<Float>) -> Float {
+            distance - simd_dot(world - focus, toward)
+        }
+
+        func point(_ world: SIMD3<Float>) -> CGPoint {
+            let v = world - focus
+            let inverseDepth = 1 / max(0.01, distance - simd_dot(v, toward))
+            let x = (simd_dot(v, right) - eyeX) * inverseDepth + eyeX / distance
+            let y = simd_dot(v, up) * inverseDepth
+            return CGPoint(x: Double(center.x + focal * x), y: Double(center.y - focal * y))
+        }
+
+        func ray(through point: CGPoint) -> SIMD3<Float> {
+            let x = (Float(point.x) - center.x) / focal - eyeX / distance
+            let y = (center.y - Float(point.y)) / focal
+            return simd_normalize(right * x + up * y - toward)
+        }
+    }
+
+    func projection(in size: CGSize, eye: Eye = .center) -> Projection {
+        let right = SIMD3<Float>(cos(azimuth), 0, -sin(azimuth))
+        let toward = SIMD3<Float>(sin(azimuth) * cos(elevation), sin(elevation), cos(azimuth) * cos(elevation))
+        let eyeX: Float = switch eye {
+        case .center: 0
+        case .left: -Self.baselineMeters * 0.5
+        case .right: Self.baselineMeters * 0.5
+        }
+        let width = Float(size.width)
+        let height = Float(size.height)
+        let focal = min(width, height * 16 / 9) * 0.5 / tan(Self.horizontalFOV * .pi / 360)
+        return Projection(right: right, up: simd_cross(toward, right), toward: toward,
+                          focus: focus, distance: distance / zoom, eyeX: eyeX,
+                          focal: focal, center: [width * 0.5, height * 0.5])
+    }
+}
+
+/// A probe stays in object coordinates. It samples a modeled section through the
+/// center, so camera motion and filter corrections cannot change the reading.
+struct FieldProbe: Sendable, Equatable {
+    let local: SIMD3<Float>
+    let magnitude: Float
+
+    init?(_ local: SIMD3<Float>) {
+        guard simd_length(local) <= 1.45, let vector = Dipole.field(at: local) else { return nil }
+        self.local = local
+        magnitude = simd_length(vector)
+    }
+
+    init?(point: CGPoint, projection: StageCamera.Projection, state: StabilizedTrackedState) {
+        guard state.trackingState == .tracked else { return nil }
+        let pose = state.displayWorldTransform
+        let center = pose.transformPoint(state.rawBoundingBoxCenter)
+        // Back-project to the object-local XY plane with the inverse rigid pose.
+        let inverse = simd_quatf(pose).normalized.inverse
+        let source = inverse.act(projection.eye - center)
+        let direction = inverse.act(projection.ray(through: point))
+        guard abs(direction.z) > 0.12 else { return nil }
+        let t = -source.z / direction.z
+        guard t > 0 else { return nil }
+        let intersection = (source + t * direction) / state.rawBoundingBoxExtent.max()
+        self.init([intersection.x, intersection.y, 0])
+    }
+
+    func position(in state: StabilizedTrackedState) -> SIMD3<Float> {
+        state.displayWorldTransform.transformPoint(state.rawBoundingBoxCenter + local * state.rawBoundingBoxExtent.max())
+    }
+}

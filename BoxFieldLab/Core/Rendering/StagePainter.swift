@@ -1,0 +1,276 @@
+import CoreGraphics
+import CoreText
+import Foundation
+import simd
+
+struct StageOptions: Sendable {
+    var showField = true
+    var showReference = true
+    var showRaw = true
+    var showSection = false
+    var probes: [FieldProbe] = []
+}
+
+/// A single renderer for the interactive diagnostic viewport and movie export.
+/// Draw in logical top-left coordinates. Orthogonal HUD graphics sit at zero disparity.
+struct StagePainter {
+    let context: CGContext
+    let size: CGSize
+    let projection: StageCamera.Projection
+    let unit: CGFloat
+    let frame: ReplayFrame
+    let opacity: CGFloat
+    let options: StageOptions
+
+    init(_ context: CGContext, size: CGSize, camera: StageCamera, eye: StageCamera.Eye = .center,
+         frame: ReplayFrame, parameters: StabilizerParameters, options: StageOptions = .init()) {
+        self.context = context
+        self.size = size
+        self.projection = camera.projection(in: size, eye: eye)
+        self.unit = max(0.6, min(size.width / 800, size.height / 450))
+        self.frame = frame
+        self.opacity = CGFloat(frame.state.opacity(lossDuration: parameters.temporaryLossDuration))
+        self.options = options
+    }
+
+    private func ink(_ rgb: UInt32, _ alpha: CGFloat = 1) -> CGColor {
+        CGColor(red: CGFloat((rgb >> 16) & 255) / 255, green: CGFloat((rgb >> 8) & 255) / 255,
+                blue: CGFloat(rgb & 255) / 255, alpha: alpha)
+    }
+
+    func draw() {
+        context.saveGState()
+        defer { context.restoreGState() }
+        context.clip(to: CGRect(origin: .zero, size: size))
+        context.setLineCap(.round)
+        context.setLineJoin(.round)
+        backdrop()
+        let state = frame.state
+        if state.lastSeenTimestamp == nil { return }
+        let pose = state.displayWorldTransform
+        let center = pose.transformPoint(state.rawBoundingBoxCenter)
+        let extent = state.rawBoundingBoxExtent
+        let scale = extent.max()
+        let orientation = simd_quatf(pose).normalized
+
+        if state.hasPose {
+            let base = center - SIMD3<Float>(0, extent.y * 0.5, 0)
+            let radius = CGFloat(projection.focal * scale / max(0.01, projection.depth(base)))
+            glow(projection.point(base), radius: radius * 1.35, color: ink(0x020811, 0.85), aspect: 0.32)
+            if options.showField {
+                glow(projection.point(center), radius: radius * 1.55,
+                     color: ink(0x0BABCA, 0.22 * opacity), aspect: 0.8)
+                flux(center, orientation, scale: scale, front: false)
+            }
+            body(center, orientation, extent: extent)
+            if options.showField { flux(center, orientation, scale: scale, front: true) }
+            if options.showSection { section(center, orientation, scale: scale) }
+        }
+
+        if options.showRaw, state.trackingState == .tracked,
+           (state.correctionMM ?? 0) > 0.75 || (state.yawCorrectionDegrees ?? 0) > 0.6 {
+            wireframe(state.rawWorldTransform, color: ink(0xFF867B, 0.72), width: 1, dash: [4, 4])
+        }
+
+        if options.showReference, let reference = frame.reference {
+            let truth = reference.transformPoint(state.rawBoundingBoxCenter)
+            let significant = (frame.positionErrorMM ?? 0) > 0.7 || (frame.angularErrorDegrees ?? 0) > 0.6
+            if state.trackingState != .tracked || significant {
+                wireframe(reference, color: ink(0xF9C479, 0.92), width: 1.45, dash: [6, 4])
+                if state.hasPose {
+                    stroke([projection.point(center), projection.point(truth)], ink(0xF9C479), 1.6)
+                }
+            }
+            let p = projection.point(truth)
+            dot(p, radius: 5.5, color: ink(0x102233))
+            dot(p, radius: 3.5, color: ink(0xFFD189))
+        }
+        if state.hasPose {
+            for (index, probe) in options.probes.enumerated() {
+                let p = projection.point(probe.position(in: state))
+                let color = index == 0 ? ink(0xF8D489) : ink(0xC7AAFF)
+                dot(p, radius: 11, color: color)
+                text(index == 0 ? "A" : "B", at: CGPoint(x: p.x - 4.5 * unit, y: p.y + 4.5 * unit),
+                     size: 13, color: ink(0x10182A), bold: true)
+            }
+        }
+    }
+
+    private func backdrop() {
+        context.setFillColor(ink(0x07101D))
+        context.fill(CGRect(origin: .zero, size: size))
+        glow(CGPoint(x: size.width * 0.5, y: size.height * 0.6), radius: size.width * 0.68,
+             color: ink(0x174052, 0.92), aspect: 0.74)
+        let d = projection.distance
+        let step: Float = d * 0.08
+        let pivot = projection.focus - SIMD3<Float>(0, d * 0.18, 0)
+        for i in -9...9 {
+            let part = Float(i) * step
+            let color = ink(0x7FCEDD, i.isMultiple(of: 5) ? 0.15 : 0.073)
+            let a = pivot + projection.right * part
+            let z = simd_cross(projection.right, SIMD3<Float>(0, 1, 0))
+            stroke([projection.point(a - z * d * 0.8), projection.point(a + z * d * 0.49)], color, 0.8)
+            let b = pivot + z * part
+            if i <= 6 {
+                stroke([projection.point(b - projection.right * d * 0.9),
+                        projection.point(b + projection.right * d * 0.9)], color, 0.85)
+            }
+        }
+    }
+
+    private func glow(_ origin: CGPoint, radius: CGFloat, color: CGColor, aspect: CGFloat) {
+        guard radius.isFinite, radius > 0, let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(),
+            colors: [color, color.copy(alpha: 0) ?? color] as CFArray, locations: [0, 1]) else { return }
+        context.saveGState()
+        context.translateBy(x: origin.x, y: origin.y)
+        context.scaleBy(x: 1, y: aspect)
+        context.drawRadialGradient(gradient, startCenter: .zero, startRadius: 0,
+                                   endCenter: .zero, endRadius: radius, options: [])
+        context.restoreGState()
+    }
+
+    private func flux(_ center: SIMD3<Float>, _ rotation: simd_quatf, scale: Float, front: Bool) {
+        let view = rotation.inverse.act(projection.eye - center)
+        for path in Dipole.paths {
+            let v = path.points[24]
+            guard (simd_dot(v, view) >= 0) == front else { continue }
+            let points = path.points.map { projection.point(center + rotation.act($0 * scale)) }
+            let tint: UInt32 = path.outer ? 0x57E4FC : 0x62FFCB
+            let alpha = opacity * (front ? 0.72 : 0.32)
+            stroke(points, ink(tint, 0.13 * alpha), path.outer ? 4.5 : 3.25)
+            stroke(points, ink(tint, alpha), path.outer ? 1.4 : 1.05)
+            let phase = (Float(frame.time.truncatingRemainder(dividingBy: 3)) / 3 + path.phase)
+                .truncatingRemainder(dividingBy: 1)
+            let scaled = max(0, phase) * Float(points.count - 1)
+            let i = min(points.count - 2, Int(scaled))
+            let t = CGFloat(scaled - Float(i))
+            let spot = CGPoint(x: points[i].x * (1-t) + points[i+1].x * t,
+                               y: points[i].y * (1-t) + points[i+1].y * t)
+            dot(spot, radius: 4, color: ink(tint, 0.27 * alpha))
+            dot(spot, radius: 1.8, color: ink(0xE6FFF8, alpha))
+        }
+    }
+
+    private static let corners: [SIMD3<Float>] = [
+        [-1,-1,-1], [1,-1,-1], [1,1,-1], [-1,1,-1],
+        [-1,-1,1], [1,-1,1], [1,1,1], [-1,1,1]
+    ]
+    private static let faces: [([Int], SIMD3<Float>, UInt32)] = [
+        ([4,5,6,7], [0,0,1], 0x1A6576), ([0,3,2,1], [0,0,-1], 0x204460),
+        ([1,2,6,5], [1,0,0], 0x204C6A), ([4,7,3,0], [-1,0,0], 0x244E68),
+        ([3,7,6,2], [0,1,0], 0x40BDBC), ([0,1,5,4], [0,-1,0], 0x274967)
+    ]
+
+    private func body(_ center: SIMD3<Float>, _ orientation: simd_quatf, extent: SIMD3<Float>) {
+        let h = extent * 0.5
+        let eye = orientation.inverse.act(projection.eye - center)
+        func point(_ p: SIMD3<Float>) -> CGPoint {
+            projection.point(center + orientation.act(h * p))
+        }
+        let corners = Self.corners.map(point)
+        for (indices, normal, tint) in Self.faces where simd_dot(eye - normal * h, normal) > 0 {
+            let points = indices.map { corners[$0] }
+            polygon(points, fill: ink(tint, opacity * 0.98), outline: ink(0x8EFAF0, opacity * 0.88))
+            let inset = indices.map { point(Self.corners[$0] * 0.88 + normal * 0.12) }
+            stroke(inset + [inset[0]], ink(0xCBF4FF, 0.3 * opacity), 0.85)
+        }
+        // Mark local +X so symmetric boxes still have a visible heading.
+        if eye.y > h.y {
+            let arrow: [SIMD3<Float>] = [
+                [-0.52,1,-0.1], [0.12,1,-0.1], [0.12,1,-0.4], [0.62,1,0],
+                [0.12,1,0.4], [0.12,1,0.1], [-0.52,1,0.1]
+            ]
+            polygon(arrow.map(point), fill: ink(0xDBFFF6, opacity), outline: ink(0xCCFDF8, opacity))
+        }
+    }
+
+    private func wireframe(_ pose: simd_float4x4, color: CGColor, width: CGFloat, dash: [CGFloat]) {
+        let state = frame.state
+        let corners = Self.corners.map { p in
+            projection.point(pose.transformPoint(state.rawBoundingBoxCenter + state.rawBoundingBoxExtent * 0.5 * p))
+        }
+        context.saveGState()
+        context.setLineDash(phase: 0, lengths: dash.map { $0 * unit })
+        for i in 0..<4 {
+            let j = (i + 1) % 4
+            stroke([corners[i], corners[j], corners[j+4], corners[i+4]], color, width)
+        }
+        context.restoreGState()
+    }
+
+    private func section(_ center: SIMD3<Float>, _ rotation: simd_quatf, scale: Float) {
+        let border = (0...64).map { i -> CGPoint in
+            let t = Float(i) * .pi / 32
+            return projection.point(center + rotation.act([cos(t),sin(t),0]) * (1.45 * scale))
+        }
+        polygon(border, fill: ink(0xA199FF, 0.07), outline: ink(0xC3C7FF, 0.65))
+    }
+
+    private func stroke(_ points: [CGPoint], _ color: CGColor, _ width: CGFloat) {
+        context.beginPath()
+        context.addLines(between: points)
+        context.setStrokeColor(color)
+        context.setLineWidth(unit * width)
+        context.strokePath()
+    }
+
+    private func polygon(_ points: [CGPoint], fill: CGColor, outline: CGColor) {
+        context.beginPath()
+        context.addLines(between: points)
+        context.closePath()
+        context.setFillColor(fill)
+        context.setStrokeColor(outline)
+        context.setLineWidth(1.4 * unit)
+        context.drawPath(using: .fillStroke)
+    }
+
+    private func dot(_ point: CGPoint, radius: CGFloat, color: CGColor) {
+        let r = radius * unit
+        context.setFillColor(color)
+        context.fillEllipse(in: .init(x: point.x - r, y: point.y - r, width: r * 2, height: r * 2))
+    }
+
+    private func text(_ value: String, at point: CGPoint, size: CGFloat, color: CGColor, bold: Bool = false) {
+        let font = CTFontCreateWithName((bold ? "HelveticaNeue-Bold" : "HelveticaNeue-Medium") as CFString,
+                                        size * unit, nil)
+        let line = CTLineCreateWithAttributedString(NSAttributedString(string: value, attributes: [
+            NSAttributedString.Key(kCTFontAttributeName as String): font,
+            NSAttributedString.Key(kCTForegroundColorAttributeName as String): color
+        ]))
+        context.saveGState()
+        context.textMatrix = .identity
+        context.translateBy(x: point.x, y: point.y)
+        context.scaleBy(x: 1, y: -1)
+        context.textPosition = .zero
+        CTLineDraw(line, context)
+        context.restoreGState()
+    }
+
+    func drawCaptions(take: SpatialTake) {
+        let state = frame.state.trackingState
+        let title = take.source == .synthetic ? "SYNTHETIC   /   \(take.kind.label.uppercased())" :
+            "RECORDED POSES   /   \(take.kind.label.uppercased())"
+        func label(_ string: String, x: CGFloat, y: CGFloat, size: CGFloat, color: UInt32, bold: Bool = false) {
+            text(string, at: CGPoint(x: x * unit, y: y * unit), size: size, color: ink(color), bold: bold)
+        }
+        label("FieldAnchor", x: 30, y: 43, size: 23, color: 0xF5F9FF, bold: true)
+        label(title, x: 30, y: 65, size: 11, color: 0x95B7C8)
+        let status = state == .temporarilyLost ? "Predicting" : state.label
+        label(status, x: 652, y: 43, size: 20, color: state == .tracked ? 0x6BE8D0 : 0xFFBD7D, bold: true)
+        let age = frame.age.map { String(format: "%.0f ms old", $0 * 1000) } ?? "No pose"
+        label(age, x: 652, y: 65, size: 13, color: 0x9EC6D7)
+        let time = String(format: "%.2f  /  %.2f s", frame.time, take.duration)
+        label(time, x: 30, y: 406, size: 16, color: 0xE5F6FB, bold: true)
+        label("Display", x: 253, y: 406, size: 14, color: 0x69E4D4)
+        label("Raw", x: 330, y: 406, size: 14, color: 0xFF9284)
+        if take.source == .synthetic { label("Reference", x: 386, y: 406, size: 14, color: 0xFFD08A) }
+        let metric = take.source == .synthetic ? frame.positionErrorMM : frame.state.correctionMM
+        let name = take.source == .synthetic ? "Error" : "Correction"
+        let value = metric.map { String(format: "%.1f mm", $0) } ?? "–"
+        label("\(name)   \(value)", x: 610, y: 406, size: 16, color: 0xF5F9FF, bold: true)
+        let y = 424 * unit
+        let end = (30 + 740 * CGFloat(frame.time / take.duration)) * unit
+        stroke([CGPoint(x: 30 * unit, y: y), CGPoint(x: 770 * unit, y: y)], ink(0x365066), 3.5)
+        stroke([CGPoint(x: 30 * unit, y: y), CGPoint(x: end, y: y)], ink(0x62DCD4), 3.5)
+    }
+}
