@@ -30,6 +30,9 @@ final class AppModel {
     var replacingTake = false
     var probeHint: String?
     let files = StudioFiles()
+    // Windows share the inspected take. Only the newest explicit choice can
+    // install it. Each window still owns its Files sheet and export document.
+    @ObservationIgnored private weak var openingWindow: StudioFiles?
     @ObservationIgnored private var manual = ManualTrackingDriver(at: CACurrentMediaTime())
     @ObservationIgnored private var display: DisplayDriver?
     @ObservationIgnored private var evaluation: Task<Void, Never>?
@@ -79,6 +82,15 @@ final class AppModel {
         }
     }
 
+    func beginOpening(in window: StudioFiles) {
+        openingWindow?.cancel()
+        openingWindow = window
+    }
+
+    func finishOpening(in window: StudioFiles) {
+        if openingWindow === window { openingWindow = nil }
+    }
+
     func connectWindow(_ id: UUID, autoplay: Bool) {
         windows[id] = true
         if display == nil { appear(autoplay: autoplay) }
@@ -117,6 +129,7 @@ final class AppModel {
         display?.stop()
         display = nil
         cancelEvaluation()
+        openingWindow?.cancel()
         files.cancel()
         detachMovie()
     }
@@ -137,11 +150,13 @@ final class AppModel {
         guard suspended else { return }
         suspended = false
         display?.paused = false
-        restartInput()
+        restartInput(resetCamera: !isReplay)
     }
 
     func select(_ input: TrackingInputMode) {
-        guard mode != input, canChangeSource() else { return }
+        guard canChangeSource() else { return }
+        openingWindow?.cancel()
+        guard mode != input else { return }
         pause()
         mode = input
         clearProbes()
@@ -181,6 +196,7 @@ final class AppModel {
                  time: Double = 0, play: Bool = false, file: ScopedFile? = nil,
                  format: TakeMovie.Format = .standard, analysis precomputed: ReplayAnalysis? = nil) {
         guard canChangeSource() else { return }
+        openingWindow?.cancel()
         pause()
         movie?.close()
         movie = nil
@@ -318,6 +334,7 @@ final class AppModel {
         } else if live.recording != nil && !replace {
             replacingTake = true
         } else if live.sample(at: now, relative: false).state.trackingState == .tracked {
+            openingWindow?.cancel()
             live.arm(at: now)
         } else {
             issue = "Wait for a tracked pose before starting a recording."
@@ -344,11 +361,11 @@ final class AppModel {
         evaluating = false
     }
 
-    func restartInput() {
+    func restartInput(resetCamera: Bool = true) {
         clearLive()
         manual = ManualTrackingDriver(at: CACurrentMediaTime())
         resetRendering()
-        resetView()
+        if resetCamera { resetView() }
         #if os(visionOS)
         provider.stop()
         if isHardware && sceneInstalled && !suspended {
@@ -434,7 +451,7 @@ final class AppModel {
         sceneInstalled = true
         compact = true
         space = .open
-        restartInput()
+        restartInput(resetCamera: !isReplay)
     }
 
     func uninstalled() {

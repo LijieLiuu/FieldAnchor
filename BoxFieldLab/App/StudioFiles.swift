@@ -28,10 +28,17 @@ final class StudioFiles {
     var problem: String?
     @ObservationIgnored private var job: Task<Void, Never>?
     @ObservationIgnored private var preparingExport = false
+    @ObservationIgnored private weak var openingStudio: AppModel?
     var busy: Bool { activity != nil || importing || exporting || document != nil }
 
     func cancel() {
         job?.cancel()
+        finishJob()
+    }
+
+    private func finishJob() {
+        openingStudio?.finishOpening(in: self)
+        openingStudio = nil
         job = nil
         preparingExport = false
         activity = nil
@@ -48,6 +55,9 @@ final class StudioFiles {
             return
         }
         cancel()
+        studio.beginOpening(in: self)
+        openingStudio = studio
+        problem = nil
         activity = "Opening take"
         studio.pause()
         let file = ScopedFile(url)
@@ -56,11 +66,15 @@ final class StudioFiles {
             do {
                 let (replay, analysis, format) = try await Self.prepare(file)
                 try Task.checkCancellation()
+                self.finishJob()
                 studio?.install(replay, name: url.deletingPathExtension().lastPathComponent,
                                 file: format == nil ? nil : file, format: format ?? .standard, analysis: analysis)
-            } catch is CancellationError { return }
-            catch { if !Task.isCancelled { self.problem = error.localizedDescription } }
-            if !Task.isCancelled { self.activity = nil }
+            } catch {
+                // A cancelled job may share this owner with a newer request.
+                guard !Task.isCancelled else { return }
+                self.finishJob()
+                if !(error is CancellationError) { self.problem = error.localizedDescription }
+            }
         }
     }
 
@@ -78,7 +92,6 @@ final class StudioFiles {
     }
 
     private func save(_ data: Data, type: UTType, name: String) {
-        preparingExport = false
         self.name = name
         self.type = type
         document = StudioDocument(data)
@@ -125,6 +138,7 @@ final class StudioFiles {
     private func export(type: UTType, name: String, data: @escaping @Sendable () async throws -> Data) {
         guard !busy else { return }
         preparingExport = true
+        problem = nil
         activity = "Preparing export"
         job = Task { [weak self] in
             guard let self else { return }
@@ -132,12 +146,10 @@ final class StudioFiles {
                 let bytes = try await Self.serialize(data)
                 try Task.checkCancellation()
                 self.save(bytes, type: type, name: name)
-            } catch is CancellationError { return }
-            catch { if !Task.isCancelled { self.problem = error.localizedDescription } }
-            if !Task.isCancelled {
-                self.activity = nil
-                self.preparingExport = false
+            } catch {
+                if !Task.isCancelled && !(error is CancellationError) { self.problem = error.localizedDescription }
             }
+            if !Task.isCancelled { self.finishJob() }
         }
     }
 
@@ -150,6 +162,7 @@ final class StudioFiles {
     func movie(_ replay: PreparedReplay, format: TakeMovie.Format) {
         guard !busy else { return }
         preparingExport = true
+        problem = nil
         activity = "Rendering \(format.name.lowercased())"
         progress = 0
         job = Task { [weak self] in
@@ -165,13 +178,10 @@ final class StudioFiles {
                 let data = try await Self.serialize { try Data(contentsOf: url, options: .mappedIfSafe) }
                 try Task.checkCancellation()
                 self.save(data, type: .quickTimeMovie, name: format == .spatial ? "FieldAnchor-Spatial" : "FieldAnchor")
-            } catch is CancellationError { return }
-            catch { if !Task.isCancelled { self.problem = error.localizedDescription } }
-            if !Task.isCancelled {
-                self.activity = nil
-                self.progress = nil
-                self.preparingExport = false
+            } catch {
+                if !Task.isCancelled && !(error is CancellationError) { self.problem = error.localizedDescription }
             }
+            if !Task.isCancelled { self.finishJob() }
         }
     }
 
