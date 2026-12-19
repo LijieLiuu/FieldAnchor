@@ -7,6 +7,6 @@ core="$root/BoxFieldLab/Core"
 xcrun swiftc -swift-version 6 -O -whole-module-optimization \
     "$core/Utilities/TransformMath.swift" \
     "$core/Tracking/"{TrackedObjectModels,TrackingStabilizer,SpatialTake,Replay,ReplayAnalysis,Simulation}.swift \
-    "$core/Rendering/"{FieldGeometry,StagePainter,TakeMovie}.swift \
+    "$core/Rendering/"{FieldGeometry,StagePainter,TakeMovie,SpatialPhoto,FieldArchive}.swift \
     "$root/Tools/MakeDemo.swift" -o "$scratch/make-demo"
 "$scratch/make-demo" "$@"

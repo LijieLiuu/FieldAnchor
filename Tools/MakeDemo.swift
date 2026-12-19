@@ -24,24 +24,50 @@ struct MakeDemo {
         }
     }
 
+    // Exercise both format limits in one take. This is also a convenient
+    // reproducible workload for Instruments, AVAssetReader and memory checks.
+    static func stressTake() throws -> SpatialTake {
+        let count = SpatialTake.maximumFrameCount
+        let frames: [SpatialTake.Frame] = (0..<count).map { index in
+            let us = Int((Double(index) * Double(SpatialTake.maximumDurationUs) / Double(count - 1)).rounded())
+            let t = Float(us) / 1_000_000
+            let p = SIMD3<Float>(sin(t * 2) * 0.05, cos(t * 3) * 0.012, 0.04 * sin(t))
+            let q = simd_quatf(angle: 0.4 * sin(t), axis: [0, 1, 0])
+            let pose = SpatialTake.Pose(position: p, rotation: q.vector)
+            return .init(timeUs: us, event: .pose, observation: pose, reference: pose)
+        }
+        return try .init(source: .synthetic, kind: .box, center: [0, 0.06, 0],
+                         extent: [0.18, 0.12, 0.18], parameters: .defaults, frames: frames)
+    }
+
     @available(macOS 26.0, *)
     static func build() async throws {
         let args = CommandLine.arguments
-        guard (2...3).contains(args.count),
-              let scenario = TrackingScenario(rawValue: args.count == 3 ? args[2] : "hiddenStop") else {
-            throw Failure(reason: "Pass a new output folder and optionally one of \(TrackingScenario.allCases.map(\.rawValue).joined(separator: ", ")).")
+        let selection = args.count == 3 ? args[2] : "hiddenStop"
+        let scenario = TrackingScenario(rawValue: selection)
+        guard (2...3).contains(args.count), scenario != nil || selection == "--stress" else {
+            throw Failure(reason: "Pass a new output folder and optionally --stress or one of \(TrackingScenario.allCases.map(\.rawValue).joined(separator: ", ")).")
         }
         let folder = URL(fileURLWithPath: args[1], isDirectory: true)
         let files = FileManager.default
         guard !files.fileExists(atPath: folder.path) else { throw Failure(reason: "Choose a new folder to keep existing files intact.") }
         try files.createDirectory(at: folder, withIntermediateDirectories: false)
-        let take = try scenario.makeTake()
+        let take = try scenario?.makeTake() ?? stressTake()
         let replay = PreparedReplay(take)
-        func url(_ suffix: String) -> URL { folder.appendingPathComponent("FieldAnchor-\(scenario.rawValue)\(suffix)") }
+        func url(_ suffix: String) -> URL { folder.appendingPathComponent("FieldAnchor-\(scenario?.rawValue ?? "stress")\(suffix)") }
         try take.encode().write(to: url(".json"), options: .atomic)
         try ReplayAnalysis.csv(replay).write(to: url(".csv"), atomically: true, encoding: .utf8)
         let results = try await ValidationResult.runAll()
         try ValidationResult.csv(results).write(to: folder.appendingPathComponent("Evaluation.csv"), atomically: true, encoding: .utf8)
+        let instant = scenario == .phoneLift ? 2.9 : 1.5
+        if SpatialPhoto.isSupported {
+            let image = try await SpatialPhoto.encode(replay, at: instant)
+            try image.write(to: url(".heic"), options: .atomic)
+            print("Spatial HEIC   \(instant) s   \(image.count) bytes")
+        }
+        let volume = try await FieldArchive.encode(replay)
+        try volume.write(to: url(".zip"), options: .atomic)
+        print("Godot volume   \(volume.count) bytes")
         let formats: [TakeMovie.Format] = VTIsStereoMVHEVCEncodeSupported() ? [.standard, .spatial] : [.standard]
         for format in formats {
             let path = url("-\(format.rawValue).mov")
@@ -60,8 +86,9 @@ struct MakeDemo {
                 let generator = AVAssetImageGenerator(asset: asset)
                 generator.requestedTimeToleranceBefore = .zero
                 generator.requestedTimeToleranceAfter = .zero
-                for (i, cue) in scenario.cues.enumerated() {
-                    let time = CMTime(seconds: cue.time, preferredTimescale: TakeMovie.fps)
+                let times = scenario?.cues.map(\.time) ?? [0.0, 30.0, 59.95]
+                for (i, cue) in times.enumerated() {
+                    let time = TakeMovie.seekTime(for: cue, duration: take.duration).convertScale(30, method: .roundTowardNegativeInfinity)
                     let sample = try await generator.image(at: time)
                     let name = url("-\(i+1).png")
                     guard let destination = CGImageDestinationCreateWithURL(name as CFURL, UTType.png.identifier as CFString, 1, nil) else {
