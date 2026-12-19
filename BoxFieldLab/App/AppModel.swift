@@ -587,7 +587,7 @@ final class AppModel: ObservableObject {
             return accumulator.yawRejectCount > 0 ? .pass : .attention
         case .temporaryLoss:
             return accumulator.temporaryLossCount > 0 && accumulator.lostCount == 0 ? .pass : .attention
-        case .hardLoss:
+        case .hardLoss, .hiddenMotion, .hiddenStop:
             return accumulator.lostCount > 0 ? .pass : .attention
         case .reacquireOffset:
             return averagePosition < 0.080 ? .pass : .attention
@@ -606,7 +606,7 @@ final class AppModel: ObservableObject {
             return "\(verdict.label): \(accumulator.yawRejectCount) yaw flips rejected."
         case .temporaryLoss:
             return "\(verdict.label): temporary loss count \(accumulator.temporaryLossCount), lost count \(accumulator.lostCount)."
-        case .hardLoss:
+        case .hardLoss, .hiddenMotion, .hiddenStop:
             return "\(verdict.label): lost count \(accumulator.lostCount)."
         case .reacquireOffset:
             return "\(verdict.label): \(accumulator.stateTransitionCount) state transitions during offset reacquisition."

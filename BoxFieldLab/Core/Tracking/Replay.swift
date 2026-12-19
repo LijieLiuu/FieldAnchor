@@ -1,0 +1,135 @@
+import Foundation
+import simd
+
+/// Reference data is deliberately separate from observations. It is never sent
+/// through the estimator and is never inferred for a recording of a real object.
+struct ReplayFrame: Sendable {
+    let index: Int
+    let time: Double
+    let state: StabilizedTrackedState
+    let decision: TrackingDecision
+    let reference: simd_float4x4?
+
+    var age: Double? { state.lastSeenTimestamp.map { max(0, time - $0) } }
+    var positionErrorMM: Float? {
+        guard let reference, state.trackingState != .lost, state.trackingState != .notSeen else { return nil }
+        return simd_distance(reference.translation, state.displayWorldTransform.translation) * 1000
+    }
+    var angularErrorDegrees: Float? {
+        guard let reference, positionErrorMM != nil else { return nil }
+        let a = simd_quatf(reference).normalized
+        let b = simd_quatf(state.displayWorldTransform).normalized
+        return radiansToDegrees(2 * acos(min(1, abs(simd_dot(a.vector, b.vector)))))
+    }
+}
+
+/// One immutable checkpoint per sensor event. For the bounded take format this
+/// trades a few megabytes at most for O(log n) random access with no resimulation.
+struct PreparedReplay: Sendable {
+    struct Checkpoint: Sendable {
+        let filter: TrackingStabilizer
+        let decision: TrackingDecision
+    }
+
+    let take: SpatialTake
+    let checkpoints: [Checkpoint]
+    let parameters: StabilizerParameters
+    var duration: Double { take.duration }
+
+    init(_ take: SpatialTake, parameters: StabilizerParameters? = nil) {
+        self.take = take
+        let settings = parameters ?? take.parameters
+        self.parameters = settings
+        var filter = TrackingStabilizer(parameters: settings)
+        // Take files contain a single local track. No original UUID is needed.
+        let id = UUID()
+        checkpoints = take.frames.map { frame in
+            let t = frame.seconds
+            let decision: TrackingDecision
+            if let pose = frame.observation {
+                decision = filter.ingest(.init(kind: take.kind, observationID: id, timestamp: t,
+                    rawWorldTransform: pose.matrix, rawBoundingBoxCenter: take.center,
+                    rawBoundingBoxExtent: take.extent, isCurrentlyDetected: true))
+            } else if frame.event == .removed {
+                decision = filter.remove(id: id, at: t)
+            } else {
+                decision = filter.miss(at: t)
+            }
+            return Checkpoint(filter: filter, decision: decision)
+        }
+    }
+
+    func index(at time: TimeInterval) -> Int {
+        var lo = 0
+        var hi = take.frames.count
+        while lo < hi {
+            let mid = (lo + hi) / 2
+            if take.frames[mid].seconds <= time { lo = mid + 1 } else { hi = mid }
+        }
+        return max(0, lo - 1)
+    }
+
+    func sample(at time: TimeInterval) -> ReplayFrame {
+        let t = time.isFinite ? min(duration, max(time, 0)) : 0
+        let i = index(at: t)
+        let checkpoint = checkpoints[i]
+        let state = checkpoint.filter.sample(at: t)
+        let frame = take.frames[i]
+        var reference = frame.reference?.matrix
+        // Interpolate the known synthetic trajectory only. The causal display path
+        // above cannot see the future, even at an arbitrary seek between two poses.
+        if i + 1 < take.frames.count, let a = frame.reference, let b = take.frames[i+1].reference {
+            let u = Float((t - frame.seconds) / (take.frames[i+1].seconds - frame.seconds))
+            let q = simd_slerp(simd_quatf(vector: a.rotation).normalized, simd_quatf(vector: b.rotation).normalized, u)
+            reference = simd_float4x4(q).replacingTranslation(
+                SpatialTake.stageOrigin + a.position + (b.position - a.position) * u)
+        }
+        return ReplayFrame(index: i, time: t, state: state, decision: checkpoint.decision, reference: reference)
+    }
+}
+
+/// Continuous time mapping. Time advances only in play, independently of render
+/// count, dropped display frames and UI refresh rate. Rates preserve the playhead.
+struct Transport: Sendable {
+    private var anchor: TimeInterval = 0
+    private var started: TimeInterval?
+    private(set) var rate: Double = 1
+    var loops = true
+    let duration: TimeInterval
+    var playing: Bool { started != nil }
+
+    init(duration: TimeInterval) {
+        self.duration = max(0, duration)
+    }
+
+    func time(at now: TimeInterval) -> TimeInterval {
+        guard let started, duration > 0 else { return anchor }
+        guard now.isFinite else { return anchor }
+        let t = anchor + max(0, now - started) * rate
+        guard t.isFinite else { return anchor }
+        return loops ? t.truncatingRemainder(dividingBy: duration) : min(t, duration)
+    }
+
+    mutating func play(at now: TimeInterval) {
+        guard started == nil, duration > 0, now.isFinite else { return }
+        if anchor == duration { anchor = 0 }
+        started = now
+    }
+
+    mutating func pause(at now: TimeInterval) {
+        anchor = time(at: now)
+        started = nil
+    }
+
+    mutating func seek(to time: TimeInterval, at now: TimeInterval) {
+        guard time.isFinite, now.isFinite else { return }
+        anchor = min(duration, max(0, time))
+        if playing { started = now }
+    }
+
+    mutating func setRate(_ newRate: Double, at now: TimeInterval) {
+        guard now.isFinite, (0.1...4).contains(newRate) else { return }
+        seek(to: time(at: now), at: now)
+        rate = newRate
+    }
+}

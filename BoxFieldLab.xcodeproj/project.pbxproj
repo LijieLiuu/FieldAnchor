@@ -7,6 +7,10 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		139DFF20F23B0B4A7E7537E7 /* ReplayAnalysis.swift in Sources */ = {isa = PBXBuildFile; fileRef = F56766458CE235F2FBDA99E3 /* ReplayAnalysis.swift */; };
+		D8547C680266131AF31966A6 /* Simulation.swift in Sources */ = {isa = PBXBuildFile; fileRef = A7CB56B5D8301929CD91809C /* Simulation.swift */; };
+		F4690C0EBAB8515BF928E78E /* Replay.swift in Sources */ = {isa = PBXBuildFile; fileRef = E2F2242A690354DD09CF234A /* Replay.swift */; };
+		DDF21D6E4BF4BAEBD2333147 /* SpatialTake.swift in Sources */ = {isa = PBXBuildFile; fileRef = B5B6496DAFD63AA80FCB0BE5 /* SpatialTake.swift */; };
 		A10000010000000000000001 /* BoxFieldLabApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000010000000000000001 /* BoxFieldLabApp.swift */; };
 		A10000010000000000000002 /* RootView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000010000000000000002 /* RootView.swift */; };
 		A10000010000000000000003 /* ImmersiveTrackingView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000010000000000000003 /* ImmersiveTrackingView.swift */; };
@@ -24,6 +28,10 @@
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
+		F56766458CE235F2FBDA99E3 /* ReplayAnalysis.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReplayAnalysis.swift; sourceTree = "<group>"; };
+		A7CB56B5D8301929CD91809C /* Simulation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Simulation.swift; sourceTree = "<group>"; };
+		E2F2242A690354DD09CF234A /* Replay.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Replay.swift; sourceTree = "<group>"; };
+		B5B6496DAFD63AA80FCB0BE5 /* SpatialTake.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpatialTake.swift; sourceTree = "<group>"; };
 		A20000010000000000000001 /* BoxFieldLabApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BoxFieldLabApp.swift; sourceTree = "<group>"; };
 		A20000010000000000000002 /* RootView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RootView.swift; sourceTree = "<group>"; };
 		A20000010000000000000003 /* ImmersiveTrackingView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ImmersiveTrackingView.swift; sourceTree = "<group>"; };
@@ -99,6 +107,10 @@
 		A40000010000000000000005 /* Tracking */ = {
 			isa = PBXGroup;
 			children = (
+				F56766458CE235F2FBDA99E3 /* ReplayAnalysis.swift */,
+				A7CB56B5D8301929CD91809C /* Simulation.swift */,
+				E2F2242A690354DD09CF234A /* Replay.swift */,
+				B5B6496DAFD63AA80FCB0BE5 /* SpatialTake.swift */,
 				A20000010000000000000005 /* TrackedObjectModels.swift */,
 				A20000010000000000000006 /* ReferenceObjectCatalog.swift */,
 				A20000010000000000000007 /* TrackingCoordinator.swift */,
@@ -222,6 +234,10 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				139DFF20F23B0B4A7E7537E7 /* ReplayAnalysis.swift in Sources */,
+				D8547C680266131AF31966A6 /* Simulation.swift in Sources */,
+				F4690C0EBAB8515BF928E78E /* Replay.swift in Sources */,
+				DDF21D6E4BF4BAEBD2333147 /* SpatialTake.swift in Sources */,
 				A10000010000000000000001 /* BoxFieldLabApp.swift in Sources */,
 				A10000010000000000000002 /* RootView.swift in Sources */,
 				A10000010000000000000003 /* ImmersiveTrackingView.swift in Sources */,

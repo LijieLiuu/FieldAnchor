@@ -1,0 +1,114 @@
+import Foundation
+import simd
+
+extension TrackingScenario {
+    var duration: Double {
+        switch self {
+        case .hiddenStop, .hiddenMotion: 8
+        case .microJitter: 11
+        case .yawFlipStress: 5.5
+        case .temporaryLoss: 6
+        case .hardLoss: 7
+        case .reacquireOffset: 7.5
+        case .steadyOrbit: 12
+        }
+    }
+
+    var cues: [(time: Double, title: String)] {
+        switch self {
+        case .hiddenStop, .hiddenMotion:
+            [(1.6, "Moving"), (2.5, "Blind interval"), (4.4, "Lost"), (4.7, "120° return")]
+        case .microJitter: [(1, "Settled"), (5.5, "Noise")]
+        case .yawFlipStress: [(2, "Turning"), (2.6, "Flip"), (3, "Recovery")]
+        case .temporaryLoss: [(3.7, "Visible"), (4.15, "Gap"), (4.3, "Return")]
+        case .hardLoss: [(3.2, "Gap"), (4.1, "Lost"), (4.4, "Return")]
+        case .reacquireOffset: [(3.3, "Gap"), (4.03, "Offset"), (4.5, "Recovery")]
+        case .steadyOrbit: [(0, "Start"), (3, "Peak"), (7, "Turn")]
+        }
+    }
+
+    func makeTake(hz: Int = 30, parameters: StabilizerParameters = .defaults) throws -> SpatialTake {
+        guard (1...120).contains(hz) else { throw SpatialTake.Problem.duration }
+        let count = Int((duration * Double(hz)).rounded())
+        let frames = (0...count).map { i -> SpatialTake.Frame in
+            let t = Double(i) / Double(hz)
+            let sample = signal(at: t)
+            return SpatialTake.Frame(timeUs: Int((t * 1_000_000).rounded()),
+                event: sample.visible ? .pose : .unavailable,
+                observation: sample.visible ? sample.measured : nil, reference: sample.truth)
+        }
+        return try SpatialTake(source: .synthetic, kind: .box, center: [0, 0.06, 0],
+            extent: [0.18, 0.12, 0.18], parameters: parameters, frames: frames)
+    }
+
+    func observation(at elapsed: Double, timestamp: Double, id: UUID) -> RawTrackedObservation? {
+        let sample = signal(at: elapsed)
+        guard sample.visible else { return nil }
+        return .init(kind: .box, observationID: id, timestamp: timestamp, rawWorldTransform: sample.measured.matrix,
+                     rawBoundingBoxCenter: [0, 0.06, 0], rawBoundingBoxExtent: [0.18, 0.12, 0.18],
+                     isCurrentlyDetected: true)
+    }
+
+    private struct Signal {
+        var position = SIMD3<Float>.zero
+        var yaw: Float = 0
+        var noise = SIMD3<Float>.zero
+        var yawNoise: Float = 0
+        var visible = true
+        var truth: SpatialTake.Pose { pose(position, yaw) }
+        var measured: SpatialTake.Pose { pose(position + noise, yaw + yawNoise) }
+
+        private func pose(_ p: SIMD3<Float>, _ angle: Float) -> SpatialTake.Pose {
+            .init(position: p, rotation: simd_quatf(angle: angle, axis: [0,1,0]).vector)
+        }
+    }
+
+    private func signal(at t: Double) -> Signal {
+        var signal = Signal()
+        switch self {
+        case .hiddenStop, .hiddenMotion:
+            // Both scenarios have identical observations through 2.5 s.
+            // Motion behind the occluder is only known to the synthetic reference.
+            let end = self == .hiddenStop ? 2.0 : 2.5
+            let travel = Float(min(end - 1, max(0, t - 1))) * 0.3
+            let turn = ease((t - 3.5) / 1.2)
+            let reset = ease((t - 5.5) / 2.3)
+            signal.position = [-0.15 + travel * (1 - reset), 0, -0.06 * turn * (1 - reset)]
+            signal.yaw = 2 * .pi / 3 * turn * (1 - reset)
+            signal.visible = !(t > 2 && t <= 2.5) && !(t >= 3.5 && t < 4.7)
+        case .steadyOrbit:
+            signal.position = [Float(sin(t * 0.45) * 0.07), Float(sin(t * 0.2) * 0.01), Float(cos(t * 0.3) * 0.04)]
+            signal.yaw = Float(sin(t * 0.35) * 0.32)
+        case .microJitter:
+            signal.noise = [Float(sin(t * 14) * 0.004 + sin(t * 23) * 0.002),
+                            Float(sin(t * 11) * 0.002),
+                            Float(cos(t * 17) * 0.004 + sin(t * 29) * 0.0015)]
+            signal.yawNoise = Float(sin(t * 12) * 0.03 + cos(t * 21) * 0.02)
+        case .yawFlipStress:
+            signal.position = [Float(sin(t * 0.55) * 0.04), 0, Float(cos(t * 0.4) * 0.03)]
+            signal.yaw = Float(sin(t * 0.33) * 0.18)
+            if t > 2.4 && t < 2.8 { signal.yawNoise = .pi }
+        case .temporaryLoss:
+            signal.visible = t < 3.8 || t > 4.25
+            signal.position.x = Float(sin(t * 0.35) * 0.02)
+            signal.yaw = Float(sin(t * 0.26) * 0.18)
+        case .hardLoss:
+            signal.visible = t < 3 || t > 4.3
+            signal.position.z = Float(cos(t * 0.22) * 0.02)
+            signal.yaw = Float(sin(t * 0.18) * 0.14)
+        case .reacquireOffset:
+            signal.visible = t < 3.1 || t > 4
+            if t >= 4 {
+                signal.position = [0.07, 0, 0.04]
+                signal.yaw = 0.22
+            }
+            signal.position.x += Float(sin(t * 0.25) * 0.01)
+        }
+        return signal
+    }
+
+    private func ease(_ x: Double) -> Float {
+        let u = Float(min(1, max(0, x)))
+        return u * u * (3 - 2 * u)
+    }
+}

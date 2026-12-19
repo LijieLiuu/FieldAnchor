@@ -1,0 +1,195 @@
+import Foundation
+import simd
+
+/// Version 1 stores relative, right-handed, Y-up poses in meters with XYZW unit
+/// quaternions. Times are integer microseconds from the start of the take.
+/// Camera pixels, world origin, absolute timestamps and ARKit UUIDs are never encoded.
+struct SpatialTake: Codable, Sendable, Equatable {
+    enum Source: String, Codable { case synthetic, arkit }
+    enum Event: String, Codable { case pose, unavailable, removed }
+
+    struct Pose: Codable, Sendable, Equatable {
+        let position: SIMD3<Float>
+        let rotation: SIMD4<Float>
+
+        init(position: SIMD3<Float>, rotation: SIMD4<Float>) {
+            self.position = position
+            self.rotation = rotation
+        }
+
+        init(transform: simd_float4x4, origin: SIMD3<Float>) {
+            self.init(position: transform.translation - origin, rotation: simd_quatf(transform).normalized.vector)
+        }
+
+        var valid: Bool {
+            simd_length(position) <= 5 && abs(simd_length_squared(rotation) - 1) < 0.002
+        }
+
+        var matrix: simd_float4x4 {
+            simd_float4x4(simd_quatf(vector: rotation).normalized)
+                .replacingTranslation(position + SpatialTake.stageOrigin)
+        }
+    }
+
+    struct Frame: Codable, Sendable, Equatable {
+        let timeUs: Int
+        let event: Event
+        let observation: Pose?
+        let reference: Pose?
+        var seconds: Double { Double(timeUs) / 1_000_000 }
+    }
+
+    static let stageOrigin = SIMD3<Float>(0, 1.12, -1.2)
+    static let maximumDurationUs = 60_000_000
+    static let maximumFrameCount = 8_192
+    static let maximumFileBytes = 4 * 1024 * 1024
+    let version: Int
+    let source: Source
+    let kind: TrackedObjectKind
+    let center: SIMD3<Float>
+    let extent: SIMD3<Float>
+    let parameters: StabilizerParameters
+    let frames: [Frame]
+
+    var duration: Double { frames.last?.seconds ?? 0 }
+
+    init(source: Source, kind: TrackedObjectKind, center: SIMD3<Float>, extent: SIMD3<Float>,
+         parameters: StabilizerParameters, frames: [Frame]) throws {
+        version = 1
+        self.source = source
+        self.kind = kind
+        self.center = center
+        self.extent = extent
+        self.parameters = parameters
+        self.frames = frames
+        try validate()
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        guard try c.decode(Int.self, forKey: .version) == 1 else { throw Problem.version }
+        try self.init(source: c.decode(Source.self, forKey: .source),
+                      kind: c.decode(TrackedObjectKind.self, forKey: .kind),
+                      center: c.decode(SIMD3<Float>.self, forKey: .center),
+                      extent: c.decode(SIMD3<Float>.self, forKey: .extent),
+                      parameters: c.decode(StabilizerParameters.self, forKey: .parameters),
+                      frames: c.decode([Frame].self, forKey: .frames))
+    }
+
+    func withParameters(_ updated: StabilizerParameters) throws -> SpatialTake {
+        try Self(source: source, kind: kind, center: center, extent: extent,
+                 parameters: updated, frames: frames)
+    }
+
+    enum Problem: String, LocalizedError {
+        case size = "Choose a JSON take under 4 MiB."
+        case version = "This take needs a different version of FieldAnchor."
+        case duration = "A take needs at least two events, up to 60 seconds and 8,192 events."
+        case sequence = "The take must start with a pose at zero and use increasing timestamps."
+        case invalid = "A pose, object dimension or filter setting is out of range."
+        case identity = "Recording stopped when the tracked object changed."
+        var errorDescription: String? { rawValue }
+    }
+
+    func validate() throws {
+        guard version == 1 else { throw Problem.version }
+        guard (2...Self.maximumFrameCount).contains(frames.count),
+              let first = frames.first, let last = frames.last,
+              last.timeUs <= Self.maximumDurationUs else { throw Problem.duration }
+        guard first.timeUs == 0, first.event == .pose else { throw Problem.sequence }
+        guard simd_length(center) < 2, extent.min() > 0.0001, simd_length(extent) < 3,
+              parameters.isValid else { throw Problem.invalid }
+        var previous = -1
+        for frame in frames {
+            guard frame.timeUs > previous else { throw Problem.sequence }
+            guard (frame.event == .pose) == (frame.observation != nil),
+                  frame.observation?.valid != false, frame.reference?.valid != false,
+                  (source == .synthetic) == (frame.reference != nil) else { throw Problem.invalid }
+            previous = frame.timeUs
+        }
+    }
+
+    static func decode(_ data: Data) throws -> SpatialTake {
+        guard data.count <= maximumFileBytes else { throw Problem.size }
+        return try JSONDecoder().decode(Self.self, from: data)
+    }
+
+    func encode() throws -> Data {
+        try validate()
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        let data = try encoder.encode(self)
+        guard data.count <= Self.maximumFileBytes else { throw Problem.size }
+        return data
+    }
+}
+
+extension StabilizerParameters {
+    var isValid: Bool {
+        (0.01...1).contains(positionLerpFactor) && (0...0.02).contains(positionDeadbandMeters) &&
+        (0.01...1).contains(predictionAlpha) && (0...0.5).contains(predictionBeta) &&
+        (0...0.25).contains(predictionLeadTime) && (0...0.2).contains(maxPredictionStepMeters) &&
+        (0.01...1).contains(yawLerpFactor) && (0.1...Float.pi).contains(yawFlipThresholdRadians) &&
+        (0.1...2).contains(temporaryLossDuration)
+    }
+}
+
+/// One explicitly started, bounded, in-memory recording of a single anchor.
+/// Capture the actual sensor events, not the renderer's repeated or predicted poses.
+struct TakeRecorder {
+    private let first: RawTrackedObservation
+    private let parameters: StabilizerParameters
+    private(set) var frames: [SpatialTake.Frame] = []
+    var id: UUID { first.observationID }
+    var duration: Double { frames.last?.seconds ?? 0 }
+    var start: Double { first.timestamp }
+    var isFull: Bool {
+        frames.count >= SpatialTake.maximumFrameCount ||
+        frames.last?.timeUs == SpatialTake.maximumDurationUs
+    }
+
+    init(first: RawTrackedObservation, parameters: StabilizerParameters) throws {
+        guard first.isCurrentlyDetected, first.isUsable, parameters.isValid,
+              simd_length(first.rawBoundingBoxCenter) < 2, first.rawBoundingBoxExtent.min() > 0.0001,
+              simd_length(first.rawBoundingBoxExtent) < 3 else {
+            throw SpatialTake.Problem.invalid
+        }
+        self.first = first
+        self.parameters = parameters
+        try append(first)
+    }
+
+    mutating func append(_ input: RawTrackedObservation) throws {
+        guard input.observationID == id, input.kind == first.kind else { throw SpatialTake.Problem.identity }
+        guard input.isCurrentlyDetected else { return try mark(.unavailable, at: input.timestamp) }
+        guard input.isUsable else { throw SpatialTake.Problem.invalid }
+        let pose = SpatialTake.Pose(transform: input.rawWorldTransform, origin: first.rawWorldTransform.translation)
+        guard pose.valid else { throw SpatialTake.Problem.invalid }
+        try record(at: input.timestamp, event: .pose, pose: pose)
+    }
+
+    mutating func mark(_ event: SpatialTake.Event, at time: Double) throws {
+        guard event != .pose else { throw SpatialTake.Problem.invalid }
+        try record(at: time, event: event, pose: nil)
+    }
+
+    private mutating func record(at time: Double, event: SpatialTake.Event, pose: SpatialTake.Pose?) throws {
+        guard time.isFinite, time >= first.timestamp else { throw SpatialTake.Problem.sequence }
+        guard time - first.timestamp <= 60, !isFull else { throw SpatialTake.Problem.duration }
+        let timeUs = Int(((time - first.timestamp) * 1_000_000).rounded())
+        let frame = SpatialTake.Frame(timeUs: timeUs, event: event, observation: pose, reference: nil)
+        if let previous = frames.last, previous.timeUs >= timeUs {
+            // Loss beats a pose at the same instant. Preserve the required first pose.
+            if previous.timeUs == timeUs && timeUs > 0 && event != .pose && previous.event != .removed {
+                frames[frames.count - 1] = frame
+            }
+            return
+        }
+        frames.append(frame)
+    }
+
+    func finish() throws -> SpatialTake {
+        try SpatialTake(source: .arkit, kind: first.kind, center: first.rawBoundingBoxCenter,
+                        extent: first.rawBoundingBoxExtent, parameters: parameters, frames: frames)
+    }
+}

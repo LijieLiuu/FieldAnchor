@@ -1,7 +1,7 @@
 import Foundation
 import simd
 
-enum TrackedObjectKind: String, CaseIterable, Identifiable, Sendable {
+enum TrackedObjectKind: String, CaseIterable, Identifiable, Sendable, Codable {
     case box
     case phone
     case keyboard
@@ -97,7 +97,9 @@ struct ReplayPlaybackState: Sendable {
     }
 }
 
-enum TrackingScenario: String, CaseIterable, Identifiable {
+enum TrackingScenario: String, CaseIterable, Identifiable, Sendable {
+    case hiddenStop
+    case hiddenMotion
     case steadyOrbit
     case microJitter
     case yawFlipStress
@@ -109,6 +111,8 @@ enum TrackingScenario: String, CaseIterable, Identifiable {
 
     var label: String {
         switch self {
+        case .hiddenStop: return "Hidden stop"
+        case .hiddenMotion: return "Hidden motion"
         case .steadyOrbit:
             return "Steady Orbit"
         case .microJitter:
@@ -126,6 +130,8 @@ enum TrackingScenario: String, CaseIterable, Identifiable {
 
     var summary: String {
         switch self {
+        case .hiddenStop: return "The box stops just as tracking disappears. A second loss hides a 120° turn."
+        case .hiddenMotion: return "The same observations, but the box keeps moving behind the occluder."
         case .steadyOrbit:
             return "Slow clean motion for baseline checks."
         case .microJitter:
@@ -235,7 +241,7 @@ struct StabilizerParameters: Sendable, Equatable, Codable {
     static let defaults = StabilizerParameters()
 }
 
-enum StabilizerPreset: String, CaseIterable, Identifiable {
+enum StabilizerPreset: String, CaseIterable, Identifiable, Sendable {
     case balanced
     case smooth
     case responsive

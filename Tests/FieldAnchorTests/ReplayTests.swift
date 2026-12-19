@@ -1,0 +1,119 @@
+import Foundation
+import Testing
+import simd
+@testable import FieldAnchor
+
+@Suite("Recorded event stream")
+struct ReplayTests {
+    @Test func twoPossibleWorldsCannotChangeThePrediction() throws {
+        let stop = PreparedReplay(try TrackingScenario.hiddenStop.makeTake())
+        let move = PreparedReplay(try TrackingScenario.hiddenMotion.makeTake())
+        for i in 0...2500 {
+            let t = Double(i) / 1000
+            let a = stop.sample(at: t)
+            let b = move.sample(at: t)
+            #expect(a.state.displayWorldTransform == b.state.displayWorldTransform)
+        }
+        #expect(stop.sample(at: 2.5).state.trackingState == .temporarilyLost)
+        #expect(stop.sample(at: 2.5).positionErrorMM! < 26)
+        #expect(move.sample(at: 2.5).positionErrorMM! > 120)
+        #expect(stop.sample(at: 4.4).state.trackingState == .lost)
+        #expect(stop.sample(at: 4.4).positionErrorMM == nil)
+        #expect(stop.sample(at: 4.7).angularErrorDegrees! < 0.1)
+        #expect(move.sample(at: 4.7).angularErrorDegrees! < 0.1)
+    }
+
+    @Test(arguments: TrackingScenario.allCases)
+    func roundTripAndScrub(scenario: TrackingScenario) throws {
+        let source = try scenario.makeTake()
+        let encoded = try source.encode()
+        let copy = try SpatialTake.decode(encoded)
+        #expect(source == copy)
+        #expect(try copy.encode() == encoded)
+        let timeline = PreparedReplay(source)
+        let duplicate = PreparedReplay(copy)
+        for (i, frame) in source.frames.enumerated().reversed() {
+            #expect(timeline.index(at: frame.seconds) == i)
+            let a = timeline.sample(at: frame.seconds + 0.007)
+            let b = duplicate.sample(at: frame.seconds + 0.007)
+            #expect(a.state.displayWorldTransform == b.state.displayWorldTransform)
+            #expect(a.state.trackingState == b.state.trackingState)
+            #expect(a.state.displayWorldTransform.translation.x.isFinite)
+        }
+        #expect(timeline.sample(at: -1).index == 0)
+        #expect(timeline.sample(at: .nan).index == 0)
+        #expect(timeline.sample(at: .greatestFiniteMagnitude).index == copy.frames.count - 1)
+    }
+
+    @Test func transportUsesMediaTimeAcrossPausesAndRateChanges() throws {
+        let replay = PreparedReplay(try TrackingScenario.temporaryLoss.makeTake())
+        var transport = Transport(duration: replay.duration)
+        transport.play(at: 100)
+        transport.setRate(0.5, at: 102)
+        transport.pause(at: 106)
+        #expect(transport.time(at: 1106) == 4)
+        #expect(replay.sample(at: transport.time(at: 1234)).state.trackingState == .temporarilyLost)
+        transport.play(at: 1106)
+        transport.seek(to: 5.5, at: 1107)
+        #expect(transport.time(at: 1109) == 0.5)
+        transport.loops = false
+        transport.seek(to: 2, at: 1109)
+        #expect(transport.time(at: 1409) == 6)
+        transport.pause(at: 1409)
+        transport.play(at: 1500)
+        #expect(transport.time(at: 1500) == 0)
+    }
+
+    @Test func recordingKeepsSourceGapsButDropsWorldOriginAndID() throws {
+        var capture = try TakeRecorder(first: observation(123456, x: 30), parameters: .defaults)
+        try capture.append(observation(123456.1, x: 30.1))
+        try capture.mark(.unavailable, at: 123456.2)
+        try capture.append(observation(123456.7, x: 29.8))
+        try capture.mark(.removed, at: 123456.8)
+        let take = try capture.finish()
+        let data = try take.encode()
+        let json = String(decoding: data, as: UTF8.self)
+        #expect(!json.contains(boxID.uuidString))
+        #expect(!json.contains("123456"))
+        #expect(!json.contains("reference"))
+        #expect(take.frames.first?.observation?.position == .zero)
+        #expect(take.frames.map(\.timeUs) == [0, 100_000, 200_000, 700_000, 800_000])
+        let replay = PreparedReplay(try SpatialTake.decode(data))
+        #expect(replay.sample(at: 0.21).state.trackingState == .temporarilyLost)
+        #expect(replay.sample(at: 0.7).positionErrorMM == nil)
+        #expect(replay.sample(at: 0.8).state.trackingState == .lost)
+    }
+
+    @Test func duplicateRemovalAndIdentityChange() throws {
+        var capture = try TakeRecorder(first: observation(0), parameters: .defaults)
+        try capture.append(observation(0))
+        try capture.append(observation(0.1))
+        try capture.mark(.removed, at: 0.1)
+        try capture.append(observation(0.1))
+        #expect(capture.frames.map(\.event) == [.pose, .removed])
+        #expect(throws: SpatialTake.Problem.identity) { try capture.append(observation(0.2, id: UUID())) }
+        #expect(throws: SpatialTake.Problem.duration) { try capture.append(observation(61)) }
+        #expect(throws: SpatialTake.Problem.invalid) { try capture.append(observation(0.2, x: .nan)) }
+    }
+
+    @Test func rejectCorruptionBeforeConstructingCheckpoints() throws {
+        var capture = try TakeRecorder(first: observation(0), parameters: .defaults)
+        try capture.append(observation(0.1))
+        let source = String(decoding: try capture.finish().encode(), as: UTF8.self)
+        for (needle, replacement) in [
+            (#""version":1"#, #""version":99"#),
+            (#""timeUs":100000"#, #""timeUs":0"#),
+            (#""event":"pose""#, #""event":"removed""#),
+            (#""rotation":[0,0,0,1]"#, #""rotation":[1,0,0,1]"#),
+            (#""predictionBeta":0.045"#, #""predictionBeta":9999"#),
+            (#""source":"arkit""#, #""source":"synthetic""#)
+        ] {
+            let corrupt = Data(source.replacingOccurrences(of: needle, with: replacement).utf8)
+            #expect(source.contains(needle))
+            #expect(throws: (any Error).self) { try SpatialTake.decode(corrupt) }
+        }
+        #expect(throws: SpatialTake.Problem.size) {
+            try SpatialTake.decode(Data(repeating: 0, count: SpatialTake.maximumFileBytes+1))
+        }
+    }
+}
