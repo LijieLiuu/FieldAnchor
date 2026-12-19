@@ -29,6 +29,19 @@ struct TakeMovie: Sendable {
         let microseconds = CMTime(value: Int64((seconds * 1_000_000).rounded()), timescale: 1_000_000)
         return CMTimeConvertScale(microseconds, timescale: timeScale, method: .roundHalfAwayFromZero)
     }
+    /// The first authored PTS at or after a sensor event can be up to one
+    /// frame away. Constrain a seek to the image containing the event so a
+    /// rounded 60 kHz seek never leaks the next image before its pose.
+    static func seekTime(for seconds: Double, duration: Double) -> CMTime {
+        let t = min(max(0, seconds), duration)
+        let us = Int64((t * 1_000_000).nextUp.rounded(.down))
+        // The renderer samples frame i at round(i / fps * 1e6) microseconds.
+        let index = (2 * us + 1) * Int64(fps) / 2_000_000
+        let lastTick = (index + 1) * Int64(timeScale / fps) - 1
+        let tick = min(timestamp(t).value, lastTick, timestamp(duration).value - 1)
+        return CMTime(value: max(0, tick), timescale: timeScale)
+    }
+
     static let maximumFileBytes = 180 * 1024 * 1024
     let replay: PreparedReplay
     let format: Format
@@ -80,7 +93,12 @@ struct TakeMovie: Sendable {
               (320...1920).contains(video.dimensions.width),
               Int64(video.dimensions.width) * 9 == Int64(video.dimensions.height) * 16,
               try await asset.load(.isPlayable) else { throw MovieProblem.unsupported }
+        let transform = try await track.load(.preferredTransform)
+        guard transform.isIdentity else { throw MovieProblem.unsupported }
         let options = await AVAssetPlaybackAssistant(asset: asset).playbackConfigurationOptions
+        if #available(macOS 26, visionOS 26, *), options.contains(.nonRectilinearProjection) {
+            throw MovieProblem.unsupported
+        }
         if video.mediaSubType == .hevc, options.contains(.spatialVideo), options.contains(.stereoMultiviewVideo) {
             return (take, .spatial)
         }
@@ -123,10 +141,21 @@ struct TakeMovie: Sendable {
     private func render(_ frame: ReplayFrame, camera: StageCamera, eye: StageCamera.Eye,
                         backdrop: StagePainter.Backdrop, pool: CVMutablePixelBuffer.Pool) throws -> CVReadOnlyPixelBuffer {
         var buffer = try pool.makeMutablePixelBuffer()
+        // The painter's inputs use sRGB. Describe the producer explicitly so
+        // the encoder can convert the transfer curve to the movie's BT.709.
+        guard let rgb = CGColorSpace(name: CGColorSpace.sRGB) else { throw MovieProblem.pixels }
+        buffer.withUnsafeBuffer { raw in
+            CVBufferSetAttachment(raw, kCVImageBufferColorPrimariesKey,
+                                  kCVImageBufferColorPrimaries_ITU_R_709_2, .shouldPropagate)
+            CVBufferSetAttachment(raw, kCVImageBufferTransferFunctionKey,
+                                  kCVImageBufferTransferFunction_sRGB, .shouldPropagate)
+            CVBufferSetAttachment(raw, kCVImageBufferYCbCrMatrixKey,
+                                  kCVImageBufferYCbCrMatrix_ITU_R_709_2, .shouldPropagate)
+        }
         try buffer.accessUnsafeMutableRawPlaneBytes { planes in
             guard let plane = planes.first, let address = plane.bytes.baseAddress,
                   let context = CGContext(data: address, width: width, height: height, bitsPerComponent: 8,
-                      bytesPerRow: plane.properties.bytesPerRow, space: CGColorSpaceCreateDeviceRGB(),
+                      bytesPerRow: plane.properties.bytesPerRow, space: rgb,
                       bitmapInfo: CGBitmapInfo.byteOrder32Little.rawValue | CGImageAlphaInfo.premultipliedFirst.rawValue)
             else { throw MovieProblem.pixels }
             context.translateBy(x: 0, y: CGFloat(height))
@@ -165,7 +194,7 @@ struct TakeMovie: Sendable {
         }
         writer.metadata = [metadata]
         writer.movieTimeScale = Self.timeScale
-        let camera = StageCamera(movie: replay, fps: Self.fps)
+        let camera = StageCamera(movie: replay, fps: Self.fps, captions: format == .standard)
         let settings = settings(camera: camera)
         guard writer.canApply(outputSettings: settings, forMediaType: .video) else { throw MovieProblem.writer }
         let input = AVAssetWriterInput(mediaType: .video, outputSettings: settings)

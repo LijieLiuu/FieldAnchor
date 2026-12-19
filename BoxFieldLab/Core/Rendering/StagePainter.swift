@@ -39,7 +39,7 @@ struct StagePainter {
     }
 
     private func ink(_ rgb: UInt32, _ alpha: CGFloat = 1) -> CGColor {
-        CGColor(red: CGFloat((rgb >> 16) & 255) / 255, green: CGFloat((rgb >> 8) & 255) / 255,
+        CGColor(srgbRed: CGFloat((rgb >> 16) & 255) / 255, green: CGFloat((rgb >> 8) & 255) / 255,
                 blue: CGFloat(rgb & 255) / 255, alpha: alpha)
     }
 
@@ -52,13 +52,14 @@ struct StagePainter {
             let size: CGSize
             let scale: CGFloat
             let flipped: Bool
+            let colorSpace: CGColorSpace?
         }
 
         private let last = Mutex<(key: Key?, image: CGImage?)>((nil, nil))
 
         func image(for painter: StagePainter, scale: CGFloat) -> CGImage? {
             let key = Key(camera: painter.camera, eye: painter.eye, size: painter.size, scale: scale,
-                          flipped: painter.context.ctm.d < 0)
+                          flipped: painter.context.ctm.d < 0, colorSpace: painter.context.colorSpace)
             return last.withLock { slot in
                 guard slot.key == key else {
                     slot = (key, nil)
@@ -72,8 +73,9 @@ struct StagePainter {
                 let h = key.size.height * scale
                 guard scale > 0, w > 0, h > 0, w.rounded() == w, h.rounded() == h,
                       w * h <= 4_194_304,
+                      let space = key.colorSpace, space.model == .rgb,
                       let bitmap = CGContext(data: nil, width: Int(w), height: Int(h), bitsPerComponent: 8,
-                          bytesPerRow: Int(w) * 4, space: CGColorSpaceCreateDeviceRGB(),
+                          bytesPerRow: Int(w) * 4, space: space,
                           bitmapInfo: CGBitmapInfo.byteOrder32Little.rawValue | CGImageAlphaInfo.premultipliedFirst.rawValue)
                 else { return nil }
                 // Match the rasterizer's scan direction, including gradient rounding.
@@ -144,6 +146,11 @@ struct StagePainter {
                 wireframe(reference, color: ink(0xF9C479, 0.92), width: 1.45, dash: [6, 4])
                 if state.hasPose {
                     stroke([projection.point(center), projection.point(truth)], ink(0xF9C479), 1.6)
+                    if state.trackingState == .temporarilyLost {
+                        // Keep the estimated outline legible for comparison as
+                        // the field fades. It vanishes with the display pose.
+                        wireframe(pose, color: ink(0x6DEFE5, 0.55 * sqrt(opacity)), width: 1.3, dash: [3, 3])
+                    }
                 }
             }
             let p = projection.point(truth)
@@ -184,7 +191,7 @@ struct StagePainter {
     }
 
     private func glow(_ origin: CGPoint, radius: CGFloat, color: CGColor, aspect: CGFloat) {
-        guard radius.isFinite, radius > 0, let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(),
+        guard radius.isFinite, radius > 0, let gradient = CGGradient(colorsSpace: CGColorSpace(name: CGColorSpace.sRGB),
             colors: [color, color.copy(alpha: 0) ?? color] as CFArray, locations: [0, 1]) else { return }
         context.saveGState()
         context.translateBy(x: origin.x, y: origin.y)

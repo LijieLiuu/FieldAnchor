@@ -27,6 +27,16 @@ struct MediaIntegrationTests {
         }
     }
 
+    @Test func roundedImageBoundariesCoverTheEntireMinute() {
+        for i in 1..<1800 {
+            let us = Int((Double(i) * 1_000_000 / 30).rounded())
+            let before = TakeMovie.seekTime(for: Double(us - 1) / 1_000_000, duration: 60)
+            let at = TakeMovie.seekTime(for: Double(us) / 1_000_000, duration: 60)
+            #expect(before.value == Int64(i * 2000 - 1))
+            #expect(at.value == Int64(i * 2000))
+        }
+    }
+
     @available(macOS 26.0, *)
     @Test func standardMovie() async throws {
         try await exerciseTransport(.standard)
@@ -54,6 +64,18 @@ struct MediaIntegrationTests {
         #expect(movie.format == format)
         #expect(studio.replay.take == replay.take)
 
+        for us in [33_332, 33_333, 66_666, 66_667, 99_999, 100_000] {
+            let desired = Double(us) / 1_000_000
+            studio.seek(desired)
+            try await waitFor { movie.target == nil }
+            studio.tick(at: CACurrentMediaTime())
+            let expected = us < 33_333 ? 0 : us < 66_667 ? 1 : us < 100_000 ? 2 : 3
+            let actual = movie.player.currentTime().convertScale(30, method: .roundTowardNegativeInfinity)
+            #expect(actual.value == Int64(expected))
+            #expect(studio.frame.time == desired && studio.frame.index == expected)
+        }
+        studio.seek(0)
+        try await waitFor { movie.target == nil }
         for direction in [1, -1] {
             for step in 1..<replay.take.frames.count {
                 studio.step(direction)

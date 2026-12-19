@@ -95,9 +95,7 @@ final class MoviePlayback {
         chase = Task { [weak self] in
             while let self, let desired = self.target, !Task.isCancelled {
                 self.issuedSeeks += 1
-                let end = TakeMovie.timestamp(self.duration).value
-                let tick = min(TakeMovie.timestamp(desired).value, end - 1)
-                let value = CMTime(value: max(0, tick), timescale: TakeMovie.timeScale)
+                let value = TakeMovie.seekTime(for: desired, duration: self.duration)
                 let finished = await self.player.seek(to: value, toleranceBefore: .zero, toleranceAfter: .zero)
                 guard !self.closed, !Task.isCancelled else { return }
                 if self.target != desired { continue }

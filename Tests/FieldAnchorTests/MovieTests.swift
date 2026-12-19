@@ -31,8 +31,11 @@ struct MovieTests {
         let description = try #require(formats.first)
         #expect(description.dimensions.width == 640 && description.dimensions.height == 360)
         #expect(description.mediaSubType == (format == .spatial ? .hevc : .h264))
+        let info = try #require(CMFormatDescriptionGetExtensions(description) as? [String: Any])
+        #expect(info[kCMFormatDescriptionExtension_ColorPrimaries as String] as? String == AVVideoColorPrimaries_ITU_R_709_2)
+        #expect(info[kCMFormatDescriptionExtension_TransferFunction as String] as? String == AVVideoTransferFunction_ITU_R_709_2)
+        #expect(info[kCMFormatDescriptionExtension_YCbCrMatrix as String] as? String == AVVideoYCbCrMatrix_ITU_R_709_2)
         if format == .spatial {
-            let info = try #require(CMFormatDescriptionGetExtensions(description) as? [String: Any])
             #expect(info[kCMFormatDescriptionExtension_StereoCameraBaseline as String] as? Int == 12_000)
             #expect(info[kCMFormatDescriptionExtension_HorizontalFieldOfView as String] as? Int == 54_000)
             let rig = StageCamera(movie: replay, fps: TakeMovie.fps)

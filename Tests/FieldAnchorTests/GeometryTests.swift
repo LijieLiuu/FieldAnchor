@@ -29,6 +29,43 @@ struct GeometryTests {
         }
     }
 
+    @Test(arguments: [true, false])
+    func tiltedFieldStaysInsideBothViewsAndClearOfCaptions(captions: Bool) throws {
+        for (kind, offset, extent) in [
+            (TrackedObjectKind.phone, SIMD3<Float>(0, 1.5, 0), SIMD3<Float>(0.08, 0.162, 0.012)),
+            (.keyboard, [0, 0, 1], [0.45, 0.025, 0.16]),
+            (.box, [-1.5, -1.4, 0.35], [0.18, 0.12, 0.18])
+        ] {
+            let frames = [SIMD3<Float>.zero, offset].enumerated().map { i, p in
+                let pose = SpatialTake.Pose(position: p, rotation: [0, 0, 0, 1])
+                return SpatialTake.Frame(timeUs: i * 1_000_000, event: .pose, observation: pose, reference: nil)
+            }
+            let take = try SpatialTake(source: .arkit, kind: kind, center: [0, 0.08, 0], extent: extent,
+                                       parameters: .defaults, frames: frames)
+            let replay = PreparedReplay(take)
+            let camera = StageCamera(movie: replay, fps: 30, captions: captions, including: 1)
+            for eye in [StageCamera.Eye.left, .right] {
+                let view = camera.projection(in: size, eye: eye)
+                var minimumX = CGFloat.infinity
+                var minimumY = CGFloat.infinity
+                var nearest = Float.infinity
+                for frame in frames {
+                    let center = try #require(frame.observation).matrix.transformPoint(take.center)
+                    for point in Dipole.paths.flatMap(\.points) {
+                        let world = center + point * extent.max()
+                        let p = view.point(world)
+                        minimumX = min(minimumX, p.x, size.width - p.x)
+                        minimumY = min(minimumY, p.y, size.height - p.y)
+                        nearest = min(nearest, view.depth(world))
+                    }
+                }
+                #expect(minimumX >= size.width * 0.039)
+                #expect(minimumY >= size.height * (captions ? 0.159 : 0.039))
+                #expect(nearest >= camera.distance * 0.599)
+            }
+        }
+    }
+
     @Test func fieldLinesFollowLocalDipole() throws {
         let x = try #require(Dipole.field(at: [1,0,0]))
         let y = try #require(Dipole.field(at: [0,1,0]))
