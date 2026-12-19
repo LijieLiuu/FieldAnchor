@@ -43,14 +43,51 @@ struct LiveTests {
         var live = LiveTracking(parameters: .defaults)
         live.arm()
         live.consume(.update(observation(0)))
-        live.consume(.update(observation(1, id: UUID())))
+        let replacement = UUID()
+        live.consume(.update(observation(1, id: replacement)))
         #expect(!live.recordingActive && live.notice != nil)
         #expect(live.recording?.frames.last?.event == .end)
-        live.arm()
-        live.consume(.update(observation(2)))
+        live.arm(at: 1.1)
+        live.consume(.update(observation(2, id: replacement)))
         live.endIfNeeded(at: 68)
         #expect(live.recording?.duration == 60)
         #expect(!live.recordingActive)
+    }
+
+    @Test func recordStartsWithTheSameAnchorAfterTheActualButtonPress() throws {
+        var live = LiveTracking(parameters: .defaults)
+        live.consume(.update(observation(1)))
+        live.arm(at: 1.025)
+        live.consume(.update(observation(1.02)))
+        live.consume(.update(observation(1.03, yaw: .pi)))
+        live.consume(.update(observation(1.04, x: 0.4)))
+        #expect(live.armed && live.recorder == nil)
+        live.consume(.update(observation(1.06)))
+        #expect(live.recorder?.start == 1.06)
+        live.stopRecording(at: 1.1)
+        let previous = try #require(live.recording)
+        #expect(PreparedReplay(previous).sample(at: 0).state.displayWorldTransform.yawRadians == 0)
+
+        live.arm(at: 1.12)
+        live.consume(.update(observation(1.14, detected: false)))
+        live.consume(.update(observation(2.0, id: UUID(), kind: .phone)))
+        #expect(!live.recordingActive)
+        #expect(live.notice == SpatialTake.Problem.identity.localizedDescription)
+        #expect(live.recording == previous)
+    }
+
+    @Test func pendingCaptureIsBoundedDuringSilenceAndRemoval() {
+        var live = LiveTracking(parameters: .defaults)
+        live.consume(.update(observation(1)))
+        live.arm(at: 1.1)
+        live.endIfNeeded(at: 3.09)
+        #expect(live.recordingActive)
+        live.endIfNeeded(at: 3.11)
+        #expect(!live.recordingActive && live.notice != nil)
+        live.consume(.update(observation(4)))
+        live.arm(at: 4.1)
+        live.consume(.removed(boxID, 4.2))
+        #expect(!live.recordingActive && live.recording == nil && live.notice != nil)
     }
 
     @Test func clockIsAlignedOnceAndNeverRetimesDuplicates() throws {

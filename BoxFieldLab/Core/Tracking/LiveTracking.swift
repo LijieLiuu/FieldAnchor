@@ -33,7 +33,12 @@ struct LiveTracking {
     private(set) var count = 0
     private(set) var rejected = 0
     private(set) var log: [LogEntry] = []
-    private(set) var armed = false
+    private struct PendingRecording {
+        let expectedID: UUID?
+        let requestedAt: TimeInterval?
+    }
+    private var pending: PendingRecording?
+    var armed: Bool { pending != nil }
     private(set) var recorder: TakeRecorder?
     private(set) var recording: SpatialTake?
     private(set) var notice: String?
@@ -44,15 +49,20 @@ struct LiveTracking {
         filter = TrackingStabilizer(parameters: parameters)
     }
 
-    mutating func arm() {
+    /// A delayed provider event or an unrelated anchor must never silently
+    /// become the first frame of a recording a person just requested.
+    mutating func arm(at now: TimeInterval? = nil) {
         guard !recordingActive else { return }
         notice = nil
-        armed = true
+        pending = PendingRecording(expectedID: filter.activeID, requestedAt: now)
     }
 
     mutating func stopRecording(at time: TimeInterval, reason: String? = nil) {
-        armed = false
-        guard let recorder else { return }
+        pending = nil
+        guard let recorder else {
+            notice = reason
+            return
+        }
         defer { self.recorder = nil }
         do {
             recording = try recorder.finish(at: time)
@@ -62,15 +72,24 @@ struct LiveTracking {
         }
     }
 
+    func needsStop(at now: TimeInterval) -> Bool {
+        if let recorder { return recorder.isFull || now - recorder.start >= 60 }
+        if let requested = pending?.requestedAt { return now - requested >= 2 }
+        return false
+    }
+
     mutating func endIfNeeded(at now: TimeInterval) {
-        if let recorder, recorder.isFull || now - recorder.start >= 60 {
-            stopRecording(at: now, reason: "The recording reached its limit.")
-        }
+        guard needsStop(at: now) else { return }
+        stopRecording(at: now, reason: armed ? "No usable pose arrived within two seconds." :
+                        "The recording reached its limit.")
     }
 
     /// Leave recordings available for export after closing the immersive space.
     mutating func clearSource(at now: TimeInterval, parameters: StabilizerParameters) {
-        if recordingActive { stopRecording(at: now) }
+        if recordingActive {
+            stopRecording(at: now, reason: armed ? "Tracking stopped before the first pose." :
+                            "Tracking stopped. Your take is available for review.")
+        }
         filter = TrackingStabilizer(parameters: parameters)
         count = 0
         rejected = 0
@@ -107,17 +126,25 @@ struct LiveTracking {
                 if input.isCurrentlyDetected && previewOrigin == nil {
                     previewOrigin = input.rawWorldTransform.translation
                 }
-                if armed, input.isCurrentlyDetected, result != .outlier {
+                if let pending {
+                    guard pending.expectedID == nil || pending.expectedID == input.observationID else {
+                        stopRecording(at: time, reason: SpatialTake.Problem.identity.localizedDescription)
+                        return
+                    }
+                    guard input.isCurrentlyDetected, time >= (pending.requestedAt ?? -.infinity),
+                          result != .outlier, result != .yawRejected else { return }
                     recorder = try TakeRecorder(first: input, parameters: filter.parameters)
-                    armed = false
+                    self.pending = nil
                 } else if let id = recorder?.id, id != input.observationID {
                     stopRecording(at: time, reason: SpatialTake.Problem.identity.localizedDescription)
                 } else {
                     try recorder?.append(input)
                 }
             case .removed:
+                guard recordingActive else { return }
                 try recorder?.mark(.removed, at: time)
-                stopRecording(at: time, reason: "The recorded anchor was removed.")
+                stopRecording(at: time, reason: armed ? "Anchor removed before capture." :
+                                "The recorded anchor was removed.")
             }
         } catch {
             stopRecording(at: time, reason: error.localizedDescription)
