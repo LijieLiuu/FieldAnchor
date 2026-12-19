@@ -45,6 +45,47 @@ struct ReplayTests {
         #expect(timeline.sample(at: .greatestFiniteMagnitude).index == copy.frames.count - 1)
     }
 
+    @Test(arguments: TrackingScenario.allCases, StabilizerPreset.allCases)
+    func jumpTargetsExplainTheDisplayedState(scenario: TrackingScenario, preset: StabilizerPreset) throws {
+        let replay = PreparedReplay(try scenario.makeTake(parameters: preset.parameters))
+        for cue in scenario.cues {
+            let frame = replay.sample(at: cue.time)
+            let state = frame.state.trackingState
+            #expect(cue.time >= 0 && cue.time < replay.duration)
+            switch cue.title {
+            case "Blind interval", "Gap": #expect(state == .temporarilyLost)
+            case "Lost": #expect(state == .lost)
+            case "120° return":
+                #expect(frame.decision == .reacquired)
+                #expect((frame.angularErrorDegrees ?? .infinity) < 0.1)
+            case "Flip": #expect(frame.decision == .yawRejected)
+            case "Bad pose":
+                #expect(frame.decision == .outlier)
+                #expect((frame.state.angleCorrectionDegrees ?? 0) > 110)
+                #expect((frame.angularErrorDegrees ?? .infinity) < 3)
+            case "Offset":
+                #expect(state == .tracked)
+                #expect((frame.positionErrorMM ?? .infinity) < 5)
+            default: #expect(state == .tracked)
+            }
+        }
+    }
+
+    @Test func phoneFollowsFullOrientationAndKeepsLocalProbe() throws {
+        let replay = PreparedReplay(try TrackingScenario.phoneLift.makeTake())
+        let resting = replay.sample(at: 0).state
+        let lifted = replay.sample(at: 2.9).state
+        #expect(resting.kind == .phone && lifted.kind == .phone)
+        #expect(resting.displayWorldTransform.columns.2.y > 0.99)
+        #expect(lifted.displayWorldTransform.columns.2.z > 0.6)
+        let probe = try #require(FieldProbe([0.4, 0.4, 0]))
+        let point = probe.position(in: lifted)
+        #expect(simd_distance(point, probe.position(in: resting)) > 0.1)
+        let camera = StageCamera(take: replay.take).projection(in: CGSize(width: 816, height: 516))
+        let recovered = try #require(FieldProbe(point: camera.point(point), projection: camera, state: lifted))
+        #expect(simd_distance(recovered.local, probe.local) < 0.0001)
+    }
+
     @Test func transportUsesMediaTimeAcrossPausesAndRateChanges() throws {
         let replay = PreparedReplay(try TrackingScenario.temporaryLoss.makeTake())
         var transport = Transport(duration: replay.duration)

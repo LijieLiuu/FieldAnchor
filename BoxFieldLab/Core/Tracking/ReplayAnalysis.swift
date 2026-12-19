@@ -16,6 +16,12 @@ extension StabilizedTrackedState {
         return simd_distance(displayWorldTransform.translation, rawWorldTransform.translation) * 1000
     }
 
+    var angleCorrectionDegrees: Float? {
+        guard hasPose else { return nil }
+        return radiansToDegrees(angularDistance(simd_quatf(rawWorldTransform).normalized,
+                                               simd_quatf(displayWorldTransform).normalized))
+    }
+
     var yawCorrectionDegrees: Float? {
         guard hasPose else { return nil }
         return abs(radiansToDegrees(shortestAngleDifference(from: rawWorldTransform.yawRadians,
@@ -61,12 +67,14 @@ struct ReplayAnalysis: Sendable {
         var id: String { "\(time)-\(title)" }
     }
 
+    let id = UUID()
     let points: [Point]
     let markers: [Marker]
     let observedError: Statistics
     let gapError: Statistics
     let angularError: Statistics
     let correction: Statistics
+    let angleCorrection: Statistics
     let yawCorrection: Statistics
     let yawRejects: Int
     let outliers: Int
@@ -82,6 +90,7 @@ struct ReplayAnalysis: Sendable {
         var points: [Point] = []
         var markers: [Marker] = []
         var angles: [Float] = []
+        var corrections: [Float] = []
         var yaw: [Float] = []
         var previous = TrackingLifecycleState.notSeen
         var lost = 0.0
@@ -101,6 +110,7 @@ struct ReplayAnalysis: Sendable {
             }
             if state == .lost { lost += min(1 / Self.frequency, replay.duration - time) }
             if let angle = frame.angularErrorDegrees { angles.append(angle) }
+            if let angle = frame.state.angleCorrectionDegrees { corrections.append(angle) }
             if let angle = frame.state.yawCorrectionDegrees { yaw.append(angle) }
             points.append(.init(time: time, state: state, correction: frame.state.correctionMM,
                                 error: frame.positionErrorMM))
@@ -136,12 +146,13 @@ struct ReplayAnalysis: Sendable {
         self.gapError = Statistics(points.compactMap { $0.state == .temporarilyLost ? $0.error : nil })
         self.angularError = Statistics(angles)
         self.correction = Statistics(points.compactMap(\.correction))
+        self.angleCorrection = Statistics(corrections)
         self.yawCorrection = Statistics(yaw)
     }
 
     /// CSV never represents an absent measurement or unavailable reference as zero.
     static func csv(_ replay: PreparedReplay) -> String {
-        var text = "event_us,source,event,decision,state,age_seconds,observed_x_m,observed_y_m,observed_z_m,display_x_m,display_y_m,display_z_m,correction_mm,yaw_correction_deg,reference_error_mm,reference_angle_deg\n"
+        var text = "event_us,source,event,decision,state,age_seconds,observed_x_m,observed_y_m,observed_z_m,display_x_m,display_y_m,display_z_m,correction_mm,yaw_correction_deg,angle_correction_deg,reference_error_mm,reference_angle_deg\n"
         func coordinates(_ point: SIMD3<Float>?) -> [String] {
             guard let point else { return ["", "", ""] }
             return [String(point.x), String(point.y), String(point.z)]
@@ -153,7 +164,12 @@ struct ReplayAnalysis: Sendable {
                        frame.decision.rawValue, state.trackingState.rawValue, csvValue(frame.age)]
             row += coordinates(event.observation?.position)
             row += coordinates(state.hasPose ? state.displayWorldTransform.translation - SpatialTake.stageOrigin : nil)
-            row += [csvValue(state.correctionMM), csvValue(state.yawCorrectionDegrees),
+            // Holding a previous measurement for rendering is useful in a
+            // gap. An event without a measurement has no measured correction.
+            let measured = event.observation != nil
+            row += [csvValue(measured ? state.correctionMM : nil),
+                    csvValue(measured ? state.yawCorrectionDegrees : nil),
+                    csvValue(measured ? state.angleCorrectionDegrees : nil),
                     csvValue(frame.positionErrorMM), csvValue(frame.angularErrorDegrees)]
             text += row.joined(separator: ",") + "\n"
         }
@@ -182,6 +198,12 @@ struct ValidationResult: Identifiable, Sendable {
             problems.append("End pose missing")
         }
         switch scenario {
+        case .phoneLift:
+            if report.outliers != 1 || replay.sample(at: 3.5).decision != .outlier {
+                problems.append("Rotation impulse")
+            }
+            if (report.angularError.p95 ?? .infinity) > 5 { problems.append("Tilt p95 above 5°") }
+            if report.gaps != 1 || report.lostCount != 0 { problems.append("Phone gap") }
         case .temporaryLoss:
             if report.gaps != 1 || report.lostCount != 0 { problems.append("Short gap handling") }
         case .hardLoss:
@@ -200,6 +222,8 @@ struct ValidationResult: Identifiable, Sendable {
         }
         issues = problems
     }
+
+    static var pairCount: Int { TrackingScenario.allCases.count * StabilizerPreset.allCases.count }
 
     static func runAll() async throws -> [Self] {
         var results: [Self] = []

@@ -5,6 +5,7 @@ extension TrackingScenario {
     var duration: Double {
         switch self {
         case .hiddenStop, .hiddenMotion: 8
+        case .phoneLift: 7.5
         case .microJitter: 11
         case .yawFlipStress: 5.5
         case .temporaryLoss: 6
@@ -17,12 +18,13 @@ extension TrackingScenario {
     var cues: [(time: Double, title: String)] {
         switch self {
         case .hiddenStop, .hiddenMotion:
-            [(1.6, "Moving"), (2.5, "Blind interval"), (4.4, "Lost"), (4.7, "120° return")]
+            [(1.6, "Moving"), (2.5, "Blind interval"), (4.5, "Lost"), (4.7, "120° return")]
+        case .phoneLift: [(1.6, "Pickup"), (2.9, "Tilt"), (3.5, "Bad pose"), (5.2, "Gap")]
         case .microJitter: [(1, "Settled"), (5.5, "Noise")]
         case .yawFlipStress: [(2, "Turning"), (2.6, "Flip"), (3, "Recovery")]
         case .temporaryLoss: [(3.7, "Visible"), (4.15, "Gap"), (4.3, "Return")]
         case .hardLoss: [(3.2, "Gap"), (4.1, "Lost"), (4.4, "Return")]
-        case .reacquireOffset: [(3.3, "Gap"), (4.03, "Offset"), (4.5, "Recovery")]
+        case .reacquireOffset: [(3.3, "Gap"), (4.05, "Offset"), (4.5, "Recovery")]
         case .steadyOrbit: [(0, "Start"), (3, "Peak"), (7, "Turn")]
         }
     }
@@ -37,21 +39,19 @@ extension TrackingScenario {
                 event: sample.visible ? .pose : .unavailable,
                 observation: sample.visible ? sample.measured : nil, reference: sample.truth)
         }
+        if self == .phoneLift {
+            return try SpatialTake(source: .synthetic, kind: .phone, center: [0, 0.081, 0],
+                extent: [0.080, 0.162, 0.012], parameters: parameters, frames: frames)
+        }
         return try SpatialTake(source: .synthetic, kind: .box, center: [0, 0.06, 0],
             extent: [0.18, 0.12, 0.18], parameters: parameters, frames: frames)
-    }
-
-    func observation(at elapsed: Double, timestamp: Double, id: UUID) -> RawTrackedObservation? {
-        let sample = signal(at: elapsed)
-        guard sample.visible else { return nil }
-        return .init(kind: .box, observationID: id, timestamp: timestamp, rawWorldTransform: sample.measured.matrix,
-                     rawBoundingBoxCenter: [0, 0.06, 0], rawBoundingBoxExtent: [0.18, 0.12, 0.18],
-                     isCurrentlyDetected: true)
     }
 
     private struct Signal {
         var position = SIMD3<Float>.zero
         var yaw: Float = 0
+        var pitch: Float = 0
+        var roll: Float = 0
         var noise = SIMD3<Float>.zero
         var yawNoise: Float = 0
         var visible = true
@@ -59,7 +59,10 @@ extension TrackingScenario {
         var measured: SpatialTake.Pose { pose(position + noise, yaw + yawNoise) }
 
         private func pose(_ p: SIMD3<Float>, _ angle: Float) -> SpatialTake.Pose {
-            .init(position: p, rotation: simd_quatf(angle: angle, axis: [0,1,0]).vector)
+            let q = simd_quatf(angle: angle, axis: [0, 1, 0]) *
+                simd_quatf(angle: pitch, axis: [1, 0, 0]) *
+                simd_quatf(angle: roll, axis: [0, 0, 1])
+            return .init(position: p, rotation: q.vector)
         }
     }
 
@@ -76,6 +79,18 @@ extension TrackingScenario {
             signal.position = [-0.15 + travel * (1 - reset), 0, -0.06 * turn * (1 - reset)]
             signal.yaw = 2 * .pi / 3 * turn * (1 - reset)
             signal.visible = !(t > 2 && t <= 2.5) && !(t >= 3.5 && t < 4.7)
+        case .phoneLift:
+            // Lift the phone from a desk and tilt it toward the viewer. Use
+            // smooth, zero-velocity endpoints so the loop doesn't jump.
+            let lift = ease((t - 0.7) / 1.65) - ease((t - 5.4) / 1.6)
+            let turn = ease((t - 1.8) / 1.4) - ease((t - 4.2) / 1.5)
+            signal.position = [-0.08 + 0.14 * lift, 0.15 * lift, 0.08 * turn]
+            signal.pitch = -0.5 * .pi + 1.18 * lift
+            signal.yaw = -0.64 * turn
+            signal.roll = 0.46 * turn
+            // The 30 Hz reference has exactly one false attitude at 3.50 s.
+            signal.yawNoise = abs(t - 3.5) < 0.000_001 ? 2.2 : Float(0.007 * sin(t * 14))
+            signal.visible = t < 5 || t > 5.3
         case .steadyOrbit:
             signal.position = [Float(sin(t * 0.45) * 0.07), Float(sin(t * 0.2) * 0.01), Float(cos(t * 0.3) * 0.04)]
             signal.yaw = Float(sin(t * 0.35) * 0.32)

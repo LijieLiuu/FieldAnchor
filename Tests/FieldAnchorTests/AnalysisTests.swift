@@ -18,7 +18,7 @@ struct AnalysisTests {
         let lines = ReplayAnalysis.csv(replay).split(separator: "\n")
         #expect(lines.count == 4)
         let removed = lines[3].split(separator: ",", omittingEmptySubsequences: false)
-        #expect(removed.count == 16)
+        #expect(removed.count == 17)
         #expect(removed[4] == "lost")
         #expect(removed[6...].allSatisfy { $0.isEmpty })
         #expect(replay.sample(at: 0.2).state.opacity(lossDuration: 0.75) >
@@ -28,14 +28,35 @@ struct AnalysisTests {
 
     @Test func validationIncludesEveryPairAndSeparatesCosts() async throws {
         let suite = try await ValidationResult.runAll()
-        #expect(Set(suite.map(\.id)).count == 24)
+        #expect(Set(suite.map(\.id)).count == ValidationResult.pairCount)
         for result in suite {
             #expect(result.issues.isEmpty, "\(result.id) \(result.issues)")
         }
         let blind = suite.filter { $0.scenario == .hiddenMotion }
         #expect(blind.count == 3)
         #expect(blind.allSatisfy { ($0.analysis.gapError.peak ?? 0) > 100 })
-        #expect(ValidationResult.csv(suite).split(separator: "\n").count == 25)
+        #expect(ValidationResult.csv(suite).split(separator: "\n").count == ValidationResult.pairCount + 1)
+    }
+
+    @Test func eventLogMeasuresRejectedPoseAndLeavesGapsBlank() throws {
+        var recorder = try TakeRecorder(first: observation(1), parameters: .defaults)
+        try recorder.append(observation(1.03, x: 0.12, yaw: 1))
+        try recorder.mark(.unavailable, at: 1.05)
+        let replay = PreparedReplay(try recorder.finish(at: 1.25))
+        let rows = ReplayAnalysis.csv(replay).split(separator: "\n").map {
+            $0.split(separator: ",", omittingEmptySubsequences: false)
+        }
+        #expect(rows[2][3] == "outlier")
+        #expect(abs(try #require(Float(rows[2][12])) - 120) < 0.01)
+        #expect(abs(try #require(Float(rows[2][14])) - 57.29578) < 0.01)
+        for i in [3, 4] {
+            #expect(rows[i][12...14].allSatisfy { $0.isEmpty })
+            #expect(!rows[i][9].isEmpty)
+        }
+        let rejected = replay.sample(at: 0.03).state
+        #expect(rejected.lastSeenTimestamp == 0)
+        #expect(rejected.displayWorldTransform.translation.x == 0)
+        #expect(rejected.rawWorldTransform.translation.x == 0.12)
     }
 
     @Test func statisticsAreReproducible() throws {
