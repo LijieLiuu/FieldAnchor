@@ -1,0 +1,11 @@
+#!/bin/bash
+# Paired, deterministic sensor and delivery perturbations. No external dependencies.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/field-anchor-stress.XXXXXXXX")
+trap 'rm -rf "$scratch"' EXIT
+swiftc -swift-version 6 -O -whole-module-optimization \
+    BoxFieldLab/Core/Utilities/TransformMath.swift \
+    BoxFieldLab/Core/Tracking/{TrackedObjectModels,TrackingStabilizer}.swift \
+    Tools/MotionStress.swift -o "$scratch/stress"
+"$scratch/stress" "$@"

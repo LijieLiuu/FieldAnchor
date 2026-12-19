@@ -1,0 +1,334 @@
+import Foundation
+import simd
+
+/// Synthetic paired trials. All estimators see the same arrival-ordered packets.
+/// Truth is used only by the generator and scorer, never as filter input.
+private typealias Vector = SIMD3<Float>
+
+private struct Noise {
+    var seed: UInt64
+
+    mutating func uniform() -> Double {
+        seed = seed &* 6364136223846793005 &+ 1442695040888963407
+        return (Double(seed >> 32) + 0.5) / 4_294_967_296
+    }
+
+    mutating func normal() -> Float {
+        let radius = sqrt(-2 * log(uniform()))
+        return Float(radius * cos(2 * .pi * uniform()))
+    }
+}
+
+/// Independent nearly constant velocity Kalman reference with white acceleration.
+/// Axes have the same process and measurement variances, so share one 2×2 covariance.
+/// Särkkä, Example 7.1, https://users.aalto.fi/~ssarkka/course_s2014/sde_course_booklet.pdf#page=93
+/// Covariance cross-check https://filterpy.readthedocs.io/en/latest/_modules/filterpy/common/discretization.html
+private struct Kalman {
+    private var time = -Double.infinity
+    private var p = Vector.zero
+    private var v = Vector.zero
+    private var pp: Float = 0
+    private var pv: Float = 0
+    private var vv: Float = 0
+    private let r: Float = 0.002 * 0.002  // Assumed measurement variance, m² per axis
+    private let q: Float = 0.08           // White acceleration spectral density, m²/s³
+
+    mutating func ingest(_ measured: Vector, at t: Double) {
+        let dt = Float(t - time)
+        guard dt > 0 else { return }
+        if dt > 0.25 {
+            p = measured
+            v = .zero
+            pp = r
+            pv = 0
+            vv = 0.25
+            time = t
+            return
+        }
+        let predicted = p + v * dt
+        let innovation = measured - predicted
+        let a = pp + 2 * dt * pv + dt * dt * (vv + q * dt / 3)
+        let b = pv + dt * (vv + q * dt / 2)
+        let c = vv + q * dt
+        // Reject isolated jumps outside a velocity-dependent maneuver allowance.
+        guard simd_length(innovation) <= 0.05 + min(2.5, 3 * simd_length(v)) * dt else { return }
+        let kp = a / (a + r)
+        let kv = b / (a + r)
+        p = predicted + kp * innovation
+        v += kv * innovation
+        pp = kp * r
+        pv = kv * r
+        vv = c - kv * b
+        time = t
+    }
+
+    func sample(at t: Double) -> Vector {
+        let lead = v * Float(min(t - time, 0.08))
+        return p + lead * min(1, 0.045 / max(simd_length(lead), 1e-6))
+    }
+}
+
+private enum Motion: String {
+    case still, noisyStill, slow, sweep, stopGo, reversal, occlusion, impulses
+    case reach, fastPickup, tiltStill, tiltNoisy, tiltCarry, tiltTurn, tiltSpike
+    case slide300, slide500, interruptedSlide, pairedClutter, pairedRamp
+
+    static let standard: [Self] = [
+        .still, .noisyStill, .slow, .sweep, .stopGo, .reversal, .occlusion, .impulses,
+        .reach, .fastPickup, .tiltStill, .tiltNoisy, .tiltCarry, .tiltTurn, .tiltSpike
+    ]
+    static let sparse: [Self] = [
+        .still, .slide300, .slide500, .interruptedSlide, .stopGo, .reversal, .impulses, .pairedClutter, .pairedRamp
+    ]
+
+    var sixDOF: Bool {
+        switch self {
+        case .tiltStill, .tiltNoisy, .tiltCarry, .tiltTurn, .tiltSpike: true
+        default: false
+        }
+    }
+
+    // Minimum-jerk timing inspired by Flash & Hogan, https://pubmed.ncbi.nlm.nih.gov/4020415/
+    // The height arc, tremor and durations are synthetic stress inputs.
+    func progress(_ t: Float) -> Float {
+        let phase = t.truncatingRemainder(dividingBy: 2.4)
+        let duration: Float = self == .fastPickup ? 0.32 : 0.74
+        let u = min(1, min(phase, 2.4 - phase) / duration)
+        return u * u * u * (10 + u * (-15 + u * 6))
+    }
+
+    func truth(_ seconds: Double) -> Vector {
+        let t = Float(seconds)
+        switch self {
+        // The slide names encode speed in millimeters per second.
+        case .slide300, .interruptedSlide: return [Float(0.3 * seconds), 0, 0]
+        case .slide500: return [Float(0.5 * seconds), 0, 0]
+        case .pairedClutter, .pairedRamp: return .zero
+        case .still, .noisyStill, .impulses, .tiltStill, .tiltNoisy, .tiltSpike, .tiltTurn: return .zero
+        case .reach, .fastPickup, .tiltCarry:
+            let u = progress(t)
+            let wobble = Vector(sin(t * 58), sin(t * 61), sin(t * 55)) * 0.001
+            return Vector(0.23 * u, 0.09 * sin(.pi * u), -0.15 * u) + wobble
+        case .slow: return [0.032 * sin(1.3 * t), 0, 0.04 * cos(t)]
+        case .stopGo:
+            // Slide at 450 mm/s, stop, slide back, stop again.
+            let phase = t.truncatingRemainder(dividingBy: 2)
+            let travel = min(0.6, max(0, 0.8 - abs(phase - 0.8)))
+            return [0.45 * travel, 0, 0]
+        case .reversal:
+            let phase = t.truncatingRemainder(dividingBy: 1)
+            return [0.55 * abs(phase - 0.5), 0, 0]
+        case .sweep, .occlusion:
+            let theta = t * 2 + 0.65 * sin(t * 2.3)
+            return [0.18 * sin(theta), 0.034 * cos(t * 2.5), 0.09 * cos(theta)]
+        }
+    }
+
+    func orientation(_ t: Double) -> simd_quatf {
+        let x = Float(t)
+        let angles: Vector
+        switch self {
+        case .still, .noisyStill, .impulses, .slide300, .slide500, .interruptedSlide,
+             .pairedClutter, .pairedRamp: angles = .zero
+        case .slow: angles = [0, Float(0.19 * sin(t * 1.2)), 0]
+        case .stopGo: angles = [0, truth(t).x * 3, 0]
+        case .reversal: angles = [0, truth(t).x * 4.5, 0]
+        case .sweep, .occlusion: angles = [0, Float(0.75 * sin(t * 2.2)), 0]
+        case .reach, .fastPickup: angles = [0, 1.15 * progress(x) + 0.008 * sin(x * 61), 0]
+        case .tiltStill, .tiltNoisy, .tiltSpike: angles = [0.31, 2.49, 0.03]
+        case .tiltCarry: angles = [1, 1.15, 0.3] * progress(x)
+        case .tiltTurn: angles = [0.8 * sin(2 * x), 0.7 * cos(1.8 * x), 0.35 * sin(3 * x)]
+        }
+        return simd_quatf(angle: angles.z, axis: [0, 0, 1]) * simd_quatf(angle: angles.y, axis: [0, 1, 0])
+            * simd_quatf(angle: angles.x, axis: [1, 0, 0])
+    }
+
+    struct Packet {
+        let received: Double
+        let observation: RawTrackedObservation
+    }
+
+    // One-axis sparse trials isolate motion across the 50 mm gate at slow
+    // sensor rates. Identical random draws for every trajectory within a seed.
+    private func clutter(at index: Int) -> Float {
+        let slot = index % 16
+        switch self {
+        case .impulses: return slot == 7 ? 0.075 : 0
+        case .pairedClutter: return slot == 7 || slot == 8 ? 0.12 : 0
+        case .pairedRamp: return slot == 7 ? 0.07 : slot == 8 ? 0.14 : 0
+        default: return 0
+        }
+    }
+
+    func stream(hz: Int, seed: UInt64, duration: Int, sparse: Bool) -> [Packet] {
+        let id = UUID(uuidString: "CB8BD206-F631-4227-857D-7EC15D2578A6")!
+        let sigma: Float = self == .noisyStill ? 0.005 : 0.002
+        var noise = Noise(seed: seed)
+        var events: [Packet] = []
+        func observation(at t: Double, position: Vector, rotation: simd_quatf, missing: Bool) -> RawTrackedObservation {
+            RawTrackedObservation(kind: sixDOF ? .phone : .box, observationID: id, timestamp: t,
+                rawWorldTransform: simd_float4x4(rotation).replacingTranslation(position),
+                rawBoundingBoxCenter: [0, 0.06, 0], rawBoundingBoxExtent: [0.18, 0.12, 0.18],
+                isCurrentlyDetected: !missing)
+        }
+        var t = 0.0
+        if sparse {
+            // 2 mm X noise, ±15% cadence jitter, 4% drops and 8–38 ms latency.
+            // .interruptedSlide adds explicit absence for 400 ms every 3 s.
+            var index = 0
+            while t < Double(duration) {
+                let delay = 0.008 + 0.03 * noise.uniform()
+                let offset = sigma * noise.normal() + clutter(at: index)
+                let missing = self == .interruptedSlide && t.truncatingRemainder(dividingBy: 3) < 0.4
+                if noise.uniform() > 0.04 {
+                    let event = observation(at: t, position: truth(t) + [offset, 0, 0],
+                                            rotation: orientation(t), missing: missing)
+                    events.append(Packet(received: t + delay, observation: event))
+                }
+                t += (0.85 + 0.3 * noise.uniform()) / Double(hz)
+                index += 1
+            }
+            return events.sorted { $0.received < $1.received }
+        }
+
+        var previous = -Double.infinity
+        var drift = Vector.zero
+        var wobble = Vector.zero
+        var nextSpike = 1.25
+        while t <= Double(duration) {
+            defer { t += (0.7 + 0.6 * noise.uniform()) / Double(hz) }
+            // Irregular cadence, 5% drops, 8–38 ms latency, 2% delayed duplicates.
+            if noise.uniform() < 0.05 { continue }
+            let delay = 0.008 + 0.03 * noise.uniform()
+            let missing = self == .occlusion && t.truncatingRemainder(dividingBy: 2) < 0.4
+            let spike = (self == .impulses || self == .tiltSpike) && t >= nextSpike
+            if spike { nextSpike += 0.8 }
+
+            // The hand trials add depth-dependent noise with 60 ms autocorrelation.
+            let a = Float(exp(-(t - previous) / 0.06))
+            let b = sqrt(1 - a * a)
+            previous = t
+            let jitter = Vector(noise.normal(), noise.normal(), noise.normal())
+            drift = sixDOF || self == .reach || self == .fastPickup
+                ? drift * a + jitter * Vector(0.0013, 0.0013, 0.0035) * b : jitter * sigma
+            let position = truth(t) + drift + (spike && !sixDOF ? Vector(0.08, 0, 0) : .zero)
+            let perturbation: simd_quatf
+            if sixDOF {
+                let std: Float = self == .tiltNoisy ? 0.026 : 0.009
+                let vector = Vector(noise.normal(), noise.normal(), noise.normal())
+                wobble = wobble * a + vector * (b * std)
+                let angle = simd_length(wobble)
+                let axis = angle > 0 ? wobble / angle : Vector(1, 0, 0)
+                perturbation = simd_quatf(angle: angle + (spike ? 2 : 0), axis: axis)
+            } else {
+                perturbation = simd_quatf(angle: noise.normal() * 0.01 + (spike ? Float.pi : 0), axis: [0, 1, 0])
+            }
+            let rotation = orientation(t) * perturbation
+            let event = observation(at: t, position: position, rotation: rotation, missing: missing)
+            events.append(Packet(received: t + delay, observation: event))
+            if noise.uniform() < 0.02 {
+                events.append(Packet(received: t + delay + 0.18, observation: event))
+            }
+        }
+        return events.sorted { $0.received < $1.received }
+    }
+}
+
+private struct Score {
+    var errors: [Double] = []
+    var angleSquared = 0.0
+
+    mutating func add(_ offset: Vector, angle: Float = 0) {
+        let error = Double(simd_length(offset)) * 1000
+        precondition(error.isFinite && angle.isFinite)
+        errors.append(error)
+        angleSquared += pow(Double(radiansToDegrees(angle)), 2)
+    }
+
+    var summary: String {
+        let ordered = errors.sorted()
+        let n = Double(ordered.count)
+        let rms = sqrt(ordered.reduce(0) { $0 + $1 * $1 } / n)
+        let p95 = ordered[Int(ceil(n * 0.95)) - 1]
+        return String(format: "%.3f,%.3f,%.3f", rms, p95, ordered.last!)
+    }
+}
+
+@main
+private enum MotionStress {
+    static func main() {
+        var args = CommandLine.arguments.dropFirst()
+        let sparse = args.last == "--sparse"
+        if sparse { args = args.dropLast() }
+        let trials: UInt64 = sparse ? 30 : 12
+        guard args.count <= 1, let seed = UInt64(args.first ?? "1"), seed <= UInt64.max - trials else {
+            FileHandle.standardError.write(Data("Usage: bash Tools/motion-stress.sh [first-seed] [--sparse]\n".utf8))
+            exit(2)
+        }
+        print("motion,hz,scored,held_rms_mm,held_p95_mm,held_peak_mm,kalman_rms_mm,kalman_p95_mm,kalman_peak_mm,display_rms_mm,display_p95_mm,display_peak_mm,held_angle_rms_deg,display_angle_rms_deg,temporary,lost,stale,first_seed")
+        for motion in sparse ? Motion.sparse : Motion.standard {
+            for hz in sparse ? [5, 8, 15] : [15, 30, 60, 90] {
+                run(motion, hz: hz, seeds: seed..<(seed + trials), sparse: sparse)
+            }
+        }
+    }
+
+    static func run(_ motion: Motion, hz: Int, seeds: Range<UInt64>, sparse: Bool) {
+        let duration = sparse ? 12 : 9
+        var held = Score()
+        var kalman = Score()
+        var display = Score()
+        var stale = 0
+        var temporary = 0
+        var lost = 0
+        for seed in seeds {
+            let events = motion.stream(hz: hz, seed: seed, duration: duration, sparse: sparse)
+            var filter = TrackingStabilizer()
+            var reference = Kalman()
+            var cursor = 0
+            var latestTime = -Double.infinity
+            var latest = Vector.zero
+            var latestRotation = simd_quatf()
+            // Sample at 90 Hz, discarding one second of warm-up.
+            for i in 0..<(90 * duration) {
+                let t = Double(i) / 90
+                while cursor < events.count && events[cursor].received <= t {
+                    let observation = events[cursor].observation
+                    cursor += 1
+                    let decision = filter.ingest(observation)
+                    guard observation.timestamp > latestTime else {
+                        precondition(decision == .ignored, "Accepted a stale sensor event")
+                        stale += 1
+                        continue
+                    }
+                    latestTime = observation.timestamp
+                    if observation.isCurrentlyDetected {
+                        latest = observation.rawWorldTransform.translation
+                        latestRotation = simd_quatf(observation.rawWorldTransform)
+                        reference.ingest(latest, at: observation.timestamp)
+                    }
+                }
+                guard i >= 90 else { continue }
+                let state = filter.sample(at: t)
+                if state.trackingState == .temporarilyLost { temporary += 1 }
+                if state.trackingState == .lost || state.trackingState == .notSeen {
+                    lost += 1
+                    continue
+                }
+                // Score every method at the same display times, including coasting frames.
+                let target = motion.truth(t)
+                let rotation = motion.orientation(t)
+                held.add(latest - target, angle: angularDistance(rotation, latestRotation))
+                kalman.add(reference.sample(at: t) - target)
+                display.add(state.displayWorldTransform.translation - target,
+                            angle: angularDistance(rotation, simd_quatf(state.displayWorldTransform)))
+            }
+        }
+        let count = display.errors.count
+        precondition(count > 0 && count + lost == seeds.count * (duration - 1) * 90)
+        let heldAngle = String(format: "%.3f", sqrt(held.angleSquared / Double(count)))
+        let angle = String(format: "%.3f", sqrt(display.angleSquared / Double(count)))
+        print("\(motion.rawValue),\(hz),\(count),\(held.summary),\(kalman.summary),\(display.summary),"
+            + "\(heldAngle),\(angle),\(temporary),\(lost),\(stale),\(seeds.lowerBound)")
+    }
+}
