@@ -50,3 +50,9 @@ func normalizeAngle(_ angle: Float) -> Float {
 func radiansToDegrees(_ radians: Float) -> Float {
     radians * 180 / .pi
 }
+/// atan2 retains the imaginary part of very small rotations even when a Float
+/// dot product would have rounded to one. q and -q describe the same attitude.
+func angularDistance(_ a: simd_quatf, _ b: simd_quatf) -> Float {
+    let relative = a.inverse * b
+    return 2 * atan2(simd_length(relative.imag), abs(relative.real))
+}

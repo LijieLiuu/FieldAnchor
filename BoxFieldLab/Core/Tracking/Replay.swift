@@ -19,7 +19,7 @@ struct ReplayFrame: Sendable {
         guard let reference, positionErrorMM != nil else { return nil }
         let a = simd_quatf(reference).normalized
         let b = simd_quatf(state.displayWorldTransform).normalized
-        return radiansToDegrees(2 * acos(min(1, abs(simd_dot(a.vector, b.vector)))))
+        return radiansToDegrees(angularDistance(a, b))
     }
 }
 

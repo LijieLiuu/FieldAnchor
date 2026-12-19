@@ -106,7 +106,7 @@ enum TrackingBenchmark {
                 }
                 row("\(motion)_input_rms", hz, 1000 * Float(sqrt(rawSquared/Double(count))))
                 row("\(motion)_display_rms", hz, 1000 * Float(sqrt(squared/Double(count))))
-                row("\(motion)_display_p95", hz, 1000 * errors.sorted()[Int(0.95 * Double(count))])
+                row("\(motion)_display_p95", hz, 1000 * errors.sorted()[Int(ceil(0.95 * Double(count))) - 1])
             }
         }
 
@@ -132,7 +132,8 @@ enum TrackingBenchmark {
             let elapsed = DispatchTime.now().uptimeNanoseconds - begin
             if run > 0 { durations.append(Float(elapsed) / Float(inputs.count)) }
         }
-        row("update_median_batch", 60, durations.sorted()[6], "ns_per_sample")
+        durations.sort()
+        row("update_median_batch", 60, (durations[5] + durations[6]) / 2, "ns_per_sample")
         precondition(checksum.isFinite && checksum != 0)
     }
 
@@ -193,7 +194,7 @@ enum TrackingBenchmark {
         func rms(_ a: [Float]) -> Float { sqrt(a.reduce(0) { $0 + $1 * $1 } / Float(a.count)) }
         row("\(scenario)_presentation_rms", hz, 1000 * rms(errors))
         row("\(scenario)_hold_rms", hz, 1000 * rms(rawErrors))
-        row("\(scenario)_presentation_p95", hz, 1000 * errors.sorted()[Int(Double(errors.count) * 0.95)])
+        row("\(scenario)_presentation_p95", hz, 1000 * errors.sorted()[Int(ceil(Double(errors.count) * 0.95)) - 1])
         if scenario == "parked" { row("parked_travel", hz, 1000 * travel) }
     }
 }

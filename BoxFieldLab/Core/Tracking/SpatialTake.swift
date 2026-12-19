@@ -39,7 +39,7 @@ struct SpatialTake: Codable, Sendable, Equatable {
         var seconds: Double { Double(timeUs) / 1_000_000 }
     }
 
-    static let stageOrigin = SIMD3<Float>(0, 1.12, -1.2)
+    static let stageOrigin = SIMD3<Float>(0, 1.32, -1.2)
     static let maximumDurationUs = 60_000_000
     static let maximumFrameCount = 8_192
     static let maximumFileBytes = 4 * 1024 * 1024
@@ -176,8 +176,9 @@ struct TakeRecorder {
 
     private mutating func record(at time: Double, event: SpatialTake.Event, pose: SpatialTake.Pose?) throws {
         guard time.isFinite, time >= first.timestamp else { throw SpatialTake.Problem.sequence }
-        guard time - first.timestamp <= 60, !isFull else { throw SpatialTake.Problem.duration }
-        let timeUs = Int(((time - first.timestamp) * 1_000_000).rounded())
+        guard time <= first.timestamp + 60, !isFull else { throw SpatialTake.Problem.duration }
+        let elapsed = min(60.0, time - first.timestamp)
+        let timeUs = Int((elapsed * 1_000_000).rounded())
         let frame = SpatialTake.Frame(timeUs: timeUs, event: event, observation: pose, reference: nil)
         if let previous = frames.last, previous.timeUs >= timeUs {
             // Loss beats a pose at the same instant. Preserve the required first pose.

@@ -19,6 +19,9 @@ struct TrackingStabilizer: Sendable {
     private var cadence = 1.0 / 30
     private var position = SIMD3<Float>.zero
     private var velocity = SIMD3<Float>.zero
+    private var smoothedVelocity = SIMD3<Float>.zero
+    private var yawRate: Float = 0
+    private var yawResponse: Float { ramp(abs(yawRate), 0.15, 0.5) }
     private var display = matrix_identity_float4x4
     private var motion: Float = 0
     private var pendingJump: RawTrackedObservation?
@@ -83,12 +86,18 @@ struct TrackingStabilizer: Sendable {
 
         let dt = time - (last?.timestamp ?? time)
         let acquired = !same || last == nil
-        var resetMotion = acquired || status == .lost || dt > 0.16
+        // Learn cadence from accepted intervals even if the old timeout was too
+        // short. A 5 Hz stream must not look like a series of new acquisitions.
+        let regular = !acquired && !missing && status != .lost && dt <= 0.25 && pendingJump == nil
+        var resetMotion = acquired || status == .lost || dt > 0.25
         // A single implausible jump must not create a velocity impulse. Relock
         // immediately if a second independent sample corroborates the new pose.
         if !resetMotion {
             let delta = simd_distance(input.rawWorldTransform.translation, position + velocity * Float(dt))
-            if delta > 0.04 + 2.5 * Float(dt) {
+            // Permit coherent motion, but don't let a quiet object's gate
+            // expand to 12 cm just because the camera is delivering 30 Hz.
+            let speedAllowance = min(2.5, 3 * simd_length(smoothedVelocity))
+            if delta > 0.05 + speedAllowance * Float(dt) {
                 let confirmed = pendingJump.map {
                     simd_distance(input.rawWorldTransform.translation, $0.rawWorldTransform.translation) <
                         0.04 + Float(time - $0.timestamp) * 2.5
@@ -108,10 +117,13 @@ struct TrackingStabilizer: Sendable {
         missing = false
         wasRemoved = false
 
+        if regular { cadence += 0.15 * (dt - cadence) }
         if resetMotion {
-            cadence = 1.0 / 30
+            if acquired || status == .lost { cadence = 1.0 / 30 }
             position = input.rawWorldTransform.translation
             velocity = .zero
+            smoothedVelocity = .zero
+            yawRate = 0
             motion = 0
             turnCandidate = nil
             display = preservesTilt ? input.rawWorldTransform :
@@ -119,7 +131,6 @@ struct TrackingStabilizer: Sendable {
             return acquired ? .acquired : .reacquired
         }
 
-        if status == .tracked { cadence += 0.15 * (dt - cadence) }
         let seconds = Float(dt)
         let nextPosition = correctPosition(input.rawWorldTransform.translation, dt: seconds)
         let decision = correctOrientation(input.rawWorldTransform, dt: seconds, at: time)
@@ -140,9 +151,15 @@ struct TrackingStabilizer: Sendable {
         let raw = last.rawWorldTransform.translation
         let predicted = display.translation + velocity * (lead * motion)
         let bounded = raw + limit(predicted - raw, length: parameters.maxPredictionStepMeters)
+        // Heading is observable for upright objects only. Keep the angular
+        // forecast below 0.1 rad even after a fast turn or a long outage.
+        let turn = max(-0.1, min(0.1, yawRate * lead * yawResponse))
+        let shown = !preservesTilt && turn != 0 ?
+            simd_float4x4.worldUp(position: bounded, yaw: display.yawRadians + turn) :
+            display.replacingTranslation(bounded)
         return StabilizedTrackedState(
             kind: kind, timestamp: time, rawWorldTransform: last.rawWorldTransform,
-            displayWorldTransform: display.replacingTranslation(bounded),
+            displayWorldTransform: shown,
             rawBoundingBoxCenter: last.rawBoundingBoxCenter,
             rawBoundingBoxExtent: last.rawBoundingBoxExtent,
             trackingState: lifecycle(at: time), lastSeenTimestamp: last.timestamp
@@ -156,8 +173,8 @@ struct TrackingStabilizer: Sendable {
     private mutating func correctPosition(_ measured: SIMD3<Float>, dt: Float) -> SIMD3<Float> {
         let prior = position + velocity * dt
         let residual = measured - prior
-        let noise = max(parameters.positionDeadbandMeters, 0.001)
-        let speedWeight = max(motion * exp(-dt * 5), ramp(simd_length(velocity), 0.03, 0.11))
+        let noise = max(parameters.positionDeadbandMeters, 0.004)
+        let speedWeight = max(motion * exp(-dt * 5), ramp(simd_length(smoothedVelocity), 0.015, 0.08))
         let innovationWeight = ramp(simd_length(residual), noise * 2.5, noise * 6)
         let response = max(speedWeight, innovationWeight)
         let nominalAlpha = mix(parameters.predictionAlpha, 0.79, response)
@@ -166,7 +183,10 @@ struct TrackingStabilizer: Sendable {
                        pow(alpha / max(nominalAlpha, 0.001), 2))
         position = prior + residual * alpha
         velocity = limit(velocity + residual * (beta / max(dt, 0.0005)), length: 3)
-        motion = max(speedWeight, ramp(simd_length(velocity), 0.03, 0.11))
+        // Smooth the bandwidth control signal independently of the actual
+        // velocity, so one noisy difference cannot switch to fast-motion gains.
+        smoothedVelocity += (velocity - smoothedVelocity) * weight(0.3, dt: dt)
+        motion = max(speedWeight, ramp(simd_length(smoothedVelocity), 0.015, 0.08))
 
         let previous = display.translation
         let projected = previous + velocity * (motion * dt)
@@ -183,7 +203,8 @@ struct TrackingStabilizer: Sendable {
         if preservesTilt {
             let from = simd_quatf(display)
             let to = simd_quatf(raw)
-            let angle = 2 * acos(min(1, abs(simd_dot(from.vector, to.vector))))
+            yawRate = 0
+            let angle = angularDistance(from, to)
             let gain = mix(parameters.yawLerpFactor, 0.9, ramp(angle, 0.035, 0.25))
             display = simd_float4x4(simd_slerp(from, to, weight(gain, dt: dt)))
             return .corrected
@@ -193,6 +214,7 @@ struct TrackingStabilizer: Sendable {
         let previous = display.yawRadians
         let delta = shortestAngleDifference(from: previous, to: yaw)
         if abs(delta) > parameters.yawFlipThresholdRadians {
+            yawRate = 0
             // Reject the isolated symmetry flips seen on a rectangular reference.
             // Sustained, consistent observations must eventually win over old yaw.
             if let candidate = turnCandidate,
@@ -208,8 +230,11 @@ struct TrackingStabilizer: Sendable {
             return .yawRejected
         }
         turnCandidate = nil
-        let gain = mix(parameters.yawLerpFactor, 0.92, ramp(abs(delta), 0.035, 0.22))
-        display = .worldUp(position: .zero, yaw: previous + delta * weight(gain, dt: dt))
+        let gain = mix(parameters.yawLerpFactor, 0.92, max(yawResponse, ramp(abs(delta), 0.025, 0.07)))
+        let step = delta * weight(gain, dt: dt)
+        let measuredRate = min(5, max(-5, step / max(0.0005, dt)))
+        yawRate += (measuredRate - yawRate) * weight(0.5, dt: dt)
+        display = .worldUp(position: .zero, yaw: previous + step)
         return .corrected
     }
 }
