@@ -38,6 +38,33 @@ struct AnalysisTests {
         #expect(ValidationResult.csv(suite).split(separator: "\n").count == ValidationResult.pairCount + 1)
     }
 
+    @Test func compareAgainstAnIndependentHoldAndReportCoverage() async throws {
+        let stop = ReplayAnalysis(PreparedReplay(try TrackingScenario.hiddenStop.makeTake()))
+        let moving = ReplayAnalysis(PreparedReplay(try TrackingScenario.hiddenMotion.makeTake()))
+        let a = try #require(stop.points.first { $0.time == 2.5 })
+        let b = try #require(moving.points.first { $0.time == 2.5 })
+        #expect(a.heldError == 0)
+        #expect(abs(try #require(b.heldError) - 150) < 0.001)
+        #expect((a.error ?? 0) > 20 && (b.error ?? 999) < 130)
+        let lost = try #require(stop.points.first { $0.time == 4.5 })
+        #expect(lost.heldError == nil && lost.error == nil)
+
+        let phone = ReplayAnalysis(PreparedReplay(try TrackingScenario.phoneLift.makeTake()))
+        #expect((phone.heldAngle.peak ?? 0) > 120)
+        #expect(ReplayAnalysis.Metric.angleError.limit(for: phone, compareHold: true) > 120)
+        let suite = try await ValidationResult.runAll()
+        let summary = try #require(ValidationResult.Summary(.balanced, results: suite))
+        let pooled = Statistics(suite.filter { $0.preset == .balanced }.flatMap {
+            $0.analysis.points.compactMap { $0.state == .tracked ? $0.error : nil }
+        })
+        let rms = try #require(summary.trackedMM)
+        #expect(abs(try #require(pooled.rms) - rms) < 0.0001)
+        #expect(summary.lostSeconds > 0)
+        #expect(summary.total == TrackingScenario.allCases.count)
+        #expect(ValidationResult.Summary(.smooth, results: []) == nil)
+        #expect(ValidationResult.report(suite).contains("synthetic"))
+    }
+
     @Test func eventLogMeasuresRejectedPoseAndLeavesGapsBlank() throws {
         var recorder = try TakeRecorder(first: observation(1), parameters: .defaults)
         try recorder.append(observation(1.03, x: 0.12, yaw: 1))

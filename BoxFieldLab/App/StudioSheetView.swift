@@ -123,6 +123,12 @@ struct StudioSheetView: View {
         }
         Text("\(TrackingScenario.allCases.count) synthetic takes, \(StabilizerPreset.allCases.count) presets, 30 Hz observations and a 90 Hz display clock. Select a row to inspect the replay.")
             .foregroundStyle(StudioTheme.muted).fixedSize(horizontal: false, vertical: true)
+        if results.contains(where: { !$0.issues.isEmpty }) {
+            SectionTitle("Needs review")
+            ForEach(results.filter { !$0.issues.isEmpty }) { row in
+                Button(row.scenario.label + " · " + row.preset.label) { evaluatedScenario = row.scenario }
+            }
+        }
         Picker("Scenario", selection: $evaluatedScenario) {
             ForEach(TrackingScenario.allCases) { item in Text(item.label).tag(item) }
         }
@@ -134,7 +140,7 @@ struct StudioSheetView: View {
                 Text("P95")
                 Text("Gap RMS")
                 Text("Lost")
-                Text("Flips")
+                Text("Angle")
                 Text("Checks")
             }.font(StudioTheme.small).foregroundStyle(StudioTheme.muted)
             ForEach(rows) { row in
@@ -151,11 +157,17 @@ struct StudioSheetView: View {
                     Text(number(a.observedError.p95))
                     Text(number(a.gapError.rms))
                     Text(String(format: "%.2f s", a.lostSeconds))
-                    Text("\(a.yawRejects)")
+                    Text(number(a.angularError.rms) + "°")
                     Text(row.issues.isEmpty ? "Pass" : "Review")
                         .foregroundStyle(row.issues.isEmpty ? StudioTheme.cyan : StudioTheme.amber)
                 }.font(StudioTheme.mono)
             }
+        }
+        if let matched = rows.first(where: { $0.preset == .balanced })?.analysis {
+            let held = number(matched.heldTracked.rms)
+            let filtered = number(matched.observedError.rms)
+            Text("Holding the last observation gives \(held) mm tracked RMS. Balanced gives \(filtered) mm on the same samples.")
+                .fixedSize(horizontal: false, vertical: true)
         }
         if let lowest = rows.min(by: { ($0.analysis.observedError.rms ?? .infinity) < ($1.analysis.observedError.rms ?? .infinity) }) {
             Text("\(lowest.preset.label) has the lowest tracked RMS on this take. Compare gap error and time without a pose before choosing a preset.")
@@ -163,8 +175,14 @@ struct StudioSheetView: View {
         ForEach(rows.filter { !$0.issues.isEmpty }) { row in
             Text("\(row.preset.label) · \(row.issues.joined(separator: ", "))").foregroundStyle(StudioTheme.amber)
         }
-        Text("RMS and P95 are tracked position error in millimeters. Gap RMS covers temporary loss. Lost poses are excluded from error and counted in seconds. A pass checks tracked P95 ≤ 15 mm, final tracking and scenario-specific recovery behavior.")
+        Text("RMS and P95 show tracked position error in mm. Gap RMS covers temporary loss. Angle shows orientation RMS across visible poses. Lost poses count only toward time. Passing requires tracked P95 ≤ 15 mm, a final pose and scenario checks.")
             .font(StudioTheme.small).foregroundStyle(StudioTheme.muted).fixedSize(horizontal: false, vertical: true)
+        if !results.isEmpty {
+            Divider()
+            SectionTitle("All scenarios · pooled by display sample")
+            Text(ValidationResult.report(results)).textSelection(.enabled)
+                .font(StudioTheme.mono).fixedSize(horizontal: false, vertical: true)
+        }
         if studio.isReplay {
             Divider()
             SectionTitle("Current take · \(studio.title)")
@@ -183,7 +201,7 @@ struct StudioSheetView: View {
         if state.hasPose {
             Text("Last raw    \(state.rawWorldTransform.translation.formattedVector)    \(number(radiansToDegrees(state.rawWorldTransform.yawRadians)))°")
             Text("Display     \(state.displayWorldTransform.translation.formattedVector)    \(number(radiansToDegrees(state.displayWorldTransform.yawRadians)))°")
-            Text("Correction   \(number(state.correctionMM)) mm   ·   \(number(state.yawCorrectionDegrees))° yaw")
+            Text("Correction   \(number(state.correctionMM)) mm   ·   \(number(state.angleCorrectionDegrees))° total   ·   \(number(state.yawCorrectionDegrees))° yaw")
         } else { Text("No usable display pose at this instant.") }
         Text("The window shows the replay stage or a relative preview of live object motion. Immersive live content uses the ARKit world pose.")
             .font(StudioTheme.small).foregroundStyle(StudioTheme.muted)
@@ -254,7 +272,7 @@ struct StudioSheetView: View {
     @ViewBuilder private var exports: some View {
         let replay = studio.replay
         Text("\(studio.title)   ·   \(studio.source)   ·   \(replay.take.frames.count) events").font(.headline)
-        Text("JSON and movies include the relative object motion and current filter settings. Movies use the default camera and modeled field. The inspector and probe pins remain private to this session.")
+        Text("Exports use the current filter and a fixed camera. The take and movies include relative object poses. Probe pins and inspector settings stay in the app.")
             .foregroundStyle(StudioTheme.muted).fixedSize(horizontal: false, vertical: true)
         if replay.take.source == .arkit {
             Text("Motion and object dimensions may be sensitive. Export only takes you intend to share.")
@@ -265,6 +283,29 @@ struct StudioSheetView: View {
             Button("Event log · CSV") {
                 files.saveEvents(replay)
                 dismiss()
+            }
+        }
+        #if os(macOS)
+        Button { files.saveVolume(replay); dismiss() } label: {
+            Label("Godot volume · ZIP", systemImage: "cube")
+        }
+        Text("Wisualizer can open the ZIP. It contains the take, animated geometry and an ideal dipole grid at 10 Hz. Untracked cells have no reading.")
+            .font(StudioTheme.small).foregroundStyle(StudioTheme.muted)
+            .fixedSize(horizontal: false, vertical: true)
+        #endif
+        SectionTitle("Spatial photo")
+        let visible = studio.frame.state.opacity(lossDuration: replay.parameters.temporaryLossDuration) > 0
+        HStack {
+            Button { files.savePhoto(replay, at: studio.frame.time); dismiss() } label: {
+                Label("Stereo HEIC", systemImage: "photo")
+            }.disabled(!SpatialPhoto.isSupported || !visible)
+            if !SpatialPhoto.isSupported {
+                Text("HEIC encoding is unavailable here.")
+            } else if !visible {
+                Text("Choose a time with a visible estimate.")
+            } else {
+                Text(String(format: "Estimate at %.3f s, without overlays or a pose log.", studio.frame.time))
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
         SectionTitle("QuickTime")
@@ -284,14 +325,17 @@ struct StudioSheetView: View {
 
     @ViewBuilder private var help: some View {
         SectionTitle("Try a controlled occlusion")
-        Text("Choose Hidden stop and pause at Blind interval. The gold outline is the known reference. The cyan box estimates where the object should be.")
+        Text("Choose Hidden stop and pause at Blind interval. The gold outline is the known reference. The cyan box estimates where the object should be. Turn on Hold to compare with freezing the last observation, shown as a dashed white line.")
         Text("Switch to continued motion at the same instant. Both takes supplied exactly the same observations through 2.50 s. The estimator has to make the same prediction.")
         Text("Jump to Lost, then 120° return. The app hides a stale field and resets velocity and heading when tracking resumes.")
+        SectionTitle("Follow a phone")
+        Text("Choose Phone lift, then Bad pose. The red outline shows a false rotation. The angle correction plot shows how much of that rotation was rejected. Use the plot menu to compare with angle error.")
         SectionTitle("Inspect the scene")
         Text("Drag to orbit, pinch to zoom and use the viewfinder to reset. Select Probe, then choose two points on the violet plane. The pins stay in the local XY plane, in units of the object's longest side.")
         Text("The curves follow an ideal dipole along local +X. Particle speed is illustrative. Probe readings use the analytic model, independent of the bundled particle asset.")
         SectionTitle("Review")
-        Text("Use Space to play or pause and the arrow keys to step between sensor events. Open a FieldAnchor movie to compare its original frames with a different filter.")
+        Text("Use Space to play or pause and the arrow keys to step between sensor events. Open a FieldAnchor movie to compare its encoded frames with a different filter.")
+        Text("Export a spatial photo at the playhead for a clean view of the estimated field. Each video frame covers 1/30 second. You can inspect exact sensor times between frames.")
         Button("Start at the blind interval") {
             studio.select(.hiddenStop)
             studio.pause()

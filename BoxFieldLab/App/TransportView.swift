@@ -2,23 +2,60 @@ import SwiftUI
 
 struct TransportView: View {
     @Bindable var studio: AppModel
+    @State private var compareHold = false
+    @State private var choice: ReplayAnalysis.Metric?
     @State private var scrubbing = false
     @State private var resume = false
 
+    private var metric: ReplayAnalysis.Metric {
+        if let choice, !choice.requiresReference || studio.replay.take.source == .synthetic { return choice }
+        if studio.scenario == .phoneLift || studio.scenario == .yawFlipStress { return .angleCorrection }
+        return studio.replay.take.source == .synthetic ? .error : .correction
+    }
+
     var body: some View {
+        let paired = compareHold && metric.requiresReference
+        let limit = metric.limit(for: studio.analysis, compareHold: paired)
         VStack(spacing: 12) {
             HStack(spacing: 12) {
-                SectionTitle(studio.replay.take.source == .synthetic ? "Position error" : "Correction")
+                Menu {
+                    ForEach(ReplayAnalysis.Metric.allCases, id: \.self) { item in
+                        if !item.requiresReference || studio.replay.take.source == .synthetic {
+                            Button { choice = item } label: {
+                                if item == metric { Label(item.rawValue, systemImage: "checkmark") }
+                                else { Text(item.rawValue) }
+                            }
+                        }
+                    }
+                } label: {
+                    SectionTitle(metric.rawValue)
+                }
+                .fixedSize()
+                .accessibilityLabel("Timeline measure")
+                .accessibilityValue(metric.rawValue)
                 Spacer()
+                if metric.requiresReference {
+                    Button { compareHold.toggle() } label: {
+                        HStack(spacing: 6) {
+                            Image(systemName: "minus")
+                            Text("Hold")
+                        }
+                    }
+                    .buttonStyle(StudioButton(selected: paired, compact: true))
+                    .foregroundStyle(StudioTheme.muted)
+                    .help("Compare with holding the latest raw observation.")
+                    .accessibilityLabel("Compare with the last observation held still")
+                    .accessibilityValue(paired ? "On" : "Off")
+                }
                 KeyDot(title: "Gap", color: StudioTheme.amber)
                 KeyDot(title: "Lost", color: StudioTheme.coral)
-                Text(String(format: "0 – %.1f mm", limit)).font(StudioTheme.mono)
+                Text(String(format: "0 – %.1f %@", limit, metric.unit)).font(StudioTheme.mono)
                     .foregroundStyle(StudioTheme.muted).frame(minWidth: 100, alignment: .trailing)
             }
             GeometryReader { proxy in
                 let x = max(0, min(1, studio.frame.time / studio.replay.duration)) * proxy.size.width
                 ZStack(alignment: .leading) {
-                    ProfilePlot(analysis: studio.analysis, limit: limit, duration: studio.replay.duration)
+                    ProfilePlot(analysis: studio.analysis, limit: limit, duration: studio.replay.duration, metric: metric, compare: paired)
                         .equatable()
                     Rectangle().fill(.white).frame(width: 1.8).offset(x: x - 0.9)
                     Circle().fill(.white).frame(width: 8, height: 8)
@@ -37,7 +74,7 @@ struct TransportView: View {
                     scrubbing = false
                 })
                 .accessibilityElement()
-                .accessibilityLabel("Timeline")
+                .accessibilityLabel("Timeline, \(metric.rawValue)")
                 .accessibilityValue(String(format: "%.2f seconds", studio.frame.time))
                 .accessibilityAdjustableAction { change in studio.step(change == .increment ? 1 : -1) }
             }
@@ -79,15 +116,10 @@ struct TransportView: View {
             .lineLimit(1)
         }
         .padding(18).studioPanel()
+        .onChange(of: studio.scenario) { _, _ in choice = nil }
     }
 
     private func rateLabel(_ rate: Double) -> String { String(format: "%.2g×", rate) }
-    private var limit: Float {
-        let analysis = studio.analysis
-        let peak = studio.replay.take.source == .synthetic ?
-            max(analysis.observedError.peak ?? 0, analysis.gapError.peak ?? 0) : analysis.correction.peak ?? 0
-        return max(1, ceil(peak * 1.05 * 2) / 2)
-    }
 }
 
 private struct KeyDot: View {
@@ -107,8 +139,10 @@ private struct ProfilePlot: View, Equatable {
     let analysis: ReplayAnalysis
     let limit: Float
     let duration: Double
+    let metric: ReplayAnalysis.Metric
+    let compare: Bool
     nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
-        lhs.analysis.id == rhs.analysis.id && lhs.duration == rhs.duration && lhs.limit == rhs.limit
+        lhs.analysis.id == rhs.analysis.id && lhs.duration == rhs.duration && lhs.limit == rhs.limit && lhs.metric == rhs.metric && lhs.compare == rhs.compare
     }
 
     var body: some View {
@@ -121,6 +155,8 @@ private struct ProfilePlot: View, Equatable {
             }
             var line = Path()
             var connected = false
+            var held = Path()
+            var heldConnected = false
             var start: CGFloat = 0
             var lastState: TrackingLifecycleState = .notSeen
             func band(until end: CGFloat) {
@@ -137,13 +173,21 @@ private struct ProfilePlot: View, Equatable {
                     lastState = sample.state
                     start = x
                 }
-                guard let v = sample.error ?? sample.correction else { connected = false; continue }
+                if compare, let raw = metric.held(sample) {
+                    let p = CGPoint(x: x, y: height - 2 - (height - 4) * CGFloat(raw / limit))
+                    if heldConnected { held.addLine(to: p) } else { held.move(to: p) }
+                    heldConnected = true
+                } else { heldConnected = false }
+                guard let v = metric.value(sample) else { connected = false; continue }
                 let point = CGPoint(x: x, y: height - 2 - (height - 4) * CGFloat(v / limit))
                 if connected { line.addLine(to: point) }
                 else { line.move(to: point) }
                 connected = true
             }
             band(until: width)
+            if compare {
+                cg.stroke(held, with: .color(.white.opacity(0.8)), style: StrokeStyle(lineWidth: 1.3, dash: [4, 3]))
+            }
             cg.stroke(line, with: .color(StudioTheme.cyan), style: StrokeStyle(lineWidth: 1.65, lineJoin: .round))
         }.accessibilityHidden(true)
     }

@@ -59,6 +59,52 @@ struct ReplayAnalysis: Sendable {
         let state: TrackingLifecycleState
         let correction: Float?
         let error: Float?
+        let angleError: Float?
+        let angleCorrection: Float?
+        let heldError: Float?
+        let heldAngle: Float?
+    }
+
+    enum Metric: String, CaseIterable {
+        case error = "Position error"
+        case angleError = "Angle error"
+        case correction = "Position correction"
+        case angleCorrection = "Angle correction"
+
+        var requiresReference: Bool { self == .error || self == .angleError }
+        var unit: String { self == .angleError || self == .angleCorrection ? "°" : "mm" }
+
+        func value(_ point: Point) -> Float? {
+            switch self {
+            case .error: point.error
+            case .angleError: point.angleError
+            case .correction: point.correction
+            case .angleCorrection: point.angleCorrection
+            }
+        }
+
+        func held(_ point: Point) -> Float? {
+            switch self {
+            case .error: point.heldError
+            case .angleError: point.heldAngle
+            default: nil
+            }
+        }
+
+        func limit(for analysis: ReplayAnalysis, compareHold: Bool) -> Float {
+            let peak: Float? = switch self {
+            case .error: max(analysis.observedError.peak ?? 0, analysis.gapError.peak ?? 0)
+            case .angleError: analysis.angularError.peak
+            case .correction: analysis.correction.peak
+            case .angleCorrection: analysis.angleCorrection.peak
+            }
+            let baseline: Float? = switch self {
+            case .error: max(analysis.heldTracked.peak ?? 0, analysis.heldGap.peak ?? 0)
+            case .angleError: analysis.heldAngle.peak
+            default: nil
+            }
+            return max(1, ceil(max(peak ?? 0, compareHold ? baseline ?? 0 : 0) * 1.05 * 2) / 2)
+        }
     }
 
     struct Marker: Identifiable, Sendable {
@@ -73,6 +119,9 @@ struct ReplayAnalysis: Sendable {
     let observedError: Statistics
     let gapError: Statistics
     let angularError: Statistics
+    let heldTracked: Statistics
+    let heldGap: Statistics
+    let heldAngle: Statistics
     let correction: Statistics
     let angleCorrection: Statistics
     let yawCorrection: Statistics
@@ -91,6 +140,8 @@ struct ReplayAnalysis: Sendable {
         var markers: [Marker] = []
         var angles: [Float] = []
         var corrections: [Float] = []
+        var nextEvent = 0
+        var held: simd_float4x4?
         var yaw: [Float] = []
         var previous = TrackingLifecycleState.notSeen
         var lost = 0.0
@@ -109,11 +160,31 @@ struct ReplayAnalysis: Sendable {
                 previous = state
             }
             if state == .lost { lost += min(1 / Self.frequency, replay.duration - time) }
-            if let angle = frame.angularErrorDegrees { angles.append(angle) }
-            if let angle = frame.state.angleCorrectionDegrees { corrections.append(angle) }
+            // Zero-order hold is an independent baseline. It sees all reports,
+            // including rejected spikes, and is scored at the same visible
+            // instants as the estimator. Never infer truth on a recording.
+            var baselineMM: Float?
+            var baselineAngle: Float?
+            if let reference = frame.reference {
+                while nextEvent <= frame.index {
+                    let event = replay.take.frames[nextEvent]
+                    if let pose = event.observation { held = pose.matrix }
+                    if event.event == .removed { held = nil }
+                    nextEvent += 1
+                }
+                if frame.state.hasPose, let held {
+                    baselineMM = simd_distance(held.translation, reference.translation) * 1000
+                    baselineAngle = radiansToDegrees(angularDistance(simd_quatf(held), simd_quatf(reference)))
+                }
+            }
+            let error = frame.angularErrorDegrees
+            let correction = frame.state.angleCorrectionDegrees
+            if let error { angles.append(error) }
+            if let correction { corrections.append(correction) }
             if let angle = frame.state.yawCorrectionDegrees { yaw.append(angle) }
             points.append(.init(time: time, state: state, correction: frame.state.correctionMM,
-                                error: frame.positionErrorMM))
+                                error: frame.positionErrorMM, angleError: error, angleCorrection: correction,
+                                heldError: baselineMM, heldAngle: baselineAngle))
         }
         var rejects = 0
         var outliers = 0
@@ -145,6 +216,9 @@ struct ReplayAnalysis: Sendable {
         self.observedError = Statistics(points.compactMap { $0.state == .tracked ? $0.error : nil })
         self.gapError = Statistics(points.compactMap { $0.state == .temporarilyLost ? $0.error : nil })
         self.angularError = Statistics(angles)
+        self.heldTracked = Statistics(points.compactMap { $0.state == .tracked ? $0.heldError : nil })
+        self.heldGap = Statistics(points.compactMap { $0.state == .temporarilyLost ? $0.heldError : nil })
+        self.heldAngle = Statistics(points.compactMap(\.heldAngle))
         self.correction = Statistics(points.compactMap(\.correction))
         self.angleCorrection = Statistics(corrections)
         self.yawCorrection = Statistics(yaw)
@@ -237,15 +311,71 @@ struct ValidationResult: Identifiable, Sendable {
     }
 
     static func csv(_ results: [Self]) -> String {
-        var text = "scenario,preset,tracked_rms_mm,tracked_p95_mm,gap_rms_mm,peak_angle_deg,loss_s,yaw_rejects,gaps,losses,issues\n"
+        var text = "scenario,preset,tracked_rms_mm,tracked_p95_mm,gap_rms_mm,held_tracked_rms_mm,held_gap_rms_mm,angle_rms_deg,held_angle_rms_deg,peak_angle_deg,loss_s,yaw_rejects,jump_rejects,gaps,losses,issues\n"
         for row in results {
             let a = row.analysis
             let fields = [row.scenario.rawValue, row.preset.rawValue, csvValue(a.observedError.rms),
-                          csvValue(a.observedError.p95), csvValue(a.gapError.rms), csvValue(a.angularError.peak),
-                          String(a.lostSeconds), String(a.yawRejects), String(a.gaps), String(a.lostCount),
+                          csvValue(a.observedError.p95), csvValue(a.gapError.rms),
+                          csvValue(a.heldTracked.rms), csvValue(a.heldGap.rms),
+                          csvValue(a.angularError.rms), csvValue(a.heldAngle.rms), csvValue(a.angularError.peak),
+                          String(a.lostSeconds), String(a.yawRejects), String(a.outliers), String(a.gaps), String(a.lostCount),
                           row.issues.joined(separator: " / ")]
             text += fields.joined(separator: ",") + "\n"
         }
         return text
+    }
+}
+/// Pool squared errors by the number of visible samples. Averaging per-take
+/// RMS values would change the result when an identical take is split in two.
+extension ValidationResult {
+    struct Summary: Identifiable, Sendable {
+        let preset: StabilizerPreset
+        let trackedMM: Float?
+        let gapMM: Float?
+        let angleDegrees: Float?
+        let lostSeconds: Double
+        let passed: Int
+        let total: Int
+        var id: StabilizerPreset { preset }
+
+        init?(_ preset: StabilizerPreset, results: [ValidationResult]) {
+            let rows = results.filter { $0.preset == preset }
+            guard !rows.isEmpty else { return nil }
+            func pool(_ metric: KeyPath<ReplayAnalysis, Statistics>) -> Float? {
+                var squares = 0.0
+                var count = 0
+                for row in rows {
+                    let values = row.analysis[keyPath: metric]
+                    guard let rms = values.rms else { continue }
+                    squares += Double(values.count) * Double(rms) * Double(rms)
+                    count += values.count
+                }
+                return count > 0 ? Float(sqrt(squares / Double(count))) : nil
+            }
+            self.preset = preset
+            trackedMM = pool(\.observedError)
+            gapMM = pool(\.gapError)
+            angleDegrees = pool(\.angularError)
+            lostSeconds = rows.reduce(0) { $0 + $1.analysis.lostSeconds }
+            passed = rows.filter { $0.issues.isEmpty }.count
+            total = rows.count
+        }
+    }
+
+    static func report(_ results: [Self]) -> String {
+        func number(_ value: Float?) -> String { value.map { String(format: "%.2f", $0) } ?? "—" }
+        var lines = [
+            "FieldAnchor synthetic evaluation   •   30 Hz source, 90 Hz sampling",
+            "Position RMS in mm / gap RMS in mm / angle RMS in degrees / lost seconds"
+        ]
+        for preset in StabilizerPreset.allCases {
+            guard let summary = Summary(preset, results: results) else { continue }
+            lines.append("\(preset.label)   \(summary.passed)/\(summary.total) passed   \(number(summary.trackedMM)) / \(number(summary.gapMM)) / \(number(summary.angleDegrees)) / \(number(Float(summary.lostSeconds)))")
+        }
+        for row in results where !row.issues.isEmpty {
+            lines.append("\(row.scenario.label), \(row.preset.label)   \(row.issues.joined(separator: ", "))")
+        }
+        lines.append("Lost poses excluded. Sensor accuracy and headset performance require physical tests.")
+        return lines.joined(separator: "\n")
     }
 }

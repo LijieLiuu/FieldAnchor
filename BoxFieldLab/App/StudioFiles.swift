@@ -3,7 +3,7 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 struct StudioDocument: FileDocument {
-    static let readableContentTypes: [UTType] = [.json, .commaSeparatedText, .quickTimeMovie]
+    static let readableContentTypes: [UTType] = [.json, .commaSeparatedText, .quickTimeMovie, .heic, .zip]
     let data: Data
     init(_ data: Data) { self.data = data }
     init(configuration: ReadConfiguration) throws {
@@ -103,7 +103,21 @@ final class StudioFiles {
         }
     }
 
-    private func export(type: UTType, name: String, data: @escaping @Sendable () throws -> Data) {
+    func savePhoto(_ replay: PreparedReplay, at time: Double) {
+        export(type: .heic, name: "FieldAnchor-Photo") {
+            try await SpatialPhoto.encode(replay, at: time)
+        }
+    }
+
+    #if os(macOS)
+    func saveVolume(_ replay: PreparedReplay) {
+        export(type: .zip, name: "FieldAnchor-Volume") {
+            try await FieldArchive.encode(replay)
+        }
+    }
+    #endif
+
+    private func export(type: UTType, name: String, data: @escaping @Sendable () async throws -> Data) {
         guard !busy else { return }
         preparingExport = true
         activity = "Preparing export"
@@ -122,9 +136,9 @@ final class StudioFiles {
         }
     }
 
-    nonisolated private static func serialize(_ body: @Sendable () throws -> Data) async throws -> Data {
+    nonisolated private static func serialize(_ body: @Sendable () async throws -> Data) async throws -> Data {
         try Task.checkCancellation()
-        return try body()
+        return try await body()
     }
 
     @available(macOS 26.0, visionOS 26.0, *)
