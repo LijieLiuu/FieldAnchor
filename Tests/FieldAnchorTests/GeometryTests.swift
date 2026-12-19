@@ -7,19 +7,24 @@ import Testing
 struct GeometryTests {
     let size = CGSize(width: 1280, height: 720)
 
-    @Test func epipolarAlignmentAndZeroParallax() {
+    @Test func epipolarAlignmentAndCenteredOpticalAxes() {
         let rig = StageCamera(focus: .zero, distance: 1)
         let left = rig.projection(in: size, eye: .left)
         let right = rig.projection(in: size, eye: .right)
         #expect(abs(simd_distance(left.eye, right.eye) - StageCamera.baselineMeters) < 1e-6)
+        for eye in [left, right] {
+            let ray = eye.ray(through: CGPoint(x: size.width * 0.5, y: size.height * 0.5))
+            #expect(simd_distance(ray, -eye.toward) < 1e-6)
+        }
+        #expect(rig.disparityAdjustment == 197)
         for step in -5...5 {
             let p = left.right * 0.15 + left.up * 0.05 + left.toward * Float(step) * 0.02
             let a = left.point(p)
             let b = right.point(p)
             #expect(abs(a.y - b.y) < 0.0001)
-            if step == 0 { #expect(abs(a.x - b.x) < 0.0001) }
-            if step < 0 { #expect(a.x < b.x) }
-            if step > 0 { #expect(a.x > b.x) }
+            let expected = CGFloat(left.focal * StageCamera.baselineMeters / left.depth(p))
+            #expect(abs(a.x - b.x - expected) < 0.0002)
+            #expect(a.x > b.x)
             #expect(simd_distance(left.ray(through: a), simd_normalize(p - left.eye)) < 1e-6)
         }
     }

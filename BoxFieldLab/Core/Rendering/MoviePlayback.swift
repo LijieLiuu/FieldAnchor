@@ -20,6 +20,9 @@ final class ScopedFile: Sendable {
     func take() async throws -> SpatialTake {
         if url.pathExtension.lowercased() == "mov" { return try await TakeMovie.read(url) }
         guard url.isFileURL, url.pathExtension.lowercased() == "json" else { throw MovieProblem.unsupported }
+        guard try url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true else {
+            throw MovieProblem.unsupported
+        }
         let file = try FileHandle(forReadingFrom: url)
         defer { try? file.close() }
         let data = try file.read(upToCount: SpatialTake.maximumFileBytes + 1) ?? Data()
@@ -32,9 +35,11 @@ final class ScopedFile: Sendable {
 @MainActor @Observable
 final class MoviePlayback {
     let player: AVPlayer
+    let format: TakeMovie.Format
     let duration: Double
     private let file: ScopedFile
     private(set) var target: Double?
+    private var heldTime: Double?
     private(set) var playing = false
     private(set) var rate: Double = 1
     private(set) var failed = false
@@ -42,10 +47,11 @@ final class MoviePlayback {
     @ObservationIgnored private var chase: Task<Void, Never>?
     @ObservationIgnored private(set) var issuedSeeks = 0
 
-    init(file: ScopedFile, duration: Double) {
+    init(file: ScopedFile, duration: Double, format: TakeMovie.Format = .standard) {
+        self.format = format
         self.file = file
         self.duration = duration
-        player = AVPlayer(url: file.url)
+        player = AVPlayer(playerItem: AVPlayerItem(asset: TakeMovie.asset(file.url)))
         player.actionAtItemEnd = .pause
         player.isMuted = true
         #if os(macOS)
@@ -55,18 +61,22 @@ final class MoviePlayback {
 
     var time: Double {
         if let target { return target }
-        let seconds = player.currentTime().seconds
+        if let heldTime { return heldTime }
+        let seconds = (player.currentTime().seconds * 1_000_000).rounded() / 1_000_000
         return seconds.isFinite ? min(duration, max(0, seconds)) : 0
     }
 
     func play() {
         guard !closed, !failed else { return }
+        let atEnd = time >= duration - 0.0001
+        heldTime = nil
         playing = true
-        if time >= duration - 0.0001 { seek(0) }
+        if atEnd { seek(0) }
         else if target == nil { player.playImmediately(atRate: Float(rate)) }
     }
 
     func pause() {
+        if playing { heldTime = time }
         playing = false
         player.pause()
     }
@@ -85,8 +95,9 @@ final class MoviePlayback {
         chase = Task { [weak self] in
             while let self, let desired = self.target, !Task.isCancelled {
                 self.issuedSeeks += 1
-                let value = CMTime(seconds: min(desired, self.duration - 1.0 / 60_000),
-                                   preferredTimescale: 60_000)
+                let end = TakeMovie.timestamp(self.duration).value
+                let tick = min(TakeMovie.timestamp(desired).value, end - 1)
+                let value = CMTime(value: max(0, tick), timescale: TakeMovie.timeScale)
                 let finished = await self.player.seek(to: value, toleranceBefore: .zero, toleranceAfter: .zero)
                 guard !self.closed, !Task.isCancelled else { return }
                 if self.target != desired { continue }
@@ -96,7 +107,12 @@ final class MoviePlayback {
                     self.failed = true
                     self.pause()
                 } else if self.playing {
+                    self.heldTime = nil
                     self.player.playImmediately(atRate: Float(self.rate))
+                } else {
+                    // A media tick is coarser than a sensor timestamp. A paused
+                    // seek must retain the exact event, including the last event.
+                    self.heldTime = desired
                 }
                 return
             }
@@ -110,7 +126,11 @@ final class MoviePlayback {
             pause()
         }
         guard playing, target == nil, time >= duration - 0.0001 else { return }
-        if loops { seek(0) } else { pause() }
+        if loops { seek(0) }
+        else {
+            pause()
+            heldTime = duration
+        }
     }
 
     func close() {
@@ -121,6 +141,7 @@ final class MoviePlayback {
         chase = nil
         player.currentItem?.cancelPendingSeeks()
         player.replaceCurrentItem(with: nil)
+        heldTime = nil
         target = nil
     }
 }

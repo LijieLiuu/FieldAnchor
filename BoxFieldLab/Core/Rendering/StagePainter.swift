@@ -27,7 +27,7 @@ struct StagePainter {
         self.context = context
         self.size = size
         self.projection = camera.projection(in: size, eye: eye)
-        self.unit = max(0.6, min(size.width / 800, size.height / 450))
+        self.unit = max(0.1, min(size.width / 800, size.height / 450))
         self.frame = frame
         self.opacity = CGFloat(frame.state.opacity(lossDuration: parameters.temporaryLossDuration))
         self.options = options
@@ -130,7 +130,9 @@ struct StagePainter {
     }
 
     private func flux(_ center: SIMD3<Float>, _ rotation: simd_quatf, scale: Float, front: Bool) {
-        let view = rotation.inverse.act(projection.eye - center)
+        // Use the shared camera center to avoid alternating line brightness
+        // between eyes when a field line is nearly edge-on.
+        let view = rotation.inverse.act(projection.focus + projection.toward * projection.distance - center)
         for path in Dipole.paths {
             let v = path.points[24]
             guard (simd_dot(v, view) >= 0) == front else { continue }

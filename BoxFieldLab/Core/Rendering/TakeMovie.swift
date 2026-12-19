@@ -21,6 +21,14 @@ struct TakeMovie: Sendable {
 
     static let metadataKey = "com.fieldanchor.spatial-take.v1"
     static let fps: Int32 = 30
+    static let timeScale: Int32 = 60_000
+
+    /// Both the author and player convert from the take's microsecond clock
+    /// using the same rounding rule. CMTime(seconds:) can truncate a frame edge.
+    static func timestamp(_ seconds: Double) -> CMTime {
+        let microseconds = CMTime(value: Int64((seconds * 1_000_000).rounded()), timescale: 1_000_000)
+        return CMTimeConvertScale(microseconds, timescale: timeScale, method: .roundHalfAwayFromZero)
+    }
     static let maximumFileBytes = 180 * 1024 * 1024
     let replay: PreparedReplay
     let format: Format
@@ -33,37 +41,61 @@ struct TakeMovie: Sendable {
         self.width = width
     }
 
-    /// Recover only a validated local movie. Transcoding or trimming may have
-    /// removed the private metadata or invalidated the shared time axis.
+    static func asset(_ url: URL) -> AVURLAsset {
+        AVURLAsset(url: url, options: [
+            AVURLAssetPreferPreciseDurationAndTimingKey: true,
+            AVURLAssetReferenceRestrictionsKey: NSNumber(value: AVAssetReferenceRestrictions.forbidAll.rawValue)
+        ])
+    }
+
     static func read(_ url: URL) async throws -> SpatialTake {
-        guard url.isFileURL, url.pathExtension.lowercased() == "mov",
-              let size = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize,
-              size <= maximumFileBytes else { throw MovieProblem.unsupported }
-        let asset = AVURLAsset(url: url, options: [AVURLAssetPreferPreciseDurationAndTimingKey: true])
+        try await inspect(url).take
+    }
+
+    /// Accept a self-contained FieldAnchor file. Transcoding or trimming can
+    /// invalidate the embedded motion's time axis, even with intact metadata.
+    static func inspect(_ url: URL) async throws -> (take: SpatialTake, format: Format) {
+        guard url.isFileURL, url.pathExtension.lowercased() == "mov" else { throw MovieProblem.unsupported }
+        let file = try url.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey])
+        guard file.isRegularFile == true, let size = file.fileSize, size <= maximumFileBytes else {
+            throw MovieProblem.unsupported
+        }
+        let asset = Self.asset(url)
         let entries = try await asset.loadMetadata(for: .quickTimeMetadata)
         let matching = entries.filter { $0.key as? String == metadataKey }
         guard matching.count == 1, let entry = matching.first,
-              let value = try await entry.load(.stringValue) else { throw MovieProblem.unsupported }
+              let value = try await entry.load(.stringValue),
+              value.utf8.count <= SpatialTake.maximumFileBytes else { throw MovieProblem.unsupported }
         let take = try SpatialTake.decode(Data(value.utf8))
         let duration = try await asset.load(.duration).seconds
         let videos = try await asset.loadTracks(withMediaType: .video)
         guard videos.count == 1, let track = videos.first else { throw MovieProblem.unsupported }
         let range = try await track.load(.timeRange)
-        let tolerance = 0.003
-        guard take.duration >= 0.1, abs(range.start.seconds) < tolerance,
+        let tolerance = 1.0 / Double(timeScale)
+        guard take.duration >= 0.1, range.start == .zero,
               abs(duration - take.duration) <= tolerance,
               abs(range.duration.seconds - take.duration) <= tolerance else { throw MovieProblem.duration }
-        return take
+        let formats = try await track.load(.formatDescriptions)
+        guard formats.count == 1, let video = formats.first,
+              (320...1920).contains(video.dimensions.width),
+              Int64(video.dimensions.width) * 9 == Int64(video.dimensions.height) * 16,
+              try await asset.load(.isPlayable) else { throw MovieProblem.unsupported }
+        let options = await AVAssetPlaybackAssistant(asset: asset).playbackConfigurationOptions
+        if video.mediaSubType == .hevc, options.contains(.spatialVideo), options.contains(.stereoMultiviewVideo) {
+            return (take, .spatial)
+        }
+        guard video.mediaSubType == .h264 && !options.contains(.stereoVideo) else { throw MovieProblem.unsupported }
+        return (take, .standard)
     }
 
-    private func settings() -> [String: Any] {
+    private func settings(camera: StageCamera) -> [String: Any] {
         var compression: [String: Any] = [
             AVVideoExpectedSourceFrameRateKey: Self.fps,
             AVVideoMaxKeyFrameIntervalKey: Self.fps,
             AVVideoAverageBitRateKey: format == .spatial ? 10_000_000 : 6_000_000
         ]
         if format == .spatial {
-            // Two real off-axis renders, ordered left then right in each access unit.
+            // Two optically centered renders, ordered left then right in each access unit.
             compression[kVTCompressionPropertyKey_MVHEVCVideoLayerIDs as String] = [0, 1]
             compression[kVTCompressionPropertyKey_MVHEVCViewIDs as String] = [0, 1]
             compression[kVTCompressionPropertyKey_MVHEVCLeftAndRightViewIDs as String] = [0, 1]
@@ -73,7 +105,7 @@ struct TakeMovie: Sendable {
                 UInt32((StageCamera.baselineMeters * 1_000_000).rounded())
             compression[kVTCompressionPropertyKey_HorizontalFieldOfView as String] =
                 UInt32((StageCamera.horizontalFOV * 1_000).rounded())
-            compression[kVTCompressionPropertyKey_HorizontalDisparityAdjustment as String] = Int32(0)
+            compression[kVTCompressionPropertyKey_HorizontalDisparityAdjustment as String] = camera.disparityAdjustment
         }
         return [
             AVVideoCodecKey: format == .spatial ? AVVideoCodecType.hevc : AVVideoCodecType.h264,
@@ -102,7 +134,8 @@ struct TakeMovie: Sendable {
             let renderer = StagePainter(context, size: CGSize(width: width, height: height),
                                         camera: camera, eye: eye, frame: frame, parameters: replay.parameters)
             renderer.draw()
-            renderer.drawCaptions(take: replay.take)
+            // Keep stereo footage free of flat HUD graphics at infinity.
+            if format == .standard { renderer.drawCaptions(take: replay.take) }
         }
         return CVReadOnlyPixelBuffer(buffer)
     }
@@ -131,11 +164,12 @@ struct TakeMovie: Sendable {
             }
         }
         writer.metadata = [metadata]
-        writer.movieTimeScale = 60_000
-        let settings = settings()
+        writer.movieTimeScale = Self.timeScale
+        let camera = StageCamera(movie: replay, fps: Self.fps)
+        let settings = settings(camera: camera)
         guard writer.canApply(outputSettings: settings, forMediaType: .video) else { throw MovieProblem.writer }
         let input = AVAssetWriterInput(mediaType: .video, outputSettings: settings)
-        input.mediaTimeScale = 60_000
+        input.mediaTimeScale = Self.timeScale
         guard writer.canAdd(input) else { throw MovieProblem.writer }
         var attributes = CVPixelBufferCreationAttributes(pixelFormatType: .init(rawValue: kCVPixelFormatType_32BGRA),
                                                          size: .init(width: width, height: height))
@@ -145,8 +179,9 @@ struct TakeMovie: Sendable {
         try writer.start()
         writer.startSession(atSourceTime: .zero)
         guard let pool = mono?.pixelBufferPool ?? stereo?.pixelBufferPool else { throw MovieProblem.pixels }
-        let camera = StageCamera(take: take)
-        let frames = Int(ceil(take.duration * Double(Self.fps)))
+        let endTime = Self.timestamp(take.duration)
+        let frames = Int(CMTimeConvertScale(endTime, timescale: Self.fps,
+                                            method: .roundTowardPositiveInfinity).value)
         for i in 0..<frames {
             try Task.checkCancellation()
             let pts = CMTime(value: Int64(i), timescale: Self.fps)
@@ -168,13 +203,14 @@ struct TakeMovie: Sendable {
             if i.isMultiple(of: 6) { await progress(Double(i) / Double(frames)) }
         }
         try Task.checkCancellation()
-        writer.endSession(atSourceTime: CMTime(seconds: take.duration, preferredTimescale: 60_000))
+        writer.endSession(atSourceTime: endTime)
         mono?.finish()
         stereo?.finish()
         await writer.finishWriting()
         guard writer.status == .completed else { throw writer.error ?? MovieProblem.writer }
         try Task.checkCancellation()
-        guard try await Self.read(url) == take else { throw MovieProblem.unsupported }
+        let checked = try await Self.inspect(url)
+        guard checked.take == take, checked.format == format else { throw MovieProblem.unsupported }
         completed = true
         await progress(1)
     }

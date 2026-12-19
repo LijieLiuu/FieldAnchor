@@ -35,12 +35,20 @@ enum Dipole {
     }
 }
 
-/// Nominal off-axis stereo rig. Both eyes share parallel optical axes, intrinsics,
-/// depth and elevation. The focus plane is at zero disparity, including HUD text.
+/// Rectified stereo rig with parallel optical axes and centered principal points.
+/// Encode any convergence adjustment in the file, never in the eye images.
 struct StageCamera: Sendable {
     enum Eye: Sendable { case center, left, right }
     static let horizontalFOV: Float = 54
-    static let baselineMeters: Float = 0.036
+    static let baselineMeters: Float = 0.012
+
+    /// Reserve the front 40% of the camera distance for subject motion.
+    /// The nearest grid line is at 0.615d. Place the spatial window just
+    /// in front of it, once per clip. Adjustment is in 1/10000 of image width.
+    var disparityAdjustment: Int32 {
+        let normalizedFocal = 0.5 / tan(Self.horizontalFOV * .pi / 360)
+        return Int32(ceil(10_000 * normalizedFocal * Self.baselineMeters / (0.60 * distance)))
+    }
 
     var focus: SIMD3<Float>
     var distance: Float
@@ -70,6 +78,27 @@ struct StageCamera: Sendable {
                        simd_length(span) * 1.4 + take.extent.max() * 2.6)
     }
 
+    /// Fit both estimated and reference geometry before locking stereo metadata.
+    /// This is presentation-only and never feeds the filter or changes over time.
+    init(movie replay: PreparedReplay, fps: Int32) {
+        self.init(take: replay.take)
+        let view = projection(in: CGSize(width: 1280, height: 720)).toward
+        let radius = replay.take.extent.max() * 1.08
+        for i in 0..<Int(ceil(replay.duration * Double(fps))) {
+            let t = (Double(i) / Double(fps) * 1_000_000).rounded() / 1_000_000
+            let sample = replay.sample(at: t)
+            func front(_ pose: simd_float4x4) -> Float {
+                let p = pose.transformPoint(replay.take.center)
+                return (simd_dot(p - focus, view) + radius) / 0.40
+            }
+            if sample.state.hasPose {
+                distance = max(distance, front(sample.state.displayWorldTransform),
+                               front(sample.state.rawWorldTransform))
+            }
+            if let reference = sample.reference { distance = max(distance, front(reference)) }
+        }
+    }
+
     struct Projection: Sendable {
         let right: SIMD3<Float>
         let up: SIMD3<Float>
@@ -88,13 +117,13 @@ struct StageCamera: Sendable {
         func point(_ world: SIMD3<Float>) -> CGPoint {
             let v = world - focus
             let inverseDepth = 1 / max(0.01, distance - simd_dot(v, toward))
-            let x = (simd_dot(v, right) - eyeX) * inverseDepth + eyeX / distance
+            let x = (simd_dot(v, right) - eyeX) * inverseDepth
             let y = simd_dot(v, up) * inverseDepth
             return CGPoint(x: Double(center.x + focal * x), y: Double(center.y - focal * y))
         }
 
         func ray(through point: CGPoint) -> SIMD3<Float> {
-            let x = (Float(point.x) - center.x) / focal - eyeX / distance
+            let x = (Float(point.x) - center.x) / focal
             let y = (center.y - Float(point.y)) / focal
             return simd_normalize(right * x + up * y - toward)
         }

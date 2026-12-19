@@ -33,9 +33,10 @@ struct MovieTests {
         #expect(description.mediaSubType == (format == .spatial ? .hevc : .h264))
         if format == .spatial {
             let info = try #require(CMFormatDescriptionGetExtensions(description) as? [String: Any])
-            #expect(info[kCMFormatDescriptionExtension_StereoCameraBaseline as String] as? Int == 36_000)
+            #expect(info[kCMFormatDescriptionExtension_StereoCameraBaseline as String] as? Int == 12_000)
             #expect(info[kCMFormatDescriptionExtension_HorizontalFieldOfView as String] as? Int == 54_000)
-            #expect(info[kCMFormatDescriptionExtension_HorizontalDisparityAdjustment as String] as? Int == 0)
+            let rig = StageCamera(movie: replay, fps: TakeMovie.fps)
+            #expect(info[kCMFormatDescriptionExtension_HorizontalDisparityAdjustment as String] as? Int32 == rig.disparityAdjustment)
         }
         if format == .standard || VTIsStereoMVHEVCDecodeSupported() {
             try await verifyFrames(asset: asset, track: track, stereo: format == .spatial)
@@ -124,6 +125,16 @@ struct MovieTests {
         #expect(playback.target == nil)
         #expect(abs(playback.time - 0.3) < 0.001)
         #expect(playback.issuedSeeks <= 2)
+        for event in take.frames {
+            playback.seek(event.seconds)
+            for _ in 0..<300 where playback.target != nil {
+                try await Task.sleep(for: .milliseconds(4))
+            }
+            #expect(playback.target == nil && !playback.failed)
+            #expect(playback.time == event.seconds)
+            #expect(replay.sample(at: playback.time).index == replay.index(at: event.seconds))
+        }
+        playback.seek(0.3)
         playback.setRate(0.5)
         playback.play()
         for _ in 0..<300 where playback.time < 0.32 { try await Task.sleep(for: .milliseconds(10)) }
