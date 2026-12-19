@@ -1,0 +1,143 @@
+import Foundation
+import Testing
+import simd
+@testable import FieldAnchor
+
+let boxID = UUID(uuidString: "11111111-1111-1111-1111-111111111111")!
+
+func observation(_ time: Double, x: Float = 0, yaw: Float = 0, id: UUID = boxID,
+                 kind: TrackedObjectKind = .box, detected: Bool = true,
+                 transform: simd_float4x4? = nil) -> RawTrackedObservation {
+    .init(kind: kind, observationID: id, timestamp: time,
+          rawWorldTransform: transform ?? .worldUp(position: [x, 1, -1], yaw: yaw),
+          rawBoundingBoxCenter: [0, 0.06, 0], rawBoundingBoxExtent: [0.18, 0.12, 0.18],
+          isCurrentlyDetected: detected)
+}
+
+@Suite("Sensor time and bounded prediction")
+struct StabilizerTests {
+    @Test func staleObservationCannotRefreshTracking() {
+        var filter = TrackingStabilizer()
+        filter.ingest(observation(0))
+        for i in 1...60 {
+            #expect(filter.ingest(observation(0)) == .ignored)
+            _ = filter.sample(at: Double(i) / 30)
+        }
+        let state = filter.sample(at: 2)
+        #expect(state.trackingState == .lost)
+        #expect(state.lastSeenTimestamp == 0)
+    }
+
+    @Test func lossAndRemovalAreIndependentOfCorrection() {
+        var filter = TrackingStabilizer()
+        filter.ingest(observation(1))
+        #expect(filter.sample(at: 1.015).trackingState == .tracked)
+        #expect(filter.ingest(observation(1, detected: false)) == .missed)
+        #expect(filter.ingest(observation(1)) == .ignored)
+        #expect(filter.sample(at: 1).trackingState == .temporarilyLost)
+        #expect(filter.remove(id: UUID(), at: 1.05) == .ignored)
+        #expect(filter.remove(id: boxID, at: 1.1) == .removed)
+        #expect(filter.sample(at: 1.1).trackingState == .lost)
+        #expect(filter.ingest(observation(1.2, x: 0.5, id: UUID())) == .acquired)
+        #expect(filter.sample(at: 1.2).displayWorldTransform.translation.x == 0.5)
+    }
+
+    @Test func hardLossResetsHeadingAndVelocity() {
+        var filter = moving()
+        #expect(filter.sample(at: 2).trackingState == .lost)
+        let turn: Float = 2 * .pi / 3
+        filter.ingest(observation(2.2, x: -0.4, yaw: turn))
+        let state = filter.sample(at: 2.25)
+        #expect(abs(state.displayWorldTransform.yawRadians - turn) < 0.00001)
+        #expect(state.displayWorldTransform.translation.x == -0.4)
+    }
+
+    @Test func holdOneTargetAndIgnoreStaleInputs() {
+        var filter = moving()
+        let other = UUID()
+        #expect(filter.ingest(observation(1.01, id: other)) == .ignored)
+        #expect(filter.ingest(observation(1.04, id: other, detected: false)) == .ignored)
+        #expect(filter.ingest(observation(0.9, detected: false)) == .ignored)
+        #expect(filter.ingest(observation(1.02, x: .nan)) == .ignored)
+        #expect(filter.ingest(observation(.infinity)) == .ignored)
+        #expect(filter.remove(id: boxID, at: 0.95) == .ignored)
+        #expect(filter.sample(at: 1.04).trackingState == .tracked)
+        #expect(filter.ingest(observation(2.1, x: 4, id: other)) == .acquired)
+        #expect(filter.sample(at: 2.1).displayWorldTransform.translation.x == 4)
+    }
+
+    @Test func predictingDoesNotAdvanceTheFilter() {
+        var a = moving()
+        var b = a
+        for i in 1...500 {
+            let state = a.sample(at: 1 + Double(i) / 1000)
+            #expect(abs(state.displayWorldTransform.translation.x - 0.3) <= a.parameters.maxPredictionStepMeters + 1e-6)
+        }
+        #expect(abs(a.sample(at: 1.5).displayWorldTransform.translation.x - 0.3) < 0.03)
+        a.ingest(observation(1.51, x: 0.3))
+        b.ingest(observation(1.51, x: 0.3))
+        #expect(a.sample(at: 1.51).displayWorldTransform == b.sample(at: 1.51).displayWorldTransform)
+        #expect(abs(a.sample(at: 1.51).displayWorldTransform.translation.x - 0.3) < 0.002)
+    }
+
+    @Test(arguments: [15, 30, 60, 90, 120])
+    func constantVelocityConvergesAtDifferentCadences(hz: Int) {
+        let filter = moving(hz: hz, speed: 0.5, seconds: 2)
+        #expect(abs(filter.sample(at: 2).displayWorldTransform.translation.x - 1.0) < 0.003)
+        let interpolated = filter.sample(at: 2.02).displayWorldTransform.translation.x
+        #expect(abs(interpolated - 1.01) < 0.004)
+    }
+
+    @Test func flippedBoxIsRejectedButPersistentTurnRecovers() {
+        var filter = TrackingStabilizer()
+        filter.ingest(observation(0))
+        for i in 1...12 {
+            #expect(filter.ingest(observation(Double(i)/30, yaw: .pi)) == .yawRejected)
+        }
+        #expect(abs(filter.sample(at: 0.4).displayWorldTransform.yawRadians) < 1e-6)
+        for i in 13...32 { filter.ingest(observation(Double(i)/30, yaw: .pi)) }
+        #expect(abs(abs(filter.sample(at: 1.1).displayWorldTransform.yawRadians) - .pi) < 0.001)
+    }
+
+    @Test func phoneUsesFullAttitudeAndNoYawRejection() {
+        var filter = TrackingStabilizer()
+        filter.ingest(observation(0, kind: .phone))
+        let rotation = simd_float4x4(simd_quatf(angle: 2.2, axis: [1,0,0]))
+        for i in 1...30 {
+            #expect(filter.ingest(observation(Double(i)/30, kind: .phone, transform: rotation)) != .yawRejected)
+        }
+        let pose = filter.sample(at: 1).displayWorldTransform
+        #expect(abs(pose.columns.1.z - sin(2.2)) < 0.01)
+        #expect(abs(pose.determinant - 1) < 1e-5)
+    }
+
+    @Test func outlierDoesNotPoisonVelocityButTwoSamplesCanRelocate() {
+        var filter = TrackingStabilizer()
+        filter.ingest(observation(0))
+        #expect(filter.ingest(observation(0.03, x: 0.9)) == .outlier)
+        #expect(filter.sample(at: 0.04).displayWorldTransform.translation.x == 0)
+        #expect(filter.ingest(observation(0.06, x: 0)) == .corrected)
+        #expect(filter.ingest(observation(0.09, x: 1)) == .outlier)
+        #expect(filter.ingest(observation(0.12, x: 1.01)) == .reacquired)
+        #expect(filter.sample(at: 0.125).displayWorldTransform.translation.x == 1.01)
+    }
+
+    @Test func invalidRotationAndReflectionNeverReachTheDisplay() {
+        var filter = TrackingStabilizer()
+        for scale: Float in [-1, 0, 2, .infinity, .nan] {
+            var t = matrix_identity_float4x4
+            t.columns.0.x = scale
+            #expect(filter.ingest(observation(0.1, transform: t)) == .ignored)
+        }
+        #expect(filter.sample(at: 0.12).trackingState == .notSeen)
+    }
+
+    private func moving(hz: Int = 30, speed: Float = 0.3, seconds: Int = 1) -> TrackingStabilizer {
+        var filter = TrackingStabilizer()
+        for i in 0...(seconds * hz) {
+            let t = Double(i) / Double(hz)
+            filter.ingest(observation(t, x: Float(t) * speed))
+        }
+        return filter
+    }
+}

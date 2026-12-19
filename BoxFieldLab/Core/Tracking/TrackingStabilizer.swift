@@ -1,315 +1,252 @@
 import Foundation
 import simd
 
-@MainActor
-final class TrackingStabilizer {
-    var parameters: StabilizerParameters
+/// A result belongs to a sensor event. Sampling a pose for display never emits an event.
+enum TrackingDecision: String, Sendable, Codable {
+    case acquired, corrected, reacquired, yawRejected, turnConfirmed, missed, removed, ignored, outlier
+}
 
-    private var state: StabilizedTrackedState
-    private var hasEverTracked = false
-    private var predictedPosition = SIMD3<Float>.zero
-    private var estimatedVelocity = SIMD3<Float>.zero
-    private var lastObservationTimestamp: TimeInterval?
-    private var lastPredictionTimestamp: TimeInterval?
-    private var lastDeadbandEventTimestamp: TimeInterval?
-    private var lastYawRejectEventTimestamp: TimeInterval?
+/// One active object. All times must be in the same monotonic time domain.
+/// The corrected state lives at the last valid measurement, never at render time.
+/// A value snapshot can therefore be sampled repeatedly and used as a replay checkpoint.
+struct TrackingStabilizer: Sendable {
+    var parameters: StabilizerParameters
+    private var kind: TrackedObjectKind = .box
+    private var last: RawTrackedObservation?
+    private var eventTime = -Double.infinity
+    private var wasRemoved = false
+    private var missing = false
+    private var cadence = 1.0 / 30
+    private var position = SIMD3<Float>.zero
+    private var velocity = SIMD3<Float>.zero
+    private var display = matrix_identity_float4x4
+    private var motion: Float = 0
+    private var pendingJump: RawTrackedObservation?
+    private var turnCandidate: (yaw: Float, start: TimeInterval)?
 
     init(parameters: StabilizerParameters = .defaults) {
         self.parameters = parameters
-        state = .notSeen(kind: .box)
     }
 
-    func reset(for kind: TrackedObjectKind) {
-        hasEverTracked = false
-        predictedPosition = .zero
-        estimatedVelocity = .zero
-        lastObservationTimestamp = nil
-        lastPredictionTimestamp = nil
-        lastDeadbandEventTimestamp = nil
-        lastYawRejectEventTimestamp = nil
-        state = .notSeen(kind: kind)
+    mutating func reset(for kind: TrackedObjectKind) {
+        self = TrackingStabilizer(parameters: parameters)
+        self.kind = kind
     }
 
-    func advance(rawObservation: RawTrackedObservation?, now: TimeInterval) -> TrackingStepResult {
-        if let rawObservation, rawObservation.isCurrentlyDetected {
-            return advanceWithObservation(rawObservation, now: now)
-        }
+    var activeID: UUID? { wasRemoved ? nil : last?.observationID }
+    var lastSourceTime: TimeInterval? { last?.timestamp }
 
-        return advanceWithoutObservation(now: now)
+    /// Allow several normal inter-sample intervals, but never trust a silent stream indefinitely.
+    private var staleAfter: TimeInterval { min(0.25, max(0.1, cadence * 2.5)) }
+
+    private func lifecycle(at time: TimeInterval) -> TrackingLifecycleState {
+        guard let last else { return .notSeen }
+        let age = time - last.timestamp
+        if wasRemoved || age > parameters.temporaryLossDuration { return .lost }
+        return missing || age > staleAfter ? .temporarilyLost : .tracked
     }
 
-    private func advanceWithObservation(
-        _ rawObservation: RawTrackedObservation,
-        now: TimeInterval
-    ) -> TrackingStepResult {
-        if state.kind != rawObservation.kind {
-            reset(for: rawObservation.kind)
+    @discardableResult
+    mutating func remove(id: UUID, at time: TimeInterval) -> TrackingDecision {
+        guard time.isFinite, time >= eventTime, id == activeID else { return .ignored }
+        eventTime = time
+        wasRemoved = true
+        pendingJump = nil
+        turnCandidate = nil
+        return .removed
+    }
+
+    @discardableResult
+    mutating func miss(at time: TimeInterval) -> TrackingDecision {
+        guard time.isFinite, time >= eventTime, activeID != nil else { return .ignored }
+        eventTime = time
+        pendingJump = nil
+        turnCandidate = nil
+        guard !missing else { return .ignored }
+        missing = true
+        return .missed
+    }
+
+    @discardableResult
+    mutating func ingest(_ input: RawTrackedObservation) -> TrackingDecision {
+        let time = input.timestamp
+        guard time.isFinite, time >= eventTime else { return .ignored }
+        if !input.isCurrentlyDetected {
+            guard input.observationID == activeID else { return .ignored }
+            return miss(at: time)
         }
+        // At a tied timestamp, tracking loss or removal wins over a pose.
+        guard time > eventTime, input.isUsable else { return .ignored }
+        let status = lifecycle(at: time)
+        let same = input.observationID == activeID && input.kind == kind
+        guard same || status == .lost || status == .notSeen else { return .ignored }
 
-        let previousState = state.trackingState
-        var events: [TrackingEvent] = []
-
-        let rawPosition = rawObservation.rawWorldTransform.translation
-        let rawYaw = normalizeAngle(rawObservation.rawWorldTransform.yawRadians)
-
-        if hasEverTracked == false || state.trackingState == .notSeen {
-            predictedPosition = rawPosition
-            estimatedVelocity = .zero
-            lastObservationTimestamp = now
-            lastPredictionTimestamp = now
-
-            let displayTransform = rawObservation.kind == .phone
-                ? rawObservation.rawWorldTransform.replacingTranslation(rawPosition)
-                : simd_float4x4.worldUp(position: rawPosition, yaw: rawYaw)
-            hasEverTracked = true
-            state = StabilizedTrackedState(
-                kind: rawObservation.kind,
-                timestamp: now,
-                rawWorldTransform: rawObservation.rawWorldTransform,
-                displayWorldTransform: displayTransform,
-                rawBoundingBoxCenter: rawObservation.rawBoundingBoxCenter,
-                rawBoundingBoxExtent: rawObservation.rawBoundingBoxExtent,
-                trackingState: .tracked,
-                lastSeenTimestamp: now
-            )
-            events.append(
-                TrackingEvent(
-                    timestamp: now,
-                    title: "First Detection",
-                    detail: "First raw observation entered the tracking pipeline."
-                )
-            )
-            events.append(stateTransitionEvent(from: previousState, to: .tracked, at: now))
-            return makeStepResult(now: now, events: events)
-        }
-
-        let filteredPosition = filteredPredictedPosition(
-            measurement: rawPosition,
-            now: now
-        )
-        let previousDisplayPosition = state.displayWorldTransform.translation
-        let positionDelta = filteredPosition - previousDisplayPosition
-        let nextDisplayPosition: SIMD3<Float>
-
-        if simd_length(positionDelta) > parameters.positionDeadbandMeters {
-            nextDisplayPosition = previousDisplayPosition + positionDelta * parameters.positionLerpFactor
-        } else {
-            nextDisplayPosition = previousDisplayPosition
-            if shouldEmit(now: now, lastTimestamp: &lastDeadbandEventTimestamp) {
-                events.append(
-                    TrackingEvent(
-                        timestamp: now,
-                        title: "Deadband Suppressed",
-                        detail: String(
-                            format: "Position delta %.4fm stayed under %.4fm.",
-                            simd_length(positionDelta),
-                            parameters.positionDeadbandMeters
-                        )
-                    )
-                )
+        let dt = time - (last?.timestamp ?? time)
+        let acquired = !same || last == nil
+        var resetMotion = acquired || status == .lost || dt > 0.16
+        // A single implausible jump must not create a velocity impulse. Relock
+        // immediately if a second independent sample corroborates the new pose.
+        if !resetMotion {
+            let delta = simd_distance(input.rawWorldTransform.translation, position + velocity * Float(dt))
+            if delta > 0.04 + 2.5 * Float(dt) {
+                let confirmed = pendingJump.map {
+                    simd_distance(input.rawWorldTransform.translation, $0.rawWorldTransform.translation) <
+                        0.04 + Float(time - $0.timestamp) * 2.5
+                } ?? false
+                if !confirmed {
+                    pendingJump = input
+                    eventTime = time
+                    return .outlier
+                }
+                resetMotion = true
             }
         }
+        pendingJump = nil
+        kind = input.kind
+        last = input
+        eventTime = time
+        missing = false
+        wasRemoved = false
 
-        let previousDisplayYaw = state.displayWorldTransform.yawRadians
-        let yawDelta = shortestAngleDifference(from: previousDisplayYaw, to: rawYaw)
-        let nextDisplayYaw: Float
+        if resetMotion {
+            cadence = 1.0 / 30
+            position = input.rawWorldTransform.translation
+            velocity = .zero
+            motion = 0
+            turnCandidate = nil
+            display = preservesTilt ? input.rawWorldTransform :
+                .worldUp(position: position, yaw: input.rawWorldTransform.yawRadians)
+            return acquired ? .acquired : .reacquired
+        }
 
-        if abs(yawDelta) <= parameters.yawFlipThresholdRadians {
-            nextDisplayYaw = normalizeAngle(previousDisplayYaw + yawDelta * parameters.yawLerpFactor)
-        } else {
-            nextDisplayYaw = previousDisplayYaw
-            if shouldEmit(now: now, lastTimestamp: &lastYawRejectEventTimestamp) {
-                events.append(
-                    TrackingEvent(
-                        timestamp: now,
-                        title: "Yaw Flip Rejected",
-                        detail: String(
-                            format: "Rejected %.1f° yaw jump beyond %.1f° threshold.",
-                            radiansToDegrees(abs(yawDelta)),
-                            radiansToDegrees(parameters.yawFlipThresholdRadians)
-                        )
-                    )
-                )
+        if status == .tracked { cadence += 0.15 * (dt - cadence) }
+        let seconds = Float(dt)
+        let nextPosition = correctPosition(input.rawWorldTransform.translation, dt: seconds)
+        let decision = correctOrientation(input.rawWorldTransform, dt: seconds, at: time)
+        display = display.replacingTranslation(nextPosition)
+        return status == .temporarilyLost && decision == .corrected ? .reacquired : decision
+    }
+
+    /// The lead setting is a horizon, not a fixed offset added to every measurement.
+    /// At the sensor timestamp the output is exactly the corrected pose. Through
+    /// a gap, velocity decays and displacement is capped against the last *raw* pose.
+    func sample(at time: TimeInterval) -> StabilizedTrackedState {
+        guard let last, time.isFinite, time >= last.timestamp else { return .notSeen(kind: kind) }
+        let age = Float(time - last.timestamp)
+        let horizon = Float(parameters.predictionLeadTime)
+        let linear = horizon * 0.35
+        let tail = horizon - linear
+        let lead = age <= linear ? age : linear + (tail > 0 ? tail * (1 - exp(-(age - linear) / tail)) : 0)
+        let raw = last.rawWorldTransform.translation
+        let predicted = display.translation + velocity * (lead * motion)
+        let bounded = raw + limit(predicted - raw, length: parameters.maxPredictionStepMeters)
+        return StabilizedTrackedState(
+            kind: kind, timestamp: time, rawWorldTransform: last.rawWorldTransform,
+            displayWorldTransform: display.replacingTranslation(bounded),
+            rawBoundingBoxCenter: last.rawBoundingBoxCenter,
+            rawBoundingBoxExtent: last.rawBoundingBoxExtent,
+            trackingState: lifecycle(at: time), lastSeenTimestamp: last.timestamp
+        )
+    }
+
+    private var preservesTilt: Bool { kind == .phone || parameters.fullOrientation }
+
+    /// Gains are specified at 30 Hz. Convert smoothing weights to the actual
+    /// interval and raise bandwidth on coherent motion instead of amplifying jitter.
+    private mutating func correctPosition(_ measured: SIMD3<Float>, dt: Float) -> SIMD3<Float> {
+        let prior = position + velocity * dt
+        let residual = measured - prior
+        let noise = max(parameters.positionDeadbandMeters, 0.001)
+        let speedWeight = max(motion * exp(-dt * 5), ramp(simd_length(velocity), 0.03, 0.11))
+        let innovationWeight = ramp(simd_length(residual), noise * 2.5, noise * 6)
+        let response = max(speedWeight, innovationWeight)
+        let nominalAlpha = mix(parameters.predictionAlpha, 0.79, response)
+        let alpha = weight(nominalAlpha, dt: dt)
+        let beta = min(1.2 * alpha, mix(parameters.predictionBeta, 0.37, response) *
+                       pow(alpha / max(nominalAlpha, 0.001), 2))
+        position = prior + residual * alpha
+        velocity = limit(velocity + residual * (beta / max(dt, 0.0005)), length: 3)
+        motion = max(speedWeight, ramp(simd_length(velocity), 0.03, 0.11))
+
+        let previous = display.translation
+        let projected = previous + velocity * (motion * dt)
+        let delta = position - projected
+        // A soft deadband converges at rest, unlike a hold that locks in the first noisy sample.
+        let quiet = parameters.positionDeadbandMeters > 0 ?
+            min(1, simd_length(delta) / parameters.positionDeadbandMeters) : 1
+        let minGain = parameters.positionLerpFactor * (0.35 + 0.65 * quiet)
+        return projected + delta * weight(mix(minGain, 0.94, response), dt: dt)
+    }
+
+    private mutating func correctOrientation(_ raw: simd_float4x4, dt: Float,
+                                             at time: TimeInterval) -> TrackingDecision {
+        if preservesTilt {
+            let from = simd_quatf(display)
+            let to = simd_quatf(raw)
+            let angle = 2 * acos(min(1, abs(simd_dot(from.vector, to.vector))))
+            let gain = mix(parameters.yawLerpFactor, 0.9, ramp(angle, 0.035, 0.25))
+            display = simd_float4x4(simd_slerp(from, to, weight(gain, dt: dt)))
+            return .corrected
+        }
+
+        let yaw = raw.yawRadians
+        let previous = display.yawRadians
+        let delta = shortestAngleDifference(from: previous, to: yaw)
+        if abs(delta) > parameters.yawFlipThresholdRadians {
+            // Reject the isolated symmetry flips seen on a rectangular reference.
+            // Sustained, consistent observations must eventually win over old yaw.
+            if let candidate = turnCandidate,
+               abs(shortestAngleDifference(from: candidate.yaw, to: yaw)) < .pi / 8 {
+                if time - candidate.start >= 0.48 {
+                    display = .worldUp(position: .zero, yaw: yaw)
+                    turnCandidate = nil
+                    return .turnConfirmed
+                }
+            } else {
+                turnCandidate = (yaw, time)
             }
+            return .yawRejected
         }
-
-        let displayWorldTransform = rawObservation.kind == .phone
-            ? rawObservation.rawWorldTransform.replacingTranslation(nextDisplayPosition)
-            : simd_float4x4.worldUp(position: nextDisplayPosition, yaw: nextDisplayYaw)
-
-        state = StabilizedTrackedState(
-            kind: rawObservation.kind,
-            timestamp: now,
-            rawWorldTransform: rawObservation.rawWorldTransform,
-            displayWorldTransform: displayWorldTransform,
-            rawBoundingBoxCenter: rawObservation.rawBoundingBoxCenter,
-            rawBoundingBoxExtent: rawObservation.rawBoundingBoxExtent,
-            trackingState: .tracked,
-            lastSeenTimestamp: now
-        )
-
-        if previousState == .temporarilyLost {
-            events.append(
-                TrackingEvent(
-                    timestamp: now,
-                    title: "Reacquired",
-                    detail: "Object returned during the temporary-loss freeze window."
-                )
-            )
-        }
-
-        if previousState != .tracked {
-            events.append(stateTransitionEvent(from: previousState, to: .tracked, at: now))
-        }
-
-        return makeStepResult(now: now, events: events)
+        turnCandidate = nil
+        let gain = mix(parameters.yawLerpFactor, 0.92, ramp(abs(delta), 0.035, 0.22))
+        display = .worldUp(position: .zero, yaw: previous + delta * weight(gain, dt: dt))
+        return .corrected
     }
+}
 
-    private func advanceWithoutObservation(now: TimeInterval) -> TrackingStepResult {
-        let previousState = state.trackingState
-        var events: [TrackingEvent] = []
+private func limit(_ v: SIMD3<Float>, length: Float) -> SIMD3<Float> {
+    let magnitude = simd_length(v)
+    return magnitude > length && magnitude > 0 ? v * (length / magnitude) : v
+}
 
-        switch state.trackingState {
-        case .notSeen:
-            break
-        case .tracked, .temporarilyLost:
-            let elapsedSinceLastSeen = now - (state.lastSeenTimestamp ?? now)
-            let nextLifecycle: TrackingLifecycleState = elapsedSinceLastSeen <= parameters.temporaryLossDuration
-                ? .temporarilyLost
-                : .lost
-            let predictedDisplayTransform = nextLifecycle == .temporarilyLost
-                ? transformPredictedThroughLoss(now: now)
-                : state.displayWorldTransform
+private func weight(_ gain: Float, dt: Float) -> Float {
+    1 - pow(1 - gain, dt * 30)
+}
 
-            state = StabilizedTrackedState(
-                kind: state.kind,
-                timestamp: now,
-                rawWorldTransform: state.rawWorldTransform,
-                displayWorldTransform: predictedDisplayTransform,
-                rawBoundingBoxCenter: state.rawBoundingBoxCenter,
-                rawBoundingBoxExtent: state.rawBoundingBoxExtent,
-                trackingState: nextLifecycle,
-                lastSeenTimestamp: state.lastSeenTimestamp
-            )
+private func ramp(_ value: Float, _ low: Float, _ high: Float) -> Float {
+    let t = min(1, max(0, (value - low) / (high - low)))
+    return t * t * (3 - 2 * t)
+}
 
-            if previousState != nextLifecycle {
-                events.append(stateTransitionEvent(from: previousState, to: nextLifecycle, at: now))
-            }
-        case .lost:
-            state = StabilizedTrackedState(
-                kind: state.kind,
-                timestamp: now,
-                rawWorldTransform: state.rawWorldTransform,
-                displayWorldTransform: state.displayWorldTransform,
-                rawBoundingBoxCenter: state.rawBoundingBoxCenter,
-                rawBoundingBoxExtent: state.rawBoundingBoxExtent,
-                trackingState: .lost,
-                lastSeenTimestamp: state.lastSeenTimestamp
-            )
-        }
+private func mix(_ from: Float, _ to: Float, _ fraction: Float) -> Float {
+    from + (to - from) * fraction
+}
 
-        return makeStepResult(now: now, events: events)
-    }
-
-    private func filteredPredictedPosition(
-        measurement: SIMD3<Float>,
-        now: TimeInterval
-    ) -> SIMD3<Float> {
-        let deltaTime = clampedDeltaTime(since: lastObservationTimestamp, now: now)
-        let predicted = predictedPosition + estimatedVelocity * Float(deltaTime)
-        let residual = measurement - predicted
-
-        predictedPosition = predicted + residual * parameters.predictionAlpha
-        estimatedVelocity += residual * (parameters.predictionBeta / max(Float(deltaTime), 0.001))
-        lastObservationTimestamp = now
-        lastPredictionTimestamp = now
-
-        let leadOffset = clampedVector(
-            estimatedVelocity * Float(parameters.predictionLeadTime),
-            maxLength: parameters.maxPredictionStepMeters
-        )
-        return predictedPosition + leadOffset
-    }
-
-    private func transformPredictedThroughLoss(now: TimeInterval) -> simd_float4x4 {
-        let deltaTime = clampedDeltaTime(since: lastPredictionTimestamp, now: now)
-        lastPredictionTimestamp = now
-
-        let step = clampedVector(
-            estimatedVelocity * Float(deltaTime),
-            maxLength: parameters.maxPredictionStepMeters
-        )
-        predictedPosition += step
-
-        return state.displayWorldTransform.replacingTranslation(predictedPosition)
-    }
-
-    private func clampedDeltaTime(since timestamp: TimeInterval?, now: TimeInterval) -> TimeInterval {
-        min(max(now - (timestamp ?? now), 1.0 / 120.0), 0.25)
-    }
-
-    private func clampedVector(_ vector: SIMD3<Float>, maxLength: Float) -> SIMD3<Float> {
-        let length = simd_length(vector)
-        guard length > maxLength, length > 0 else {
-            return vector
-        }
-
-        return vector / length * maxLength
-    }
-
-    private func makeStepResult(now: TimeInterval, events: [TrackingEvent]) -> TrackingStepResult {
-        let rawPosition = state.rawWorldTransform.translation
-        let displayPosition = state.displayWorldTransform.translation
-        let rawYawDegrees = radiansToDegrees(state.rawWorldTransform.yawRadians)
-        let displayYawDegrees = radiansToDegrees(state.displayWorldTransform.yawRadians)
-
-        let snapshot = TrackingDebugSnapshot(
-            rawPosition: rawPosition,
-            displayPosition: displayPosition,
-            rawYawDegrees: rawYawDegrees,
-            displayYawDegrees: displayYawDegrees,
-            rawDisplayPositionDeltaMeters: simd_length(rawPosition - displayPosition),
-            rawDisplayYawDeltaDegrees: radiansToDegrees(
-                abs(shortestAngleDifference(
-                    from: state.displayWorldTransform.yawRadians,
-                    to: state.rawWorldTransform.yawRadians
-                ))
-            ),
-            lastSeenAgeSeconds: state.lastSeenTimestamp.map { now - $0 },
-            lifecycleState: state.trackingState,
-            activeScenarioName: "",
-            isSyntheticInput: false,
-            fieldOpacity: 0,
-            replayElapsedSeconds: nil
-        )
-
-        return TrackingStepResult(state: state, debugSnapshot: snapshot, events: events)
-    }
-
-    private func stateTransitionEvent(
-        from oldState: TrackingLifecycleState,
-        to newState: TrackingLifecycleState,
-        at timestamp: TimeInterval
-    ) -> TrackingEvent {
-        TrackingEvent(
-            timestamp: timestamp,
-            title: "State Transition",
-            detail: "\(oldState.label) -> \(newState.label)"
-        )
-    }
-
-    private func shouldEmit(now: TimeInterval, lastTimestamp: inout TimeInterval?) -> Bool {
-        let minimumInterval: TimeInterval = 0.75
-        guard let previousTimestamp = lastTimestamp else {
-            lastTimestamp = now
-            return true
-        }
-
-        guard now - previousTimestamp >= minimumInterval else {
-            return false
-        }
-
-        lastTimestamp = now
-        return true
+extension RawTrackedObservation {
+    /// Reject non-rigid transforms before passing them to quaternion math.
+    var isUsable: Bool {
+        let t = rawWorldTransform
+        guard timestamp.isFinite, t.columns.0.w == 0, t.columns.1.w == 0,
+              t.columns.2.w == 0, t.columns.3.w == 1,
+              simd_length(t.translation) < 10_000,
+              simd_length(rawBoundingBoxCenter) < 100,
+              rawBoundingBoxExtent.min() > 0, simd_length(rawBoundingBoxExtent) < 100
+        else { return false }
+        let x = SIMD3(t.columns.0.x, t.columns.0.y, t.columns.0.z)
+        let y = SIMD3(t.columns.1.x, t.columns.1.y, t.columns.1.z)
+        let z = SIMD3(t.columns.2.x, t.columns.2.y, t.columns.2.z)
+        return abs(simd_length_squared(x) - 1) < 0.002 &&
+            abs(simd_length_squared(y) - 1) < 0.002 &&
+            abs(simd_dot(x,y)) < 0.002 && simd_distance(simd_cross(x,y), z) < 0.002
     }
 }

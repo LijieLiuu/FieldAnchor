@@ -220,11 +220,12 @@ struct FieldAttachmentSpec: Sendable {
     )
 }
 
-struct StabilizerParameters: Sendable {
+struct StabilizerParameters: Sendable, Equatable, Codable {
+    var fullOrientation = false
     var positionLerpFactor: Float = 0.18
     var positionDeadbandMeters: Float = 0.003
     var predictionAlpha: Float = 0.36
-    var predictionBeta: Float = 0.12
+    var predictionBeta: Float = 0.045
     var predictionLeadTime: TimeInterval = 0.08
     var maxPredictionStepMeters: Float = 0.045
     var yawLerpFactor: Float = 0.16
@@ -261,7 +262,7 @@ enum StabilizerPreset: String, CaseIterable, Identifiable {
                 positionLerpFactor: 0.12,
                 positionDeadbandMeters: 0.0045,
                 predictionAlpha: 0.24,
-                predictionBeta: 0.07,
+                predictionBeta: 0.025,
                 predictionLeadTime: 0.06,
                 maxPredictionStepMeters: 0.030,
                 yawLerpFactor: 0.10,
@@ -273,7 +274,7 @@ enum StabilizerPreset: String, CaseIterable, Identifiable {
                 positionLerpFactor: 0.32,
                 positionDeadbandMeters: 0.0015,
                 predictionAlpha: 0.50,
-                predictionBeta: 0.18,
+                predictionBeta: 0.075,
                 predictionLeadTime: 0.10,
                 maxPredictionStepMeters: 0.060,
                 yawLerpFactor: 0.28,

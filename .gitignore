@@ -2,3 +2,8 @@
 .derivedData/
 xcuserdata/
 *.xcuserstate
+.build/
+.swiftpm/
+.local/
+DerivedData/
+*.xcresult

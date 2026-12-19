@@ -204,7 +204,7 @@ struct RootView: View {
                     )
 
                     parameterRow(
-                        title: "Kalman Alpha",
+                        title: "Position gain (α)",
                         value: predictionAlphaBinding,
                         formattedValue: String(format: "%.2f", appModel.stabilizerParameters.predictionAlpha),
                         range: 0.05...0.8,
@@ -212,7 +212,7 @@ struct RootView: View {
                     )
 
                     parameterRow(
-                        title: "Kalman Beta",
+                        title: "Velocity gain (β)",
                         value: predictionBetaBinding,
                         formattedValue: String(format: "%.2f", appModel.stabilizerParameters.predictionBeta),
                         range: 0.01...0.4,
@@ -220,7 +220,7 @@ struct RootView: View {
                     )
 
                     parameterRow(
-                        title: "Prediction Lead",
+                        title: "Prediction horizon",
                         value: predictionLeadBinding,
                         formattedValue: String(format: "%.2fs", appModel.stabilizerParameters.predictionLeadTime),
                         range: 0.0...0.2,
@@ -228,7 +228,7 @@ struct RootView: View {
                     )
 
                     parameterRow(
-                        title: "Max Prediction Step",
+                        title: "Prediction distance limit",
                         value: maxPredictionStepBinding,
                         formattedValue: String(format: "%.3fm", appModel.stabilizerParameters.maxPredictionStepMeters),
                         range: 0.005...0.12,
@@ -252,7 +252,7 @@ struct RootView: View {
                     )
 
                     parameterRow(
-                        title: "Loss Freeze",
+                        title: "Loss timeout",
                         value: temporaryLossBinding,
                         formattedValue: String(format: "%.2fs", appModel.stabilizerParameters.temporaryLossDuration),
                         range: 0.1...2.0,

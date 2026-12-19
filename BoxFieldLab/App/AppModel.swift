@@ -60,7 +60,7 @@ final class AppModel: ObservableObject {
     private lazy var objectTrackingInputSource = ObjectTrackingInputSource(trackingCoordinator: trackingCoordinator)
     private let manualInputSource = ManualScriptedInputSource()
     private let replayInputSource = ReplayScenarioInputSource()
-    private let trackingStabilizer: TrackingStabilizer
+    private var trackingStabilizer: TrackingStabilizer
     private let fieldRenderer = FieldRenderer()
 
     private var immersiveSpaceOpened = false
@@ -243,7 +243,8 @@ final class AppModel: ObservableObject {
         }
 
         let rawObservation = await currentRawObservation(at: now)
-        let stepResult = trackingStabilizer.advance(rawObservation: rawObservation, now: now)
+        let decision = rawObservation.map { trackingStabilizer.ingest($0) } ?? trackingStabilizer.miss(at: now)
+        let stepResult = summarize(trackingStabilizer.sample(at: now), decision: decision)
         stabilizedState = stepResult.state
 
         fieldRenderer.update(
@@ -263,6 +264,31 @@ final class AppModel: ObservableObject {
             fieldOpacity: fieldRenderer.currentOpacity
         )
         metricsSnapshot = makeMetricsSnapshot()
+    }
+
+    private func summarize(_ state: StabilizedTrackedState, decision: TrackingDecision) -> TrackingStepResult {
+        let now = state.timestamp
+        let raw = state.rawWorldTransform
+        let display = state.displayWorldTransform
+        var events: [TrackingEvent] = []
+        if state.trackingState != stabilizedState.trackingState {
+            events.append(TrackingEvent(timestamp: now, title: "State Transition",
+                detail: "\(stabilizedState.trackingState.label) -> \(state.trackingState.label)"))
+        }
+        if decision == .yawRejected || decision == .outlier {
+            let title = decision == .outlier ? "Position Jump Rejected" : "Yaw Flip Rejected"
+            events.append(TrackingEvent(timestamp: now, title: title, detail: "Waiting for consistent observations."))
+        }
+        let snapshot = TrackingDebugSnapshot(
+            rawPosition: raw.translation, displayPosition: display.translation,
+            rawYawDegrees: radiansToDegrees(raw.yawRadians), displayYawDegrees: radiansToDegrees(display.yawRadians),
+            rawDisplayPositionDeltaMeters: simd_distance(raw.translation, display.translation),
+            rawDisplayYawDeltaDegrees: abs(radiansToDegrees(shortestAngleDifference(from: raw.yawRadians, to: display.yawRadians))),
+            lastSeenAgeSeconds: state.lastSeenTimestamp.map { now - $0 }, lifecycleState: state.trackingState,
+            activeScenarioName: selectedScenario.label, isSyntheticInput: inputMode.isSynthetic,
+            fieldOpacity: fieldRenderer.currentOpacity, replayElapsedSeconds: replayPlaybackState.elapsedSeconds
+        )
+        return TrackingStepResult(state: state, debugSnapshot: snapshot, events: events)
     }
 
     private func currentRawObservation(at now: TimeInterval) async -> RawTrackedObservation? {
