@@ -121,7 +121,7 @@ struct TakeMovie: Sendable {
 
     @available(macOS 26.0, visionOS 26.0, *)
     private func render(_ frame: ReplayFrame, camera: StageCamera, eye: StageCamera.Eye,
-                        pool: CVMutablePixelBuffer.Pool) throws -> CVReadOnlyPixelBuffer {
+                        backdrop: StagePainter.Backdrop, pool: CVMutablePixelBuffer.Pool) throws -> CVReadOnlyPixelBuffer {
         var buffer = try pool.makeMutablePixelBuffer()
         try buffer.accessUnsafeMutableRawPlaneBytes { planes in
             guard let plane = planes.first, let address = plane.bytes.baseAddress,
@@ -133,7 +133,7 @@ struct TakeMovie: Sendable {
             context.scaleBy(x: 1, y: -1)
             let renderer = StagePainter(context, size: CGSize(width: width, height: height),
                                         camera: camera, eye: eye, frame: frame, parameters: replay.parameters)
-            renderer.draw()
+            renderer.draw(backdrop: backdrop)
             // Keep stereo footage free of flat HUD graphics at infinity.
             if format == .standard { renderer.drawCaptions(take: replay.take) }
         }
@@ -182,17 +182,22 @@ struct TakeMovie: Sendable {
         let endTime = Self.timestamp(take.duration)
         let frames = Int(CMTimeConvertScale(endTime, timescale: Self.fps,
                                             method: .roundTowardPositiveInfinity).value)
+        // The floor grid has stereo disparity. Each eye reuses its own image.
+        let primary = StagePainter.Backdrop()
+        let right = StagePainter.Backdrop()
         for i in 0..<frames {
             try Task.checkCancellation()
             let pts = CMTime(value: Int64(i), timescale: Self.fps)
             let frame = replay.sample(at: (pts.seconds * 1_000_000).rounded() / 1_000_000)
             if let mono {
-                let pixels = try autoreleasepool { try render(frame, camera: camera, eye: .center, pool: pool) }
+                let pixels = try autoreleasepool {
+                    try render(frame, camera: camera, eye: .center, backdrop: primary, pool: pool)
+                }
                 try await mono.append(pixels, with: pts)
             } else if let stereo {
                 let buffers = try autoreleasepool {
-                    let l = try render(frame, camera: camera, eye: .left, pool: pool)
-                    let r = try render(frame, camera: camera, eye: .right, pool: pool)
+                    let l = try render(frame, camera: camera, eye: .left, backdrop: primary, pool: pool)
+                    let r = try render(frame, camera: camera, eye: .right, backdrop: right, pool: pool)
                     return [
                         CMTaggedDynamicBuffer(tags: [.videoLayerID(0), .stereoView(.leftEye)], content: l),
                         CMTaggedDynamicBuffer(tags: [.videoLayerID(1), .stereoView(.rightEye)], content: r)

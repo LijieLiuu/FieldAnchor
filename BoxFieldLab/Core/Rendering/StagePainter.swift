@@ -1,6 +1,7 @@
 import CoreGraphics
 import CoreText
 import Foundation
+import Synchronization
 import simd
 
 struct StageOptions: Sendable {
@@ -14,7 +15,9 @@ struct StageOptions: Sendable {
 /// A single renderer for the interactive diagnostic viewport and movie export.
 /// Draw in logical top-left coordinates. Orthogonal HUD graphics sit at zero disparity.
 struct StagePainter {
-    let context: CGContext
+    private var context: CGContext
+    private let camera: StageCamera
+    private let eye: StageCamera.Eye
     let size: CGSize
     let projection: StageCamera.Projection
     let unit: CGFloat
@@ -25,6 +28,8 @@ struct StagePainter {
     init(_ context: CGContext, size: CGSize, camera: StageCamera, eye: StageCamera.Eye = .center,
          frame: ReplayFrame, parameters: StabilizerParameters, options: StageOptions = .init()) {
         self.context = context
+        self.camera = camera
+        self.eye = eye
         self.size = size
         self.projection = camera.projection(in: size, eye: eye)
         self.unit = max(0.1, min(size.width / 800, size.height / 450))
@@ -38,13 +43,73 @@ struct StagePainter {
                 blue: CGFloat(rgb & 255) / 255, alpha: alpha)
     }
 
-    func draw() {
-        context.saveGState()
-        defer { context.restoreGState() }
+    /// One bitmap per preview or export eye. During a drag or live resize,
+    /// draw directly until the same projection is requested twice in a row.
+    final class Backdrop: Sendable {
+        private struct Key: Equatable {
+            let camera: StageCamera
+            let eye: StageCamera.Eye
+            let size: CGSize
+            let scale: CGFloat
+            let flipped: Bool
+        }
+
+        private let last = Mutex<(key: Key?, image: CGImage?)>((nil, nil))
+
+        func image(for painter: StagePainter, scale: CGFloat) -> CGImage? {
+            let key = Key(camera: painter.camera, eye: painter.eye, size: painter.size, scale: scale,
+                          flipped: painter.context.ctm.d < 0)
+            return last.withLock { slot in
+                guard slot.key == key else {
+                    slot = (key, nil)
+                    return nil
+                }
+                if let image = slot.image { return image }
+
+                // Keep the bitmap at native scale, capped at 16 MiB. Fall back
+                // to vector drawing instead of resampling a fractional pixel.
+                let w = key.size.width * scale
+                let h = key.size.height * scale
+                guard scale > 0, w > 0, h > 0, w.rounded() == w, h.rounded() == h,
+                      w * h <= 4_194_304,
+                      let bitmap = CGContext(data: nil, width: Int(w), height: Int(h), bitsPerComponent: 8,
+                          bytesPerRow: Int(w) * 4, space: CGColorSpaceCreateDeviceRGB(),
+                          bitmapInfo: CGBitmapInfo.byteOrder32Little.rawValue | CGImageAlphaInfo.premultipliedFirst.rawValue)
+                else { return nil }
+                // Match the rasterizer's scan direction, including gradient rounding.
+                if key.flipped { bitmap.translateBy(x: 0, y: h) }
+                bitmap.scaleBy(x: scale, y: key.flipped ? -scale : scale)
+                var background = painter
+                background.context = bitmap
+                background.prepareContext()
+                background.backdrop()
+                slot.image = bitmap.makeImage()
+                return slot.image
+            }
+        }
+    }
+
+    private func prepareContext() {
         context.clip(to: CGRect(origin: .zero, size: size))
         context.setLineCap(.round)
         context.setLineJoin(.round)
-        backdrop()
+    }
+
+    func draw(backdrop cache: Backdrop? = nil, scale pixelScale: CGFloat = 1) {
+        context.saveGState()
+        defer { context.restoreGState() }
+        prepareContext()
+        if let image = cache?.image(for: self, scale: pixelScale) {
+            context.saveGState()
+            if context.ctm.d < 0 {
+                context.translateBy(x: 0, y: size.height)
+                context.scaleBy(x: 1, y: -1)
+            }
+            context.draw(image, in: CGRect(origin: .zero, size: size))
+            context.restoreGState()
+        } else {
+            backdrop()
+        }
         let state = frame.state
         if state.lastSeenTimestamp == nil { return }
         let pose = state.displayWorldTransform
@@ -68,7 +133,7 @@ struct StagePainter {
         }
 
         if options.showRaw, state.trackingState == .tracked,
-           (state.correctionMM ?? 0) > 0.75 || (state.yawCorrectionDegrees ?? 0) > 0.6 {
+           (state.correctionMM ?? 0) > 0.75 || (state.angleCorrectionDegrees ?? 0) > 0.6 {
             wireframe(state.rawWorldTransform, color: ink(0xFF867B, 0.72), width: 1, dash: [4, 4])
         }
 
@@ -208,12 +273,17 @@ struct StagePainter {
         polygon(border, fill: ink(0xA199FF, 0.07), outline: ink(0xC3C7FF, 0.65))
     }
 
+    // Concurrent stroke/fill calls on separate bitmap contexts produced
+    // inconsistent edge pixels in the preview/export stress test. Serialize
+    // only path rasterization, leaving projection and image work independent.
+    private static let pathRasterizer = Mutex(())
+
     private func stroke(_ points: [CGPoint], _ color: CGColor, _ width: CGFloat) {
         context.beginPath()
         context.addLines(between: points)
         context.setStrokeColor(color)
         context.setLineWidth(unit * width)
-        context.strokePath()
+        Self.pathRasterizer.withLock { _ in context.strokePath() }
     }
 
     private func polygon(_ points: [CGPoint], fill: CGColor, outline: CGColor) {
@@ -223,7 +293,7 @@ struct StagePainter {
         context.setFillColor(fill)
         context.setStrokeColor(outline)
         context.setLineWidth(1.4 * unit)
-        context.drawPath(using: .fillStroke)
+        Self.pathRasterizer.withLock { _ in context.drawPath(using: .fillStroke) }
     }
 
     private func dot(_ point: CGPoint, radius: CGFloat, color: CGColor) {

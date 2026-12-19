@@ -37,7 +37,7 @@ enum Dipole {
 
 /// Rectified stereo rig with parallel optical axes and centered principal points.
 /// Encode any convergence adjustment in the file, never in the eye images.
-struct StageCamera: Sendable {
+struct StageCamera: Sendable, Equatable {
     enum Eye: Sendable { case center, left, right }
     static let horizontalFOV: Float = 54
     static let baselineMeters: Float = 0.012
