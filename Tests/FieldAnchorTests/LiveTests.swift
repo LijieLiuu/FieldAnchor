@@ -90,6 +90,22 @@ struct LiveTests {
         #expect(!live.recordingActive && live.recording == nil && live.notice != nil)
     }
 
+    @Test func aDeliveredPoseSlightlyAheadOfTheClockIsVisibleWithoutForecast() throws {
+        var clock = SensorClock()
+        var live = LiveTracking(parameters: .defaults)
+        for i in 0...90 {
+            let time = 1 + Double(i) / 90
+            let received = clock.time(sensor: time + 0.009, received: time)
+            let timestamp = try #require(received)
+            live.consume(.update(observation(timestamp, x: 0.3 * Float(time))))
+            let presented = live.sample(at: time + 0.005, relative: false)
+            #expect(presented.state.trackingState == .tracked)
+            #expect(presented.age == 0)
+            #expect(presented.state.displayWorldTransform == live.filter.sample(at: timestamp).displayWorldTransform)
+            #expect(live.filter.sample(at: time + 0.005).trackingState == .notSeen)
+        }
+    }
+
     @Test func clockIsAlignedOnceAndNeverRetimesDuplicates() throws {
         var clock = SensorClock()
         #expect(clock.time(sensor: .nan, received: 4) == nil)

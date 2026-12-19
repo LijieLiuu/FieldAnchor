@@ -16,6 +16,7 @@ final class TrackingCoordinator {
     }
     private(set) var phase = "Idle"
     private(set) var assets = ""
+    private(set) var warning: String?
     private(set) var authorization = "Not requested"
     private(set) var error: String?
     private(set) var mappedClock = false
@@ -42,8 +43,10 @@ final class TrackingCoordinator {
         phase = "Loading references"
         startup = Task { [weak self] in
             do {
-                let loaded = try await ReferenceObjectCatalog.load(kind: kind, highRate: highRate && kind != nil)
+                let catalog = try await ReferenceObjectCatalog.load(kind: kind, highRate: highRate && kind != nil)
                 guard let self, self.session === current, !Task.isCancelled else { return }
+                let loaded = catalog.objects
+                self.warning = catalog.skipped.isEmpty ? nil : catalog.skipped.joined(separator: " ")
                 self.assets = loaded.keys.map(\.label).sorted().joined(separator: ", ")
                 let required = ObjectTrackingProvider.requiredAuthorizations
                 self.phase = "Requesting world sensing"
@@ -138,6 +141,7 @@ final class TrackingCoordinator {
         current?.stop()
         phase = "Idle"
         assets = ""
+        warning = nil
         authorization = "Not requested"
         error = nil
         mappedClock = false

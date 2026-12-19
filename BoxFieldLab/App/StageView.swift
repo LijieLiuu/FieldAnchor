@@ -94,7 +94,7 @@ struct StageView: View {
                     }
                     Spacer(minLength: 0)
                     if options.showSection {
-                        Text(studio.probeHint ?? "Tap the violet section to place probes A and B")
+                        Text(studio.probeHint ?? instructions)
                             .font(StudioTheme.small).padding(8).background(.black.opacity(0.5), in: .capsule)
                     }
                     HStack(spacing: 8) {
@@ -121,6 +121,15 @@ struct StageView: View {
         .frame(minHeight: 290)
         .clipShape(RoundedRectangle(cornerRadius: 22))
         .overlay(RoundedRectangle(cornerRadius: 22).strokeBorder(StudioTheme.stroke))
+    }
+
+    private var instructions: String {
+        guard studio.frame.state.trackingState == .tracked else { return "Probes need a tracked pose" }
+        switch studio.options.probes.count {
+        case 0: return "Tap the violet section to place probe A"
+        case 1: return "Choose another point for probe B"
+        default: return studio.probeReplacementHint
+        }
     }
 
     private var orbit: some Gesture {
@@ -190,19 +199,22 @@ struct StatusBadge: View {
     let frame: ReplayFrame
     var body: some View {
         let state = frame.state.trackingState
+        let rejected = frame.decision == .outlier || frame.decision == .yawRejected
         let tint: Color = switch state {
-        case .tracked: StudioTheme.cyan
+        case .tracked: rejected ? StudioTheme.amber : StudioTheme.cyan
         case .temporarilyLost: StudioTheme.amber
         case .lost: StudioTheme.coral
         case .notSeen: StudioTheme.muted
         }
         let status = switch state {
+        case .tracked where frame.decision == .outlier: "Jump rejected"
+        case .tracked where frame.decision == .yawRejected: "Flip rejected"
         case .temporarilyLost: "Predicting"
         case .notSeen: "Searching"
         default: state.label
         }
         HStack(spacing: 7) {
-            Image(systemName: state == .tracked ? "checkmark.circle.fill" :
+            Image(systemName: state == .tracked ? (rejected ? "exclamationmark.triangle" : "checkmark.circle.fill") :
                     state == .lost ? "eye.slash" : "clock")
             Text(status).font(StudioTheme.body)
         }

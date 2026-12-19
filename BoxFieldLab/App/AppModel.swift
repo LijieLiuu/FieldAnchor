@@ -279,6 +279,10 @@ final class AppModel {
             StageCamera(focus: SpatialTake.stageOrigin + SIMD3(0, 0.06, 0), distance: 1.04)
     }
 
+    var probeReplacementHint: String {
+        nextPin == 0 ? "Tap to move A · Clear to start over" : "Tap to move B · Clear to start over"
+    }
+
     func pin(_ candidate: FieldProbe?) {
         guard frame.state.trackingState == .tracked, let candidate else {
             probeHint = "Choose a tracked point inside the section and away from the center."
@@ -306,7 +310,7 @@ final class AppModel {
             live.stopRecording(at: now)
         } else if live.recording != nil && !replace {
             replacingTake = true
-        } else if live.filter.sample(at: now).trackingState == .tracked {
+        } else if live.sample(at: now, relative: false).state.trackingState == .tracked {
             live.arm(at: now)
         } else {
             issue = "Wait for a tracked pose before starting a recording."

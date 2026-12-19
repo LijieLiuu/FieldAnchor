@@ -153,7 +153,10 @@ struct LiveTracking {
     }
 
     func sample(at now: Double, relative: Bool) -> ReplayFrame {
-        let pose = filter.sample(at: now)
+        // A delivered pose may be timestamped just ahead of this process's
+        // clock. Show it with zero forecast until the local clock catches up.
+        // Offline replay has no such exception to sensor-time causality.
+        let pose = filter.sample(at: max(now, filter.lastSourceTime ?? now))
         let state: StabilizedTrackedState
         if relative, let previewOrigin {
             let offset = SpatialTake.stageOrigin - previewOrigin

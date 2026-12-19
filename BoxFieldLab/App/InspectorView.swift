@@ -108,7 +108,7 @@ struct InspectorView: View {
                     }
                     Text(movie.format == .standard ? "H.264  ·  AVPlayer clock" : "Spatial MV-HEVC  ·  AVPlayer clock")
                         .foregroundStyle(StudioTheme.cyan).font(StudioTheme.small)
-                    Text(studio.originalVideo ? "The encoded image stays fixed. Metrics reflect the current filter." :
+                    Text(studio.originalVideo ? "Original at 30 fps. Metrics use the current filter at the exact playhead time." :
                             "AVPlayer drives the timeline. The inset shows the original movie as you adjust the filter.")
                         .foregroundStyle(StudioTheme.muted).fixedSize(horizontal: false, vertical: true)
                 } else {
@@ -165,6 +165,9 @@ struct InspectorView: View {
             Text(studio.space == .open ? studio.provider.phase : "Enter the space to start tracking.")
             Text("World sensing · \(studio.provider.authorization)").foregroundStyle(StudioTheme.muted)
             if !studio.provider.assets.isEmpty { Text(studio.provider.assets) }
+            if let warning = studio.provider.warning {
+                Text(warning).font(StudioTheme.small).foregroundStyle(StudioTheme.amber)
+            }
             if studio.provider.mappedClock { Text("Sensor clock aligned at first event").foregroundStyle(StudioTheme.amber) }
             if let problem = studio.provider.error {
                 Text(problem).foregroundStyle(StudioTheme.amber)
@@ -246,7 +249,7 @@ private struct Probes: View {
                 let probe = samples[index]
                 Text(String(format: "%@   %.3f    (%.2f, %.2f)", index == 0 ? "A" : "B",
                             probe.magnitude, probe.local.x, probe.local.y))
-                    .font(StudioTheme.mono).foregroundStyle(index == 0 ? StudioTheme.amber : .purple)
+                    .font(StudioTheme.mono).foregroundStyle(index == 0 ? StudioTheme.amber : Color(red: 0.79, green: 0.67, blue: 1))
             }
             if samples.count == 2 {
                 Text(String(format: "B − A   %+.3f", samples[1].magnitude - samples[0].magnitude))

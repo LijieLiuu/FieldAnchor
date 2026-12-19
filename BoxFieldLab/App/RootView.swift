@@ -344,8 +344,12 @@ private struct SpaceControls: View {
                         }
                     }
                 }.buttonStyle(StudioButton(compact: true))
-            } else if studio.isHardware {
+            }
+            if studio.isHardware {
                 HStack(spacing: 12) {
+                    if let error = studio.provider.error {
+                        Text(error).foregroundStyle(StudioTheme.amber)
+                    }
                     if let recorder = studio.live.recorder {
                         Text(String(format: "Recording   %.1f / 60 s", max(0, studio.frame.time - recorder.start)))
                             .monospacedDigit().foregroundStyle(StudioTheme.coral)
@@ -353,9 +357,8 @@ private struct SpaceControls: View {
                         Text("Waiting for the next pose…")
                     } else if let notice = studio.live.notice {
                         Text(notice).foregroundStyle(StudioTheme.amber)
-                    } else {
-                        Text(studio.provider.error ?? studio.provider.phase)
-                            .foregroundStyle(studio.provider.error == nil ? StudioTheme.muted : StudioTheme.amber)
+                    } else if studio.provider.error == nil {
+                        Text(studio.provider.phase).foregroundStyle(StudioTheme.muted)
                         if let hz = studio.metrics.sourceHz {
                             Text(String(format: "%.1f Hz", hz)).monospacedDigit()
                         }
