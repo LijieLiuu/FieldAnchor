@@ -104,6 +104,42 @@ struct MovieTests {
     }
 
     @available(macOS 26.0, *)
+    @Test @MainActor func playerCoalescesScrubsAndInvalidatesOldSeeks() async throws {
+        let replay = PreparedReplay(try shortTake())
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".mov")
+        defer { try? FileManager.default.removeItem(at: url) }
+        try await TakeMovie(replay, format: .standard, width: 640).write(to: url)
+        let file = ScopedFile(url)
+        let take = try await file.take()
+        let playback = MoviePlayback(file: file, duration: take.duration)
+        defer { playback.close() }
+        playback.seek(0.05)
+        await Task.yield()
+        for i in 0...100 { playback.seek(0.003 * Double(i)) }
+        #expect(abs(playback.time - 0.3) < 0.0001)
+        for _ in 0..<300 where playback.target != nil {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        #expect(!playback.failed)
+        #expect(playback.target == nil)
+        #expect(abs(playback.time - 0.3) < 0.001)
+        #expect(playback.issuedSeeks <= 2)
+        playback.setRate(0.5)
+        playback.play()
+        for _ in 0..<300 where playback.time < 0.32 { try await Task.sleep(for: .milliseconds(10)) }
+        playback.pause()
+        #expect(playback.time >= 0.32)
+        let held = playback.time
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(abs(playback.time - held) < 0.001)
+        playback.seek(0.2)
+        playback.close()
+        await Task.yield()
+        #expect(playback.player.currentItem == nil)
+        #expect(!playback.playing && playback.target == nil)
+    }
+
+    @available(macOS 26.0, *)
     @Test func interruptedMovieLeavesNoPartialFile() async throws {
         let replay = PreparedReplay(try shortTake())
         let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".mov")

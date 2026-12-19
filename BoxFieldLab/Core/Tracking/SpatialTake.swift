@@ -6,7 +6,7 @@ import simd
 /// Camera pixels, world origin, absolute timestamps and ARKit UUIDs are never encoded.
 struct SpatialTake: Codable, Sendable, Equatable {
     enum Source: String, Codable { case synthetic, arkit }
-    enum Event: String, Codable { case pose, unavailable, removed }
+    enum Event: String, Codable { case pose, unavailable, removed, end }
 
     struct Pose: Codable, Sendable, Equatable {
         let position: SIMD3<Float>
@@ -102,7 +102,8 @@ struct SpatialTake: Codable, Sendable, Equatable {
         var previous = -1
         for frame in frames {
             guard frame.timeUs > previous else { throw Problem.sequence }
-            guard (frame.event == .pose) == (frame.observation != nil),
+            guard (frame.event != .end || frame.timeUs == last.timeUs),
+                  (frame.event == .pose) == (frame.observation != nil),
                   frame.observation?.valid != false, frame.reference?.valid != false,
                   (source == .synthetic) == (frame.reference != nil) else { throw Problem.invalid }
             previous = frame.timeUs
@@ -169,7 +170,7 @@ struct TakeRecorder {
     }
 
     mutating func mark(_ event: SpatialTake.Event, at time: Double) throws {
-        guard event != .pose else { throw SpatialTake.Problem.invalid }
+        guard event == .unavailable || event == .removed else { throw SpatialTake.Problem.invalid }
         try record(at: time, event: event, pose: nil)
     }
 
@@ -180,7 +181,7 @@ struct TakeRecorder {
         let frame = SpatialTake.Frame(timeUs: timeUs, event: event, observation: pose, reference: nil)
         if let previous = frames.last, previous.timeUs >= timeUs {
             // Loss beats a pose at the same instant. Preserve the required first pose.
-            if previous.timeUs == timeUs && timeUs > 0 && event != .pose && previous.event != .removed {
+            if previous.timeUs == timeUs && timeUs > 0 && event != .pose && event != .end && previous.event != .removed {
                 frames[frames.count - 1] = frame
             }
             return
@@ -188,8 +189,14 @@ struct TakeRecorder {
         frames.append(frame)
     }
 
-    func finish() throws -> SpatialTake {
-        try SpatialTake(source: .arkit, kind: first.kind, center: first.rawBoundingBoxCenter,
-                        extent: first.rawBoundingBoxExtent, parameters: parameters, frames: frames)
+    func finish(at time: Double? = nil) throws -> SpatialTake {
+        var copy = self
+        if let time, time.isFinite, !isFull, time > start + duration {
+            // A stop can occur during silence. Preserve its endpoint without
+            // manufacturing a measurement or changing the loss state.
+            try copy.record(at: min(time, start + 60), event: .end, pose: nil)
+        }
+        return try SpatialTake(source: .arkit, kind: first.kind, center: first.rawBoundingBoxCenter,
+                               extent: first.rawBoundingBoxExtent, parameters: parameters, frames: copy.frames)
     }
 }

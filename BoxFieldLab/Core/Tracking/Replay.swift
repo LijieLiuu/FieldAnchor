@@ -50,6 +50,8 @@ struct PreparedReplay: Sendable {
                 decision = filter.ingest(.init(kind: take.kind, observationID: id, timestamp: t,
                     rawWorldTransform: pose.matrix, rawBoundingBoxCenter: take.center,
                     rawBoundingBoxExtent: take.extent, isCurrentlyDetected: true))
+            } else if frame.event == .end {
+                decision = .ignored
             } else if frame.event == .removed {
                 decision = filter.remove(id: id, at: t)
             } else {

@@ -1,0 +1,126 @@
+import AVFoundation
+import Foundation
+import Observation
+
+/// Holds the Files permission for the lifetime of the player, including seeks
+/// after the file picker has been dismissed. Bundled and temporary files need none.
+final class ScopedFile: Sendable {
+    let url: URL
+    private let scoped: Bool
+
+    init(_ url: URL) {
+        self.url = url
+        scoped = url.startAccessingSecurityScopedResource()
+    }
+
+    deinit {
+        if scoped { url.stopAccessingSecurityScopedResource() }
+    }
+
+    func take() async throws -> SpatialTake {
+        if url.pathExtension.lowercased() == "mov" { return try await TakeMovie.read(url) }
+        guard url.isFileURL, url.pathExtension.lowercased() == "json" else { throw MovieProblem.unsupported }
+        let file = try FileHandle(forReadingFrom: url)
+        defer { try? file.close() }
+        let data = try file.read(upToCount: SpatialTake.maximumFileBytes + 1) ?? Data()
+        return try SpatialTake.decode(data)
+    }
+}
+
+/// AVPlayer is the only advancing clock for a movie. While seeking the playhead
+/// previews the requested instant and the video is masked until the final seek lands.
+@MainActor @Observable
+final class MoviePlayback {
+    let player: AVPlayer
+    let duration: Double
+    private let file: ScopedFile
+    private(set) var target: Double?
+    private(set) var playing = false
+    private(set) var rate: Double = 1
+    private(set) var failed = false
+    @ObservationIgnored private var closed = false
+    @ObservationIgnored private var chase: Task<Void, Never>?
+    @ObservationIgnored private(set) var issuedSeeks = 0
+
+    init(file: ScopedFile, duration: Double) {
+        self.file = file
+        self.duration = duration
+        player = AVPlayer(url: file.url)
+        player.actionAtItemEnd = .pause
+        player.isMuted = true
+        #if os(macOS)
+        player.allowsExternalPlayback = false
+        #endif
+    }
+
+    var time: Double {
+        if let target { return target }
+        let seconds = player.currentTime().seconds
+        return seconds.isFinite ? min(duration, max(0, seconds)) : 0
+    }
+
+    func play() {
+        guard !closed, !failed else { return }
+        playing = true
+        if time >= duration - 0.0001 { seek(0) }
+        else if target == nil { player.playImmediately(atRate: Float(rate)) }
+    }
+
+    func pause() {
+        playing = false
+        player.pause()
+    }
+
+    func setRate(_ value: Double) {
+        guard (0.1...4).contains(value) else { return }
+        rate = value
+        if playing && target == nil { player.playImmediately(atRate: Float(value)) }
+    }
+
+    func seek(_ time: Double) {
+        guard time.isFinite, !closed, !failed else { return }
+        target = min(duration, max(0, time))
+        guard chase == nil else { return }
+        player.pause()
+        chase = Task { [weak self] in
+            while let self, let desired = self.target, !Task.isCancelled {
+                self.issuedSeeks += 1
+                let value = CMTime(seconds: min(desired, self.duration - 1.0 / 60_000),
+                                   preferredTimescale: 60_000)
+                let finished = await self.player.seek(to: value, toleranceBefore: .zero, toleranceAfter: .zero)
+                guard !self.closed, !Task.isCancelled else { return }
+                if self.target != desired { continue }
+                self.chase = nil
+                self.target = nil
+                if !finished {
+                    self.failed = true
+                    self.pause()
+                } else if self.playing {
+                    self.player.playImmediately(atRate: Float(self.rate))
+                }
+                return
+            }
+        }
+    }
+
+    func update(loops: Bool) {
+        guard !closed else { return }
+        if player.status == .failed || player.currentItem?.status == .failed {
+            failed = true
+            pause()
+        }
+        guard playing, target == nil, time >= duration - 0.0001 else { return }
+        if loops { seek(0) } else { pause() }
+    }
+
+    func close() {
+        guard !closed else { return }
+        closed = true
+        pause()
+        chase?.cancel()
+        chase = nil
+        player.currentItem?.cancelPendingSeeks()
+        player.replaceCurrentItem(with: nil)
+        target = nil
+    }
+}
