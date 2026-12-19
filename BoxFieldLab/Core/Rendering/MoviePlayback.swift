@@ -1,4 +1,5 @@
 import AVFoundation
+import Combine
 import Foundation
 import Observation
 
@@ -44,19 +45,40 @@ final class MoviePlayback {
     private(set) var rate: Double = 1
     private(set) var failed = false
     @ObservationIgnored private var closed = false
+    @ObservationIgnored private var failureObserver: AnyCancellable?
+    private let onFailure: @MainActor () -> Void
     @ObservationIgnored private var chase: Task<Void, Never>?
     @ObservationIgnored private(set) var issuedSeeks = 0
 
-    init(file: ScopedFile, duration: Double, format: TakeMovie.Format = .standard) {
+    init(file: ScopedFile, duration: Double, format: TakeMovie.Format = .standard,
+         onFailure: @escaping @MainActor () -> Void = {}) {
+        self.onFailure = onFailure
         self.format = format
         self.file = file
         self.duration = duration
-        player = AVPlayer(playerItem: AVPlayerItem(asset: TakeMovie.asset(file.url)))
+        let item = AVPlayerItem(asset: TakeMovie.asset(file.url))
+        player = AVPlayer(playerItem: item)
         player.actionAtItemEnd = .pause
         player.isMuted = true
         #if os(macOS)
         player.allowsExternalPlayback = false
         #endif
+        // A failure to play through may leave both statuses ready. Listen to
+        // this exact item even when the display clock is sleeping after pause.
+        failureObserver = NotificationCenter.default
+            .publisher(for: AVPlayerItem.failedToPlayToEndTimeNotification, object: item)
+            .map { _ in () }
+            .merge(with: item.publisher(for: \.status).filter { $0 == .failed }.map { _ in () })
+            .sink { [weak self] in
+                Task { @MainActor [weak self] in self?.fail() }
+            }
+    }
+
+    private func fail() {
+        guard !closed, !failed else { return }
+        failed = true
+        pause()
+        onFailure()
     }
 
     var time: Double {
@@ -102,8 +124,7 @@ final class MoviePlayback {
                 self.chase = nil
                 self.target = nil
                 if !finished {
-                    self.failed = true
-                    self.pause()
+                    self.fail()
                 } else if self.playing {
                     self.heldTime = nil
                     self.player.playImmediately(atRate: Float(self.rate))
@@ -120,8 +141,8 @@ final class MoviePlayback {
     func update(loops: Bool) {
         guard !closed else { return }
         if player.status == .failed || player.currentItem?.status == .failed {
-            failed = true
-            pause()
+            fail()
+            return
         }
         guard playing, target == nil, time >= duration - 0.0001 else { return }
         if loops { seek(0) }
@@ -134,6 +155,7 @@ final class MoviePlayback {
     func close() {
         guard !closed else { return }
         closed = true
+        failureObserver = nil
         pause()
         chase?.cancel()
         chase = nil

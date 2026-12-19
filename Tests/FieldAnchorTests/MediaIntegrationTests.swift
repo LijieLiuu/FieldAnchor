@@ -112,6 +112,38 @@ struct MediaIntegrationTests {
     }
 
     @available(macOS 26.0, *)
+    @Test func notificationOnlyFailureBelongsToOneItemEvenWithDisplayPaused() async throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".mov")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let replay = PreparedReplay(try fixture())
+        try await TakeMovie(replay, format: .standard, width: 320).write(to: url)
+        let studio = AppModel()
+        defer { studio.disappear() }
+        studio.install(replay, name: "Previous", file: ScopedFile(url))
+        let previous = try #require(studio.movie?.player.currentItem)
+        let failure = AVPlayerItem.failedToPlayToEndTimeNotification
+        NotificationCenter.default.post(name: failure, object: previous)
+        // Close before the main actor can deliver the queued notification.
+        studio.install(replay, name: "Current", file: ScopedFile(url))
+        let player = try #require(studio.movie)
+        studio.seek(0.066667)
+        try await waitFor { player.target == nil }
+        let current = try #require(player.player.currentItem)
+        NotificationCenter.default.post(name: failure, object: previous)
+        await Task.yield()
+        #expect(studio.movie === player && studio.issue == nil)
+        #expect(current.status == .readyToPlay && !studio.playing)
+        NotificationCenter.default.post(name: failure, object: current)
+        // There is no display driver or polling tick to trigger recovery.
+        try await waitFor { studio.movie == nil }
+        #expect(studio.issue == MovieProblem.playback.localizedDescription)
+        #expect(!studio.playing && player.failed && player.player.currentItem == nil)
+        #expect(studio.frame.time == 0.066667 && studio.replay.take == replay.take)
+        studio.step(1)
+        #expect(studio.frame.index == 3)
+    }
+
+    @available(macOS 26.0, *)
     @Test func supersededImportsAndClosingDuringSeekReleaseOwnership() async throws {
         let base = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         let url = base.appendingPathExtension("mov")

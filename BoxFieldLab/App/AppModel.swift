@@ -198,7 +198,13 @@ final class AppModel {
         options.showSection = false
         transport = Transport(duration: prepared.duration)
         transport.loops = loops
-        if let file { movie = MoviePlayback(file: file, duration: prepared.duration, format: format) }
+        if let file {
+            movie = MoviePlayback(file: file, duration: prepared.duration, format: format) { [weak self] in
+                guard let self else { return }
+                self.detachMovie()
+                self.issue = MovieProblem.playback.localizedDescription
+            }
+        }
         showVideo = true
         originalVideo = false
         restartInput()
@@ -214,6 +220,7 @@ final class AppModel {
         self.movie = nil
         originalVideo = false
         transport.seek(to: time, at: CACurrentMediaTime())
+        if isReplay { frame = replay.sample(at: time) }
     }
 
     func apply(_ updated: StabilizerParameters) {
@@ -396,10 +403,6 @@ final class AppModel {
         guard !suspended else { return }
         if isReplay {
             movie?.update(loops: transport.loops)
-            if movie?.failed == true {
-                detachMovie()
-                issue = MovieProblem.playback.localizedDescription
-            }
             let time = movie?.time ?? transport.time(at: now)
             if movie == nil && time >= replay.duration && !transport.loops && playing {
                 transport.pause(at: now)
