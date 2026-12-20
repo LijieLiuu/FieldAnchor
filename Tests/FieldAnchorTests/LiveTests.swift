@@ -106,6 +106,52 @@ struct LiveTests {
         }
     }
 
+    @Test func aLateFirstDeliveryCanRecoverWithoutSplicingClockSegments() throws {
+        var clock = SensorClock()
+        var live = LiveTracking(parameters: .defaults)
+        live.arm()
+        var resets = 0, dropped = 0
+        for i in 0...150 {
+            let sensor = Double(i) * 0.25
+            let arrival = 500 + sensor + (i == 0 ? 0.24 : 0.02)
+            guard let mapped = clock.time(sensor: sensor, received: arrival) else {
+                dropped += 1
+                continue
+            }
+            if clock.didRealign {
+                live.clearSource(at: arrival, parameters: .defaults)
+                resets += 1
+            }
+            live.consume(.update(observation(mapped)), receivedAt: arrival, mappedClock: clock.mappedEpoch)
+        }
+        #expect(clock.mappedEpoch && resets == 1 && dropped == 2)
+        #expect(live.count == 148 && !live.recordingActive)
+        let previous = try #require(live.recording)
+        #expect(previous.frames.map(\.event) == [.pose, .end] && previous.timing == .aligned)
+        #expect(live.firstDelivery == 500.77)
+        #expect(live.sample(at: 537.53, relative: false).state.trackingState == .tracked)
+    }
+
+    @Test func duplicatesAndIsolatedSpikesCannotForceClockRealignment() {
+        var clock = SensorClock()
+        #expect(clock.time(sensor: 1, received: 501) == 501)
+        for _ in 0..<6 { #expect(clock.time(sensor: 2, received: 501.05) == nil) }
+        #expect(clock.time(sensor: 2.01, received: 501.08) == nil)
+        #expect(clock.time(sensor: 1.1, received: 501.11) == 501.1)
+        #expect(clock.time(sensor: 2.02, received: 501.13) == nil)
+        #expect(clock.offset == 500 && !clock.didRealign)
+        // An isolated far future report cannot prevent later recovery.
+        #expect(clock.time(sensor: 1_000, received: 501.14) == nil)
+        #expect(clock.time(sensor: 2.1, received: 501.2) == nil)
+        #expect(clock.time(sensor: 2.2, received: 501.3) == nil)
+        #expect(clock.time(sensor: 2.3, received: 501.4) == 501.4)
+        #expect(clock.didRealign)
+        var common = SensorClock()
+        #expect(common.time(sensor: 1, received: 1.1) == 1)
+        for i in 2...10 { #expect(common.time(sensor: Double(i), received: Double(i) - 0.25) == nil) }
+        #expect(!common.mappedEpoch && !common.didRealign)
+    }
+
     @Test func clockIsAlignedOnceAndNeverRetimesDuplicates() throws {
         var clock = SensorClock()
         #expect(clock.time(sensor: .nan, received: 4) == nil)

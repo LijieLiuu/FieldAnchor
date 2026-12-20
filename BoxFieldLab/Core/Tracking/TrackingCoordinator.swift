@@ -84,7 +84,10 @@ final class TrackingCoordinator {
                 guard provider.state == .running, let kind = kinds[change.anchor.referenceObject.id],
                       let time = self.clock.time(sensor: change.timestamp, received: delivery)
                 else { continue }
-                if self.clock.mappedEpoch && !self.mappedClock { self.mappedClock = true }
+                // Never mix timestamps from different epochs in one filter
+                // or one recording. The new pose starts a fresh acquisition.
+                if self.clock.didRealign { self.interrupted?() }
+                if self.mappedClock != self.clock.mappedEpoch { self.mappedClock = self.clock.mappedEpoch }
                 let anchor = change.anchor
                 if change.event == .removed {
                     self.route?(.removed(anchor.id, time), delivery)
@@ -111,7 +114,11 @@ final class TrackingCoordinator {
                     self.phase = state.description.capitalized
                     if let error { self.fail(error.localizedDescription) }
                     else if state == .stopped { self.fail("ARKit stopped. Restart tracking.") }
-                    else if state == .paused { self.interrupted?() }
+                    else if state == .paused {
+                        self.clock = SensorClock()
+                        self.mappedClock = false
+                        self.interrupted?()
+                    }
                 @unknown default: break
                 }
             }

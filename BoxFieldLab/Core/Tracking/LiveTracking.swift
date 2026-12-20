@@ -1,18 +1,37 @@
 import Foundation
 import simd
 
-/// The event order is defined by source time. If the provider uses a different
-/// epoch, align it once per session and preserve *all* subsequent intervals.
+/// Align an unfamiliar epoch once per continuous segment. A late first
+/// delivery can bias that estimate, but one bad packet must never move time
+/// or retime a duplicate. A realignment always starts a new segment.
 struct SensorClock: Sendable {
     private(set) var offset: TimeInterval?
+    private(set) var didRealign = false
+    private var futureCount = 0
+    private var lastFuture = -Double.infinity
     var mappedEpoch: Bool { (offset ?? 0) != 0 }
 
     mutating func time(sensor: Double, received: Double) -> Double? {
-        guard sensor.isFinite, received.isFinite else { return nil }
-        if offset == nil { offset = abs(sensor - received) > 30 ? received - sensor : 0 }
+        didRealign = false
+        let difference = received - sensor
+        guard difference.isFinite else { return nil }
+        if offset == nil { offset = abs(difference) > 30 ? difference : 0 }
         let mapped = sensor + (offset ?? 0)
-        guard mapped.isFinite, mapped <= received + 0.15 else { return nil }
-        return mapped
+        guard mapped.isFinite else { return nil }
+        if mapped > received + 0.15 {
+            // Never infer a different epoch for a clock we already share.
+            // Require three distinct advancing reports before abandoning an
+            // inferred mapping. A repeated packet cannot force a restart.
+            guard mappedEpoch, sensor != lastFuture else { return nil }
+            futureCount = sensor > lastFuture ? futureCount + 1 : 1
+            lastFuture = sensor
+            guard futureCount == 3 else { return nil }
+            offset = abs(difference) > 30 ? difference : 0
+            didRealign = true
+        }
+        futureCount = 0
+        lastFuture = -.infinity
+        return sensor + (offset ?? 0)
     }
 }
 

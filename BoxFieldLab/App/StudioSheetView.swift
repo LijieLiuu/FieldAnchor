@@ -232,6 +232,10 @@ struct StudioSheetView: View {
             .font(StudioTheme.small).foregroundStyle(StudioTheme.muted)
         if studio.isReplay {
             SectionTitle("Timing")
+            if studio.replay.take.source == .arkit {
+                Text("Replay starts a new estimate at the first recorded pose. The initial display can differ from the live view, especially if you started recording during motion.")
+                    .font(StudioTheme.small).foregroundStyle(StudioTheme.muted)
+            }
             if let clock = studio.replay.take.timing {
                 let event = studio.replay.take.frames[studio.frame.index]
                 if let source = event.sensorTimeUs {
@@ -241,7 +245,7 @@ struct StudioSheetView: View {
                 Text("P95 update to app   \(number(studio.analysis.deliveryOffsetMS.p95)) ms     P95 visible age   \(number(studio.analysis.poseAgeMS.p95)) ms")
                 Group {
                     switch clock {
-                    case .aligned: Text("The first session event aligned two clocks. Offsets are relative to that estimate.")
+                    case .aligned: Text("The first event in this tracking segment aligned two clocks. Offsets are relative to that estimate.")
                     case .simulated: Text("This synthetic test delays delivery. The dashed Hold trace uses the latest observation available at each instant.")
                     case .provider: Text("Update to app includes scheduling until the ARKit handler ran. Display latency is unknown.")
                     }
