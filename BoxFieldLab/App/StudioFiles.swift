@@ -48,8 +48,11 @@ struct StudioDocument: FileDocument {
 /// Own the lifetime of each file operation independently of the playing scene.
 @MainActor @Observable
 final class StudioFiles {
-    var importing = false
+    private(set) var importing = false
+    private(set) var importAttempt: UUID?
     var exporting = false
+    private(set) var saveAttempt: UUID?
+    private(set) var saveFailure: String?
     private(set) var document: StudioDocument?
     private(set) var name = "FieldAnchor"
     private(set) var type: UTType = .json
@@ -59,13 +62,30 @@ final class StudioFiles {
     @ObservationIgnored private var job: Task<Void, Never>?
     @ObservationIgnored private var preparingExport = false
     @ObservationIgnored private weak var openingStudio: AppModel?
-    var busy: Bool { activity != nil || importing || exporting || document != nil }
+    var busy: Bool { activity != nil || importAttempt != nil || exporting || document != nil }
 
     // A menu command can reach the window even while another sheet owns
     // presentation. Latching the importer then leaves it stuck at true.
     var sheet: StudioSheet?
     var presentingSheet = false
     var canOpen: Bool { sheet == nil && !presentingSheet && !busy && problem == nil }
+
+    /// Acknowledge only the messages displayed when the button was pressed.
+    struct Notice {
+        let issue: String?
+        let problem: String?
+        var message: String { [issue, problem].compactMap { $0 }.joined(separator: "\n\n") }
+    }
+
+    func notice(in studio: AppModel) -> Notice? {
+        guard !busy, sheet == nil, !presentingSheet, studio.issue != nil || problem != nil else { return nil }
+        return Notice(issue: studio.issue, problem: problem)
+    }
+
+    func dismiss(_ notice: Notice, in studio: AppModel) {
+        if studio.issue == notice.issue { studio.issue = nil }
+        if problem == notice.problem { problem = nil }
+    }
 
     func openDemo(_ example: StudioDemo, in studio: AppModel) {
         guard canOpen, !studio.live.recordingActive, studio.issue == nil else { return }
@@ -77,17 +97,40 @@ final class StudioFiles {
 
     func requestOpen() {
         guard canOpen else { return }
+        importAttempt = UUID()
         importing = true
+    }
+
+    // SwiftUI sets isPresented to false before delivering the result. Keep
+    // ownership until completion or cancellation, even across window reuse.
+    func importPanel(for attempt: UUID?) -> Binding<Bool> {
+        Binding(get: { self.importing && self.importAttempt == attempt },
+                set: { if let attempt, self.importAttempt == attempt { self.importing = $0 } })
+    }
+
+    func finishImport(_ result: Result<[URL], Error>, attempt: UUID?, in studio: AppModel) {
+        guard let attempt, attempt == importAttempt else { return }
+        importAttempt = nil
+        importing = false
+        switch result {
+        case .success(let urls):
+            if let url = urls.first { open(url, in: studio) }
+        case .failure(let error):
+            if !(error is CancellationError), (error as? CocoaError)?.code != .userCancelled {
+                problem = error.localizedDescription
+            }
+        }
     }
 
     func sheetDismissed() {
         presentingSheet = false
-        if document != nil { exporting = true }
+        presentExport()
     }
 
     func closeWindow() {
         cancel()
         discardExport()
+        importAttempt = nil
         importing = false
         sheet = nil
         presentingSheet = false
@@ -115,7 +158,7 @@ final class StudioFiles {
         }
         // Finder can deliver a URL even while this window owns a modal.
         // Keep its pending selection and any synchronous photo save intact.
-        guard sheet == nil, !presentingSheet, !importing else {
+        guard sheet == nil, !presentingSheet, importAttempt == nil else {
             problem = "Close the current dialog, then open the file again."
             return
         }
@@ -138,7 +181,8 @@ final class StudioFiles {
         studio.beginOpening(in: self)
         openingStudio = studio
         activity = "Opening take"
-        studio.pause()
+        // Only install pauses the current take. A failed or superseded read
+        // must not change another window's transport or undo a later pause.
         job = Task { [weak self, weak studio] in
             guard let self else { return }
             do {
@@ -200,7 +244,19 @@ final class StudioFiles {
         document = StudioDocument(data)
         // The HEIC inspector can hand off its finished bytes synchronously.
         // Let the owning sheet finish dismissing before opening a save panel.
-        exporting = !presentingSheet
+        presentExport()
+    }
+
+    private func presentExport() {
+        guard document != nil, !presentingSheet, saveAttempt == nil, saveFailure == nil else { return }
+        saveAttempt = UUID()
+        exporting = true
+    }
+
+    func retryExport() {
+        guard saveFailure != nil else { return }
+        saveFailure = nil
+        presentExport()
     }
 
     func saveTake(_ replay: PreparedReplay) {
@@ -299,13 +355,22 @@ final class StudioFiles {
 
     func discardExport() {
         document = nil
+        saveAttempt = nil
+        saveFailure = nil
         exporting = false
     }
 
-    func finish(_ result: Result<URL, Error>) {
-        discardExport()
-        if case .failure(let error) = result, (error as NSError).code != NSUserCancelledError {
-            problem = error.localizedDescription
+    func finish(_ result: Result<URL, Error>, attempt: UUID?) {
+        // A late cancellation after window teardown or a retry belongs only
+        // to its original panel. Keep the frozen bytes on actual write errors.
+        guard let attempt, attempt == saveAttempt else { return }
+        guard case .failure(let error) = result, !(error is CancellationError),
+              (error as? CocoaError)?.code != .userCancelled else {
+            discardExport()
+            return
         }
+        saveAttempt = nil
+        exporting = false
+        saveFailure = error.localizedDescription
     }
 }

@@ -2,6 +2,12 @@
 
 [Quick start](../../README.md) · [Architecture](README.md) · [Measurements](BENCHMARKS.md)
 
+## Open and save
+
+The current take keeps playing while a new document is being checked. A successful movie or take import installs the new replay paused. A cancelled or failed open leaves transport under your control. Each window owns its picker through completion, including the interval after the system first hides it.
+
+If the destination refuses a completed export, **Save Again** offers the same bytes and name at a different location. **Discard Export**, cancelling the save panel or closing that window releases the pending file. This recovery is in memory only. It cannot survive an app restart. The [document tests](../../Tests/FieldAnchorTests/StudioFilesTests.swift) cover late picker callbacks, replacement takes and retrying an encoded movie after removal of its temporary file.
+
 ## Choose what to share
 
 | Export | What leaves the app | What you can do with it |

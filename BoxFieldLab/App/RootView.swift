@@ -115,6 +115,8 @@ struct RootView: View {
     @Environment(\.scenePhase) private var scenePhase
     @State private var hasStarted = false
     @State private var windowID = UUID()
+    @FocusState private var noticeFocused: Bool
+    @AccessibilityFocusState private var messageFocused: Bool
     #if os(visionOS)
     // A second window may inspect the same scene but must not duplicate
     // another window's Files panel or consume its cancellation callback.
@@ -126,6 +128,13 @@ struct RootView: View {
 
     var body: some View {
         @Bindable var files = self.files
+        let notice = files.notice(in: studio)
+        let importAttempt = files.importAttempt
+        let saveAttempt = files.saveAttempt
+        let savePanel = Binding(
+            get: { files.exporting && files.saveAttempt == saveAttempt },
+            set: { if let saveAttempt, files.saveAttempt == saveAttempt { files.exporting = $0 } }
+        )
         ZStack(alignment: .top) {
             #if os(visionOS)
             if (studio.space == .open || studio.space == .closing) && studio.compact {
@@ -143,20 +152,9 @@ struct RootView: View {
         .foregroundStyle(.white)
         .tint(StudioTheme.cyan)
         .preferredColorScheme(.dark)
-        .disabled(files.activity != nil)
-        .overlay {
-            if let activity = files.activity {
-                ZStack {
-                    Color.black.opacity(0.58).ignoresSafeArea()
-                    VStack(spacing: 16) {
-                        Text(activity).font(.headline)
-                        if let value = files.progress { ProgressView(value: value).frame(width: 280) }
-                        else { ProgressView() }
-                        Button("Cancel") { files.cancel() }.buttonStyle(StudioButton())
-                    }.padding(32).studioPanel()
-                }
-            }
-        }
+        .disabled(files.busy || notice != nil)
+        .accessibilityHidden(files.busy || notice != nil)
+        .overlay { fileOverlay(notice: notice) }
         .onAppear {
             studio.connectWindow(windowID, autoplay: !hasStarted && !reduceMotion, visible: scenePhase != .background)
             hasStarted = true
@@ -177,24 +175,58 @@ struct RootView: View {
             StudioSheetView(studio: studio, section: section, owner: files)
                 .onAppear { files.presentingSheet = true }
         }
-        .fileImporter(isPresented: $files.importing, allowedContentTypes: [.json, .quickTimeMovie, .heic]) { result in
-            files.importing = false
-            switch result {
-            case .success(let url): files.open(url, in: studio)
-            case .failure(let error): files.problem = error.localizedDescription
+        .fileImporter(isPresented: files.importPanel(for: importAttempt),
+                      allowedContentTypes: [.json, .quickTimeMovie, .heic], allowsMultipleSelection: false,
+                      onCompletion: { files.finishImport($0, attempt: importAttempt, in: studio) },
+                      onCancellation: { files.finishImport(.failure(CancellationError()), attempt: importAttempt, in: studio) })
+        .fileExporter(isPresented: savePanel, document: files.document, contentTypes: [files.type],
+                      defaultFilename: files.name, onCompletion: { files.finish($0, attempt: saveAttempt) },
+                      onCancellation: { files.finish(.failure(CancellationError()), attempt: saveAttempt) })
+        .onOpenURL { url in if url.isFileURL { files.open(url, in: studio) } }
+    }
+
+    @ViewBuilder private func fileOverlay(notice: StudioFiles.Notice?) -> some View {
+        if files.activity != nil || files.saveFailure != nil || notice != nil {
+            ZStack {
+                Color.black.opacity(0.58).ignoresSafeArea()
+                VStack(spacing: 16) {
+                    if let notice {
+                        // An additional error can arrive while this one is on
+                        // screen. Keep the message and its action in sync.
+                        let acknowledge = { files.dismiss(notice, in: studio) }
+                        Text("FieldAnchor").font(.headline).accessibilityAddTraits(.isHeader)
+                        Text(notice.message)
+                            .accessibilityFocused($messageFocused)
+                            .accessibilityAction(.escape, acknowledge)
+                        Button("OK", action: acknowledge)
+                            .buttonStyle(StudioButton(prominent: true))
+                            .keyboardShortcut(.defaultAction)
+                            .focused($noticeFocused)
+                            .onKeyPress(.escape, phases: .down) { _ in acknowledge(); return .handled }
+                            .accessibilityAction(.escape, acknowledge)
+                            .onAppear { noticeFocused = true; messageFocused = true }
+                    } else if let failure = files.saveFailure {
+                        Text("Couldn’t save \(files.name)").font(.headline)
+                        Text(failure)
+                        Text("The export is still in memory. Choose another location or discard it.")
+                        HStack {
+                            Button("Discard Export", role: .destructive) { files.discardExport() }
+                            Button("Save Again…") { files.retryExport() }
+                                .buttonStyle(StudioButton(prominent: true)).keyboardShortcut(.defaultAction)
+                        }
+                    } else if let activity = files.activity {
+                        Text(activity).font(.headline)
+                        if let value = files.progress { ProgressView(value: value).frame(width: 280) }
+                        else { ProgressView() }
+                        Button("Cancel") { files.cancel() }.keyboardShortcut(.cancelAction)
+                    }
+                }
+                .buttonStyle(StudioButton()).multilineTextAlignment(.center)
+                .frame(maxWidth: 420).padding(32).studioPanel()
+                .accessibilityElement(children: .contain)
+                .accessibilityAddTraits(.isModal)
             }
         }
-        .fileExporter(isPresented: $files.exporting, document: files.document, contentTypes: [files.type],
-                      defaultFilename: files.name, onCompletion: { files.finish($0) },
-                      onCancellation: { files.discardExport() })
-        .alert("FieldAnchor", isPresented: Binding(
-            get: { files.sheet == nil && !files.presentingSheet && !files.importing &&
-                   !files.exporting && files.document == nil && (studio.issue != nil || files.problem != nil) },
-            set: { if !$0 { studio.issue = nil; files.problem = nil } }
-        )) {
-            Button("OK", role: .cancel) {}
-        } message: { Text(studio.issue ?? files.problem ?? "") }
-        .onOpenURL { url in if url.isFileURL { files.open(url, in: studio) } }
     }
 
     private var workstation: some View {

@@ -85,7 +85,7 @@ import UniformTypeIdentifiers
     }
 
     @Test func modalCommandsCannotStrandAnImporterOrPresentASavePanelEarly() {
-        let owner = StudioFiles()
+        let studio = AppModel(), owner = studio.files
         let other = StudioFiles()
         owner.presentingSheet = true
         owner.requestOpen()
@@ -93,7 +93,7 @@ import UniformTypeIdentifiers
         owner.sheetDismissed()
         owner.requestOpen()
         #expect(owner.importing)
-        owner.importing = false
+        owner.finishImport(.failure(CancellationError()), attempt: owner.importAttempt, in: studio)
 
         let bytes = Data([0, 1, 2])
         owner.presentingSheet = true
@@ -131,6 +131,176 @@ import UniformTypeIdentifiers
         files.open(try #require(URL(string: "file://example.invalid/open.mov")), in: studio)
         #expect(files.importing && files.activity == nil && files.problem != nil)
         files.closeWindow()
+    }
+
+    @Test func obsoletePickerCannotDismissOrReplaceANewerSelection() throws {
+        let studio = AppModel(), files = studio.files
+        files.requestOpen()
+        let old = try #require(files.importAttempt)
+        let oldPanel = files.importPanel(for: old)
+        files.closeWindow()
+        files.requestOpen()
+        let current = try #require(files.importAttempt)
+        let panel = files.importPanel(for: current)
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".json")
+        oldPanel.wrappedValue = false
+        files.finishImport(.success([url]), attempt: old, in: studio)
+        files.finishImport(.failure(CocoaError(.fileReadNoPermission)), attempt: old, in: studio)
+        #expect(panel.wrappedValue && !oldPanel.wrappedValue && files.importAttempt == current)
+        #expect(files.activity == nil && files.problem == nil)
+
+        panel.wrappedValue = false
+        #expect(files.busy && !files.importing && !files.canOpen)
+        files.requestOpen()
+        #expect(files.importAttempt == current)
+        files.finishImport(.failure(CancellationError()), attempt: current, in: studio)
+        #expect(files.canOpen && files.importAttempt == nil)
+        files.requestOpen()
+        files.finishImport(.failure(CocoaError(.userCancelled)), attempt: files.importAttempt, in: studio)
+        #expect(files.canOpen && files.problem == nil)
+    }
+
+    @Test func pickerDismissalKeepsOwnershipUntilCompletionInItsOwnWindow() async throws {
+        let studio = AppModel(), files = studio.files, other = StudioFiles()
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".json")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let take = try TrackingScenario.phoneLift.makeTake()
+        try take.encode().write(to: url)
+        files.requestOpen()
+        other.requestOpen()
+        let attempt = try #require(files.importAttempt)
+        files.importPanel(for: attempt).wrappedValue = false
+        files.open(url, in: studio)
+        #expect(files.activity == nil && files.problem != nil && files.notice(in: studio) == nil)
+        other.finishImport(.failure(CocoaError(.fileReadNoPermission)), attempt: other.importAttempt, in: studio)
+        #expect(other.notice(in: studio) != nil && files.importAttempt == attempt)
+        files.finishImport(.success([url]), attempt: attempt, in: studio)
+        try await ready(files)
+        #expect(studio.replay.take == take && files.canOpen && other.problem != nil)
+    }
+
+    @Test func writeFailureRetriesTheFrozenExportAndIgnoresStalePanelCallbacks() async throws {
+        let studio = AppModel(), files = studio.files
+        studio.apply(StabilizerPreset.smooth.parameters)
+        files.saveTake(studio.replay)
+        try await ready(files)
+        let original = try #require(files.document?.data)
+        let first = try #require(files.saveAttempt)
+        files.exporting = false // SwiftUI dismisses the panel before delivering its result.
+        files.finish(.failure(CocoaError(.fileWriteOutOfSpace)), attempt: first)
+        #expect(files.saveFailure != nil && files.busy && !files.canOpen)
+        files.sheetDismissed()
+        files.requestOpen()
+        files.savePhotoData(Data([1]))
+        #expect(!files.importing && !files.exporting && files.saveAttempt == nil)
+
+        StudioFiles().openDemo(.delay, in: studio)
+        files.retryExport()
+        let second = try #require(files.saveAttempt)
+        #expect(second != first && files.exporting && files.saveFailure == nil)
+        files.finish(.failure(CancellationError()), attempt: first)
+        #expect(files.document?.data == original && files.type == .json && files.name == "FieldAnchor-Take")
+        #expect(files.saveAttempt == second)
+        files.finish(.success(URL(fileURLWithPath: "/tmp/saved.json")), attempt: second)
+        #expect(files.canOpen && files.document == nil && files.saveAttempt == nil)
+    }
+
+    @Test func failedSaveDefersUnrelatedErrorsAndCanBeDiscarded() throws {
+        let studio = AppModel(), files = studio.files
+        files.savePhotoData(Data([7, 3]))
+        // The numeric cancellation code alone has no meaning in a different domain.
+        let error = NSError(domain: "Provider", code: NSUserCancelledError)
+        files.finish(.failure(error), attempt: files.saveAttempt)
+        studio.issue = "Playback stopped"
+        files.problem = "Another file was declined"
+        #expect(files.saveFailure != nil && files.notice(in: studio) == nil)
+        files.discardExport()
+        let notice = try #require(files.notice(in: studio))
+        #expect(notice.message.contains("Playback stopped") && notice.message.contains("Another file was declined"))
+        files.problem = "New error"
+        files.dismiss(notice, in: studio)
+        #expect(studio.issue == nil && files.problem == "New error")
+        files.closeWindow()
+        #expect(files.canOpen && files.saveFailure == nil && files.document == nil)
+    }
+
+    @Test func acknowledgingAnEarlierNoticeKeepsNewWindowAndPlaybackErrorsVisible() throws {
+        let studio = AppModel(), files = studio.files, other = StudioFiles()
+        files.problem = "First file"
+        other.problem = "Other window"
+        studio.issue = "Playback stopped"
+        let before = try #require(files.notice(in: studio))
+        files.problem = "Second file"
+        studio.issue = "Playback failed"
+        files.dismiss(before, in: studio)
+        let current = try #require(files.notice(in: studio))
+        #expect(current.problem == "Second file" && current.issue == "Playback failed")
+        files.dismiss(current, in: studio)
+        #expect(files.notice(in: studio) == nil && files.canOpen)
+        #expect(other.notice(in: studio)?.message == "Other window")
+    }
+
+    @available(macOS 26.0, *)
+    @Test func movieRetryStillContainsTheTakeAfterTemporaryRenderCleanup() async throws {
+        var capture = try TakeRecorder(first: observation(0), parameters: .defaults)
+        try capture.append(observation(0.1, x: 0.01))
+        let take = try capture.finish(), files = StudioFiles()
+        files.movie(PreparedReplay(take), format: .standard)
+        try await ready(files)
+        let first = try #require(files.saveAttempt)
+        files.finish(.failure(CocoaError(.fileWriteOutOfSpace)), attempt: first)
+        files.retryExport()
+        #expect(files.exporting && files.saveAttempt != first && files.type == .quickTimeMovie)
+        let bytes = try #require(files.document?.data)
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".mov")
+        defer { try? FileManager.default.removeItem(at: url) }
+        try bytes.write(to: url)
+        let inspected = try await TakeMovie.inspect(url)
+        #expect(inspected.format == .standard && inspected.take == take)
+        files.finish(.success(url), attempt: files.saveAttempt)
+        #expect(files.canOpen)
+    }
+
+    @Test func retryCanBeCancelledOrClosedWithoutConsumingAnotherExport() throws {
+        let files = StudioFiles()
+        files.savePhotoData(Data([1]))
+        files.finish(.failure(CocoaError(.fileWriteNoPermission)), attempt: files.saveAttempt)
+        files.retryExport()
+        let old = try #require(files.saveAttempt)
+        files.closeWindow()
+        files.savePhotoData(Data([2]))
+        files.finish(.failure(CocoaError(.fileWriteOutOfSpace)), attempt: old)
+        #expect(files.exporting && files.document?.data == Data([2]) && files.saveFailure == nil)
+        files.finish(.failure(CancellationError()), attempt: files.saveAttempt)
+        #expect(files.canOpen && files.document == nil && files.saveFailure == nil)
+    }
+
+    @Test func rejectedAndCancelledImportsLeaveTransportUnderTheCurrentWindowControl() async throws {
+        let studio = AppModel(), files = studio.files
+        let other = StudioFiles()
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".json")
+        defer { try? FileManager.default.removeItem(at: url) }
+        try Data("{}".utf8).write(to: url)
+        let original = studio.takeID
+        studio.play()
+        files.open(url, in: studio)
+        #expect(studio.playing)
+        other.open(url, in: studio)
+        #expect(!files.busy && studio.playing)
+        try await ready(other)
+        #expect(other.problem != nil && studio.playing && studio.takeID == original)
+
+        let take = try TrackingScenario.phoneLift.makeTake()
+        try take.encode().write(to: url)
+        files.open(url, in: studio)
+        studio.pause()
+        files.cancel()
+        #expect(!studio.playing && studio.takeID == original)
+        studio.play()
+        files.open(url, in: studio)
+        #expect(studio.playing)
+        try await ready(files)
+        #expect(!studio.playing && studio.replay.take == take && studio.frame.time == 0)
     }
 
     @Test func newerWindowOrExplicitSelectionWins() async throws {
@@ -214,7 +384,7 @@ import UniformTypeIdentifiers
         #expect(events == Data(ReplayAnalysis.csv(studio.replay).utf8))
         files.discardExport()
         #expect(!files.busy && other.busy)
-        other.finish(.failure(CocoaError(.userCancelled)))
+        other.finish(.failure(CocoaError(.userCancelled)), attempt: other.saveAttempt)
         #expect(!other.busy && other.problem == nil)
     }
 
