@@ -155,22 +155,9 @@ struct ReplayAnalysis: Sendable {
         }
 
         func limit(for analysis: ReplayAnalysis, compareHold: Bool) -> Float {
-            let peak: Float? = switch self {
-            case .error: max(analysis.observedError.peak ?? 0, analysis.gapError.peak ?? 0)
-            case .centerError: analysis.centerErrorPeak
-            case .centerCorrection: analysis.centerCorrectionPeak
-            case .angleError: analysis.angularError.peak
-            case .correction: analysis.correction.peak
-            case .angleCorrection: analysis.angleCorrection.peak
-            case .age: analysis.poseAgeMS.peak
-            }
-            let baseline: Float? = switch self {
-            case .error: max(analysis.heldTracked.peak ?? 0, analysis.heldGap.peak ?? 0)
-            case .angleError: analysis.heldAngle.peak
-            case .centerError: analysis.heldCenterPeak
-            default: nil
-            }
-            return max(1, ceil(max(peak ?? 0, compareHold ? baseline ?? 0 : 0) * 1.05 * 2) / 2)
+            let peaks = analysis.waveformPeaks[self]
+            let peak = max(peaks?.value ?? 0, compareHold ? peaks?.held ?? 0 : 0)
+            return max(1, ceil(peak * 1.05 * 2) / 2)
         }
     }
 
@@ -182,6 +169,10 @@ struct ReplayAnalysis: Sendable {
 
     let id = UUID()
     let points: [Point]
+    // Statistics use only the 90 Hz grid. The plot must also include every
+    // delivery, since two reports can arrive between consecutive display ticks.
+    let waveform: [Point]
+    private let waveformPeaks: [Metric: (value: Float, held: Float)]
     let markers: [Marker]
     let observedError: Statistics
     let gapError: Statistics
@@ -189,9 +180,6 @@ struct ReplayAnalysis: Sendable {
     let heldTracked: Statistics
     let heldGap: Statistics
     let heldAngle: Statistics
-    let centerErrorPeak: Float?
-    let centerCorrectionPeak: Float?
-    let heldCenterPeak: Float?
     let poseAgeMS: Statistics
     let deliveryOffsetMS: Statistics
     let correction: Statistics
@@ -209,6 +197,7 @@ struct ReplayAnalysis: Sendable {
 
     init(_ replay: PreparedReplay) {
         var points: [Point] = []
+        var merged: [Point]?
         var markers: [Marker] = []
         var angles: [Float] = []
         var corrections: [Float] = []
@@ -232,6 +221,14 @@ struct ReplayAnalysis: Sendable {
                 guard time > last.time else { break }
                 if last.state == .lost { lost += time - last.time }
             }
+            // On-grid sources share storage. Otherwise merge off-grid events
+            // in order and advance the same cursor, never duplicating a tick.
+            let frames = replay.take.frames
+            while cursor + 1 < frames.count, frames[cursor + 1].seconds < time {
+                if merged == nil { merged = points }
+                let next = replay.sample(at: frames[cursor + 1].seconds, cursor: &cursor)
+                merged?.append(Point(next, comparingWith: replay))
+            }
             let frame = replay.sample(at: time, cursor: &cursor)
             let state = frame.state.trackingState
             if previous != state {
@@ -245,6 +242,7 @@ struct ReplayAnalysis: Sendable {
             if let correction = point.angleCorrection { corrections.append(correction) }
             if let angle = frame.state.yawCorrectionDegrees { yaw.append(angle) }
             points.append(point)
+            merged?.append(point)
         }
         var rejects = 0
         var outliers = 0
@@ -279,9 +277,13 @@ struct ReplayAnalysis: Sendable {
         self.heldTracked = Statistics(points.compactMap { $0.state == .tracked ? $0.heldError : nil })
         self.heldGap = Statistics(points.compactMap { $0.state == .temporarilyLost ? $0.heldError : nil })
         self.heldAngle = Statistics(points.compactMap(\.heldAngle))
-        self.centerErrorPeak = points.lazy.compactMap(\.centerError).max()
-        self.centerCorrectionPeak = points.lazy.compactMap(\.centerCorrection).max()
-        self.heldCenterPeak = points.lazy.compactMap(\.heldCenterError).max()
+        let waveform = merged ?? points
+        self.waveform = waveform
+        self.waveformPeaks = Dictionary(uniqueKeysWithValues: Metric.allCases.map { metric in
+            let value = waveform.lazy.compactMap(metric.value).max() ?? 0
+            let held = metric.requiresReference ? waveform.lazy.compactMap(metric.held).max() ?? 0 : 0
+            return (metric, (value, held))
+        })
         self.poseAgeMS = Statistics(points.compactMap(\.poseAgeMS))
         // Match LiveDiagnostics. Count accepted translations once,
         // including yaw-only rejection, and leave loss notices out.

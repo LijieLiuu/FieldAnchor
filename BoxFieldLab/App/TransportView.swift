@@ -195,7 +195,7 @@ private struct ProfilePlot: View, Equatable {
                             with: .color(fill.opacity(0.22)))
                 }
             }
-            for sample in analysis.points {
+            for sample in analysis.waveform {
                 let x = width * sample.time / duration
                 if sample.state != lastState {
                     band(until: x)
