@@ -1,0 +1,9 @@
+case,width_px,height_px,draws,mode,p50_ms,p95_ms
+window,816,516,120,direct,4.4505,4.903041
+window,816,516,120,cached,2.099667,2.550417
+retina,1632,1032,120,direct,14.849458,15.446375
+retina,1632,1032,120,cached,5.708083,6.409792
+left_eye,1280,720,120,direct,9.190833,9.84475
+left_eye,1280,720,120,cached,4.06125,4.635125
+right_eye,1280,720,120,direct,8.950042,9.740333
+right_eye,1280,720,120,cached,3.937125,4.661375

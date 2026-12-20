@@ -1,0 +1,83 @@
+# Media and data formats
+
+[Quick start](../../README.md) · [Architecture](README.md) · [Measurements](BENCHMARKS.md)
+
+## Choose what to share
+
+| Export | What leaves the app | What you can do with it |
+|---|---|---|
+| JSON take | Relative observations, timing, local bounds, filter and synthetic truth when present | Open it in FieldAnchor and reconstruct it at another time or with a different filter. |
+| Event CSV | A table of observations, decisions, corrections, timing and errors where available | Analyze event behavior in a spreadsheet. The display grid used by Evaluate has a different sampling policy. |
+| Evaluation CSV | Results for ten generated scenarios and three filters | Compare presets and coverage under known trajectories. |
+| Standard MOV | Annotated H.264 view, comparison graphics, embedded JSON take | Review in a conventional player or reopen in FieldAnchor. |
+| Spatial MOV | Two clean MV-HEVC views, calibration, embedded JSON take | Play on a supported device. Reopen to retune a reconstruction or inspect an original stereo frame. |
+| Spatial HEIC | Two clean rendered views and camera metadata at one selected instant | View in a compatible photo viewer. Inspect matches in FieldAnchor before saving. |
+| Godot ZIP on macOS | GLBs, volume bricks, full take and a display timeline | Inspect the offline scalar field or run the independent Godot check. |
+
+The app records no passthrough video, microphone input, people, device anchor UUIDs or absolute translation. The first captured position becomes the translation origin. Orientations retain their axes. Motion, timing, dimensions and orientation may still be sensitive. Only export a real recording when appropriate. A spatial photo contains no take, event log, annotations or sensor imagery. Export does not upload a file.
+
+## One take, two clocks
+
+[SpatialTake.swift](../Core/Tracking/SpatialTake.swift) is the schema and validator. Positions are XYZ meters, orientations XYZW quaternions. The local bounds center and extent remain in object coordinates. A replay places the relative origin at (0, 1.32, −1.2) meters in the studio before optional immersive fitting.
+
+- **v1** uses `timeUs` for both the measurement and its delivery.
+- **v2** adds `timing` and a per-report `sensorTimeUs` relative to the first delivery. The sensor timestamp can be negative. The validator accepts offsets from 2 seconds before delivery through 150 ms after delivery. `provider` denotes a compatible clock, `aligned` a mapped epoch and `simulated` a known delay.
+- Delivery times are strictly increasing integers, starting at zero with a pose. Equal source times are allowed for a loss transition. An `end` marker has no measurement. It preserves a silent tail.
+- A take has 2–8,192 events, up to 60 seconds and at most 4 MiB. Position length is bounded to 5 m. Invalid poses, incompatible timing modes, unordered reports, mismatched references and unsupported versions are rejected before installation. Real captures have no synthetic truth.
+
+The [replay implementation](../Core/Tracking/Replay.swift) uses the most recent checkpoint delivered by the playhead. A sample can have just arrived but already be tens of milliseconds old. Compare **Pose age** to **Update to app** in Delivery delay. The latter measures the interval ending when the update handler ran. A display-latency measurement would need a separate instrument.
+
+## QuickTime
+
+[TakeMovie](../Core/Rendering/TakeMovie.swift) writes one video track with a 60,000 Hz timebase. The export controls produce 1280 × 720 at 30 images/s per view, with no audio. A reverse-DNS metadata key `com.fieldanchor.spatial-take.v1` or `.v2` carries exactly one UTF-8 encoded take. The original file can be inspected independently of any subsequent estimator changes.
+
+The writer tags its sRGB pixel buffers and requests BT.709 primaries, transfer function and matrix in the output. It requests 6 Mb/s H.264 or 10 Mb/s MV-HEVC. These are encoder targets. Scene complexity and hardware affect actual size. The stereo writer pairs layer 0 with the left eye and 1 with the right. See Apple's [multiview sample](https://developer.apple.com/documentation/avfoundation/converting-side-by-side-3d-video-to-multiview-hevc-and-spatial-video) and [color tagging guidance](https://developer.apple.com/documentation/avfoundation/tagging-media-with-video-color-information).
+
+If the [pixel receiver](https://developer.apple.com/documentation/avfoundation/avassetwriterinput/pixelbufferreceiver/appendimmediately%28_%3Awith%3A%29) or [stereo group receiver](https://developer.apple.com/documentation/avfoundation/avassetwriterinput/taggedpixelbuffergroupreceiver/appendimmediately%28_%3Awith%3A%29) is busy, the writer retries the very same frame with a cancellable sleep that grows from 250 μs to 16 ms. A 15-second limit applies to a continuously unaccepted frame. It does not bound AVFoundation finalization. Failed or cancelled writes discard the temporary file. The writer reopens the result and checks take, format, timing and its selected camera adjustment before handing a document to the save panel.
+
+**Open** accepts local, regular, self-contained FieldAnchor MOV files up to 180 MiB. Movies must represent 0.1–60 seconds of motion. The reader requires exactly one video track and checks codec, raster dimensions, aperture, identity transform, presentation timestamps, duration and spatial metadata. Nonrectilinear projection is rejected on macOS 26 and visionOS 26 or newer. A [sample cursor](https://developer.apple.com/documentation/avfoundation/avassettrack/makesamplecursor%28presentationtimestamp%3A%29) walks the sample table without decoding the full movie. A valid table cannot guarantee undamaged image payloads or authorship. Use the original file. Trimming, transcoding or removing the metadata can break synchronization or prevent import.
+
+### A pause between images
+
+[MovieFrameTime](../Core/Rendering/MovieFrameTime.swift) maps the microsecond take to media ticks. Image indices start at zero. The inspector labels image i as frame i + 1. The writer samples its pose at `round(i × 1,000,000 / 30)` μs. Count frames **after** rounding the duration to media ticks. A 100,008 μs clip ends at tick 6,000 with three images. A 100,009 μs clip has one more tick and a fourth image.
+
+At a playhead of **1.623456 s**, frame 49 starts at **1.600000 s**. The poses are 23.456 ms apart. This label identifies an authored sample. AVPlayer's actual presentation timing and headset scanout can vary.
+
+- [MoviePlayback](../Core/Rendering/MoviePlayback.swift) uses AVPlayer as the advancing clock. During a scrub it keeps one seek active and chases the newest target, following Apple's [QA1820](https://developer.apple.com/library/archive/qa/qa1820/_index.html). The original image is masked during pending seeks. Pausing preserves the exact event even if the player is parked on a coarser tick.
+- The last event may be an explicit removal after the final picture. The studio can show a lost pose while the original retains the last encoded image. Resuming at the exact end returns to the start. A pause just before the end resumes forward.
+- [StereoMovieFrame](../Core/Rendering/MovieFrame.swift) keeps the imported asset and file grant alive. A separate reader asks for [both video layers](https://developer.apple.com/documentation/videotoolbox/kvtdecompressionpropertykey_requestedmvhevcvideolayerids) in the selected interval. The inspector checks the exact PTS and both tags, then converts the two decoded surfaces to sRGB. It never seeks the player to take a screenshot.
+- A visionOS [MoviePortal](../App/MoviePortal.swift) requests stereo spatial playback and displays the system's actual mode. Only one [VideoPlayerComponent](https://developer.apple.com/documentation/realitykit/videoplayercomponent/init%28avplayer%3A%29) owns a player at a time. Other windows can still control playback. See [Apple's media presentation session](https://developer.apple.com/videos/play/wwdc2025/296/).
+
+## The virtual stereo rig
+
+The eyes are rectified and parallel, separated by **12 mm**, with **54°** horizontal field of view, square pixels and centered principal points. Framing is locked over the visible corrected trajectory. A still additionally includes its exact chosen time. Diagnostic overlays can physically conflict with the depth of a foreground surface. The standard movie retains them. The stereo movie and photo omit them.
+
+For an image of width W pixels, focal length `f = W / (2 tan(27°))`. For an ideal correspondence with horizontal shift `d = xL − xR`, render-space depth in meters is `f × 0.012 / d`. This uses the encoded pixels **before** presentation adjustment. The adjustment is stored separately, in ten-thousandths of image width. In the authored rig it places the spatial window just ahead of the nearest intended geometry. For a working distance D, the stored value is `ceil(10,000 f × 0.012 / (0.60 D W))`. The system can adapt presentation for the viewer.
+
+[SpatialPhoto](../Core/Rendering/SpatialPhoto.swift) uses Image I/O to write a 1920 × 1080 stereo HEIC. It reads back the left-primary group, per-eye intrinsics, extrinsics and disparity adjustment. The left camera is the origin. The right center is (+0.012, 0, 0) meters with the same orientation. See [Writing spatial photos](https://developer.apple.com/documentation/imageio/writing-spatial-photos) and [spatial metadata](https://developer.apple.com/documentation/imageio/creating-spatial-photos-and-videos-with-spatial-metadata). On visionOS 26 or newer the photo inspector can use [ImagePresentationComponent](https://developer.apple.com/documentation/realitykit/imagepresentationcomponent).
+
+### What the orange rings measure
+
+[StereoInspection](../Core/Rendering/StereoInspection.swift) searches decoded intensities. It ranks corner-like features from Sobel gradients, compares 11 × 11 patches with a sum of absolute differences, searches both horizontal directions out to 4% of image width and allows ±3 px vertical residual. Ambiguous or high-cost patches are rejected. A reverse search must return to the exact source pixel. The camera parameters never drive the match search. The uniqueness and left-right consistency concepts are also used by [OpenCV's stereo matchers](https://docs.opencv.org/4.x/d2/d85/classcv_1_1StereoSGBM.html). This implementation is a sparse Swift diagnostic.
+
+The inspector retains questionable matches in the median horizontal and P95 absolute vertical shift statistics. A depth label requires a positive shift above one pixel, at most one pixel of vertical residual and a horizontal shift plausible for this scene. The last test uses the known 0.60D–1.82D geometry envelope, one metadata quantization step and one pixel of slack. It is specific to FieldAnchor. Fading and repetitive lines can cause missing or incorrect matches. Even with a correct 24 px match at 1920 px width, varying the disparity by just half a pixel moves the result from about 0.923 to 0.962 m. This is a sensitivity calculation. The diagnostic does not estimate real-world depth or certify viewing comfort.
+
+## Godot volume archive
+
+[FieldArchive](../Core/Rendering/FieldArchive.swift) generates data from the same selected replay on macOS. It follows the volume layout used by Wisualizer. There is no dependency on the team application or a live network bridge.
+
+| ZIP entry | Meaning |
+|---|---|
+| `meta.json`, `notes.txt` | Times, grid bounds, scalar convention and legend |
+| `models/pose/NNNN.glb` | Display box, raw and synthetic outlines where available, and extents |
+| `fields/dipole/NNNN.bin` | 32³ cell-centered scalar samples in X-fastest order |
+| `attachments/Take.json` | The full relative input and filter |
+| `attachments/Display.json` | Sampled poses, fade, state and SHA-256 of the exact take bytes |
+
+The archive samples at 10 Hz and preserves the endpoint. A final time within one part per million of a tick replaces it. Zero bytes mean unavailable. Values 1…255 encode `(byte − 1) × 0.05`, clipped to 12.7. Tracking gaps carry no scalar readings, even when an estimated pose can still be shown. The grid transform uses double precision before evaluating the field locally to preserve small objects at large relative offsets.
+
+```sh
+GODOT_BIN=/path/to/godot bash Tools/check-volume.sh /path/to/FieldAnchor-Volume.zip
+```
+
+The [isolated check](../../Tools/CheckVolume.gd) loads the archive and [GLB scenes](https://docs.godotengine.org/en/stable/classes/class_gltfdocument.html), checks transforms and samples an independently evaluated field. Passing that check does not establish rendering, interactions or frame rate inside the team viewer.

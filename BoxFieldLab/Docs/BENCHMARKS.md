@@ -1,0 +1,144 @@
+# Experiments and tradeoffs
+
+[Quick start](../../README.md) · [Estimator](README.md) · [Media](MEDIA.md) · [Device protocol](HARDWARE_VALIDATION_CHECKLIST.md)
+
+A useful estimator should reduce jitter while preserving registration as reports arrive late. It also needs to fail predictably. On a synthetic moving target, stale input was often the largest source of error. During a long occlusion the biggest uncertainty was whether the target had stopped. Try **⌘2** and **⌘1** to see both cases.
+
+All measurements here use synthetic motion on an Apple M2 Pro Mac, macOS 26.7.3, Xcode 27.3 and Swift 6.4.4. The [CSV snapshots](Measurements) use the estimator and rendering code at `44ef3eb`. The movie and stress checks below also ran at `1e8e198`. Re-run for the exact revision and machine you care about. Physical registration, motion-to-photon latency, frame rate, power and comfort need [separate device measurements](HARDWARE_VALIDATION_CHECKLIST.md).
+
+## Reproduce
+
+Run from the repository root with a full Git history. The archive comparisons compile the actual sources from `b50b556d32c99ab485a282a5cef1a252378887d3`. The remaining benchmarks work with the sources in this checkout. Use a Mac with Metal, HEIC and multiview video support for the complete suite.
+
+```sh
+out=$(mktemp -d)
+echo "$out"
+bash Tools/benchmark.sh > "$out/base.csv"
+bash Tools/benchmark.sh --ablation > "$out/ablation.csv"
+for seed in 71 517 9041 20021 34019 74131; do
+    bash Tools/motion-stress.sh "$seed" > "$out/dense-$seed.csv"
+done
+awk 'FNR == 1 && NR > 1 { next } { print }' "$out"/dense-*.csv > "$out/dense.csv"
+bash Tools/motion-stress.sh 29 --sparse > "$out/sparse.csv"
+bash Tools/renderer-benchmark.sh > "$out/renderer.csv"
+bash Tools/preview-benchmark.sh > "$out/preview.csv"
+bash Tools/stereo-benchmark.sh > "$out/stereo.csv"
+bash Tools/demo.sh "$out/demo" hiddenStop
+bash Tools/verify.sh --stress
+```
+
+The first seven CSVs are linked in the sections below. The demo also produces [Evaluation.csv](Measurements/evaluation.csv). Its ten scenarios × three presets are deterministic regression checks with expected behaviors. All 30 passed. They exercise scenarios the estimator was developed against. Use the larger trials below to test sensitivity. Extra blocks can be generated with `bash Tools/motion-stress.sh 174137` and the same command with `--sparse`.
+
+## Delayed presentation
+
+[TrackingBenchmark](../../Tools/TrackingBenchmark.swift) samples four paths at 30, 60 and 90 Hz. Reports arrive 12–20 ms late. Every nineteenth input is dropped. At a synthetic 90 Hz display clock the archived polling algorithm sees the latest available event, the current algorithm consumes every delivery once and Hold repeats the last report. The archived app itself slept about 33 ms between updates. This experiment fixes the presentation schedule to compare the algorithms. Scoring starts after one second.
+
+**Position RMS in mm at 30 Hz input** · [All rates and P95](Measurements/base.csv)
+
+| Motion | Hold | Archived | Balanced |
+|---|---:|---:|---:|
+| Stationary | 3.02 | 3.31 | 0.88 |
+| Sweep | 8.39 | 4.78 | 4.54 |
+| Walking | 15.78 | 9.44 | 5.83 |
+| Abrupt reversal | 12.99 | 12.54 | 8.59 |
+
+Balanced had the lowest RMS in all 12 delayed comparisons. In a separate **zero-delay** experiment the raw input won all nine moving comparisons. For example, with a 30 Hz orbit the raw RMS was 4.58 mm, the archived estimate 26.31 mm and Balanced 5.08 mm. At rest, Balanced reduced the same noise to 1.23 mm. A smoother trajectory can cost accuracy when the latest measurement is already fresh.
+
+The base run also replays an unchanged timestamp for two seconds. The archived path treated it as a fresh report. Balanced reports two seconds since last sighting. After a prolonged gap and a real 120° turn the archived terminal heading error was 120° and the new one was 0°. These cases isolate stale-update and reacquisition behavior.
+
+### Why bound the lead?
+
+With a 300 mm/s trajectory and 500 ms without measurements, two possible endings are indistinguishable from observations alone. Absolute position errors in mm at the comparison instant, 30 Hz input, are shown below.
+
+| Hidden action | Hold | Archived | Balanced |
+|---|---:|---:|---:|
+| Stops at the last observation | 0 | 150.20 | 24.00 |
+| Continues for another 150 mm | 150 | 0.20 | 126.00 |
+
+An unbounded forecast wins the second case. The default limits the first failure, fades the estimate and eventually hides it. The cost is visible when motion continues. A constant-speed prediction and a confidence policy are separate decisions.
+
+### Is the gain alone responsible?
+
+[Change only nominal β within each implementation](Measurements/ablation.csv). Units are position RMS in mm at 30 Hz. The adaptive implementation can change its effective bandwidth.
+
+| Motion | Archived β 0.045 | Archived β 0.12 | Current β 0.045 | Current β 0.12 |
+|---|---:|---:|---:|---:|
+| Still, zero delay | 1.54 | 2.72 | 1.23 | 3.90 |
+| Orbit, zero delay | 45.22 | 26.31 | 5.08 | 5.08 |
+| Abrupt, delayed | 19.80 | 12.54 | 8.59 | 8.59 |
+
+Lowering β alone made the archived orbit worse. The adaptive motion response preserved the orbit while the smaller nominal gain helped at rest. Independent builds reproduced all 534 non-timing rows from the base and gain sweeps.
+
+## Irregular arrival and corruption
+
+[MotionStress](../../Tools/MotionStress.swift) gives four methods the same arrival-ordered input. Hold uses the latest detected report with a newer observation timestamp. Two constant-velocity Kalman references share a [white acceleration model](https://filterpy.readthedocs.io/en/latest/_modules/filterpy/common/discretization.html), with and without an innovation gate. Both use q = 0.08 m²/s³, per-axis measurement variance (2 mm)², a 250 ms reset and lead caps of 80 ms and 45 mm. Their time and distance caps are hard limits. Balanced eases into its limit and uses motion evidence. The reach cases use a synthetic [minimum-jerk](https://pubmed.ncbi.nlm.nih.gov/4020415/) progression.
+
+- [Dense](Measurements/dense.csv) covers 17 motions × 4 cadences (15, 30, 60, 90 Hz) × 72 seeds. Intervals vary by ±30%. Drop probability is 5%, extra delayed copies 2%, delivery lag 8–38 ms. Some paths have depth-heavy, correlated noise and full 3D rotation.
+- [Sparse](Measurements/sparse.csv) uses 11 motions × 3 cadences (5, 8, 15 Hz) × 30 seeds with ±15% jitter, 4% drops, 2 mm X-axis noise and 8–38 ms lag. It stresses real motion beyond the base jump gate, isolated impulses, paired false reports and an old position repeated with a fresh timestamp.
+
+Score at 90 Hz for 8 or 11 seconds after one second of warm-up. All four share the times at which Balanced has a pose, including temporary loss. This mask can exclude hard intervals. Dense scored 3,525,120 samples, 43,931 temporary, none missing. Sparse scored 980,020 samples, 34,446 temporary and 80 missing. The 299,203 ignored stale or reordered dense packets include warm-up.
+
+**Pooled RMS at the anchor origin in mm**
+
+| Workload | Hold | Gated Kalman | Plain Kalman | Balanced |
+|---|---:|---:|---:|---:|
+| Dense | 19.732 | 15.599 | 15.276 | 12.944 |
+| Dense, no injected spikes | 19.844 | 16.081 | 14.479 | 13.655 |
+| Sparse | 41.029 | 51.683 | 36.664 | 34.350 |
+| Sparse, no injected corruption | 42.513 | 57.513 | **29.688** | 30.786 |
+| New noise, dense starting at 174137 | 19.588 | 15.272 | 15.171 | 12.782 |
+| New noise, sparse starting at 174137 | 40.366 | 50.315 | 35.929 | 34.214 |
+
+Pool CSV rows as `sqrt(sum(scored × rms²) / sum(scored))`. Per-row P95 uses nearest rank. Do not average percentiles. The dense exclusion removes `impulses`, `tiltSpike` and `lateralSpike`. Sparse excludes `impulses`, `pairedClutter`, `pairedRamp` and `pauseEcho`. The new blocks change the noise seeds, keeping the same motions. Neighboring frames and motions within seeds are correlated. Counts describe these trials and do not indicate statistical independence.
+
+**Where it loses.** Against Hold, gated and plain Kalman, Balanced won 67, 57 and 56 of 68 dense motion/rate combinations. Sparse wins were 30, 23 and only 15 of 33. At 15 Hz on `fastPickup` Balanced measured 39.19 mm versus 37.59 for Hold. At 5 Hz on `pauseEcho` it measured 79.40 mm versus 58.29 for Hold. A plausible return after a pause and a delayed echo can look identical. The gated Kalman reference can also reject legitimate starts for too long.
+
+**Rotation and attachment.** Dense angular RMS fell from 11.167° held to 2.583° displayed. Two spike cases accounted for 89.84% of held angular squared error. Excluding deliberate spikes gives 3.919° versus 2.842°. Sparse rotation changed from 4.642° to 4.213°, with only two rotating paths. Measuring only the origin can hide a misregistered attachment. Use **⌘3** for the effect on an offset center.
+
+### Exploratory checks during development
+
+These were separate local experiments. They use different paths, scoring points or parameters from the checked-in CSVs.
+
+- Varying Kalman q over 0.008, 0.02, 0.08, 0.32, 0.8 and 3.2 on the extra noise block gave best plain scores of 15.17 and 35.87 mm. With only clean translating motions at q = 0.8, plain Kalman won both groups, 16.29 vs 16.72 and 30.28 vs 32.44 mm. Choosing a different motion distribution changes the decision.
+- A separate set of 13,824 jittered 3D phone traces measured **center** registration across 4,658,442 shared instants. Refining sparse reversals and threshold handling (`f3ee1b6` through `7759379`) moved RMS from 37.71 to 37.22 mm versus 38.02 for Hold. On 11,200 more severe traces with 7% drops, up to 98 ms base delay, spikes and ballistic motion, it moved from 60.46 to 59.92 mm. **Hold won at 56.83 mm.** The new direction allowance can mistake a stale report for a return. Widening acquisition further admitted too many spurious starts.
+- No model was trained on hardware captures. Device validation should stratify results by actual update cadence, noise, target and action before changing the defaults.
+
+## How much work runs on the Mac?
+
+The filter costs more per observation. Median time over twelve batches of 10,000 samples at 60 Hz after warm-up was **227 ns archived vs 430 ns current**. The loop consumes translation and yaw in a checksum and excludes generation. A rerun measured 264 and 519 ns. The relative change is more informative than the last nanosecond.
+
+[RealityKit updates](Measurements/renderer.csv) use the same replay states and particle USDZ in unattached hierarchies. The table reports median elapsed μs per update over seven batches of 14,400. It excludes app rendering, GPU work and filter sampling. The current renderer reuses geometry, throttles trails to 30 Hz and hides stale content sooner. Default visuals differ.
+
+| Workload | Archived | Current |
+|---|---:|---:|
+| Orbit, matched controls | 4.739 | 0.523 |
+| Occlusion | 4.654 | 0.369 |
+| With trails | 12.012 | 2.505 |
+| Same paused pose | 4.692 | 0.166 |
+| Each version's defaults | 4.794 | 0.664 |
+
+[Core Graphics preview](Measurements/preview.csv) alternates direct and cached drawing with a fixed camera. All 480 sRGB bitmap pairs matched byte for byte. At 1632 × 1032 the median fell from **14.85 to 5.71 ms** and P95 from 15.45 to 6.41 ms. At 1280 × 720 the left and right medians fell from 9.19 and 8.95 to 4.06 and 3.94 ms. Camera changes invalidate the cache. Wall time includes the context flush. A synthetic workload dominated by concurrent ellipse fills exposed color contamination in 399 of 7,800 images. Synchronizing path and particle drawing brought this to zero in the repeated check. In full frames the issue was intermittent (2 of 7,200 pairs across 100 earlier cold launches). The lock only coordinates FieldAnchor draws.
+
+## Decoded media
+
+[Spatial photos](Measurements/stereo.csv) cover the ten takes at fixed instants, cues and fades, at widths 320, 640 and 1920. Of 228 requests, nine were correctly refused with no visible pose. Of 219 encoded pairs, 197 produced matches. The remaining 22 were fading. There were no nonpositive shifts. **3,975 of 4,071 matches** had absolute vertical residual at most one pixel. All 96 larger residuals occurred at 1920 wide, where 1,722 of 1,818 were within one pixel. The maximum analytic center reprojection residual was under 0.000085 px. This checks the virtual camera math. It says nothing about match correctness on repeated lines.
+
+At 1920 × 1080 the 73 encodes averaged 640,944 bytes. Median encoding and inspection times were 89.15 and 48.73 ms. Pool squared error across decoded left and right sRGB luma values before taking the logarithm. PSNR was 53.69 dB overall and 47.83 dB on pixels with source luma ≥ 128. Reporting the bright subset limits the influence of the dark background.
+
+Several development comparisons informed the defaults.
+
+- A 25 × 25 matcher reduced some vertical errors but lost 302 good correspondences and more than doubled the measured matching time (12.2 to 28.3 ms). Keeping 11 × 11 patches plus independent checks preserves detail while withholding implausible depths. On 212,050 raw-render matches, the scene envelope suppressed 17 additional depth labels. A plausible number can still be wrong.
+- A 40-shot HEIC quality sweep at 0.90, 0.95, 0.97 and 1.00 averaged about 305, 651, 763 and 1,722 kB with luma PSNR 52.04, 53.57, 54.11 and 56.34 dB. The chosen value is 0.95.
+- Labeling the source sRGB and requesting BT.709 reduced mean sampled color difference (ΔE76) from about 3.45 to 1.12 on H.264 and from about 3.45 to 1.05 and 1.06 on left and right MV-HEVC views in a 47-pair study. Color tags are checked separately from decoded pixels.
+- A pixel-stamped movie sweep recovered both the intended image number and eye for all 2,050 pairs across four clips. A separate integer oracle covered 305,320 end-time and boundary cases. Reusing a Core Image context reduced the mean of three warm inspection medians from 46.55 to 32.65 ms at 1280 × 720. The app checks both eye tags and authored time for every requested pair.
+- Async writer stalls appeared during repeated concurrent encodes. Under an eight-second test deadline, one of five initial four-writer batches finished. The cancellable immediate-append loop finished 20 of 20 batches without dropping a frame. Runs stopped early after repeated stalls in the original path. These counts describe a reproducer. The stopping rule precludes inferring a failure probability.
+
+See the [media implementation guide](MEDIA.md) for the stereo geometry, clock mapping and cancellation limits.
+
+## End-to-end checks
+
+`bash Tools/verify.sh --stress` produced 60 seconds at 1280 × 720, 8,192 pose events, 1,800 decoded standard images and 1,800 decoded stereo pairs. The [independent reader](../../Tools/InspectMovie.swift) checked both presentation grids, BT.709 tags and byte equality of embedded JSON and the sidecar. One run took 6.88 s for H.264 and 15.94 s for MV-HEVC export. The shorter delayed-slide fixture decoded 180 images and 180 pairs. Thirty additional fresh release test launches completed without failures on this Mac.
+
+The standalone Godot 4.7 development build (`0a8f8c791`) checked 1,803 transforms and 155,659 scalar samples in the stress archive. The short run checked 183 transforms and 15,799 cells. Input offsets can dwarf a small tracked object. In a separate 160-grid precision sweep, more than half a quantization step of discrepancy occurred at 16,491 of 5,242,880 cells with the original float transform and zero with double precision. Evaluating magnitude from the rotated dipole direction once per pose reduced the median time for 64 grids from 22.57 to 9.37 ms. This excludes GLB and ZIP assembly.
+
+The Godot check uses [a standalone script](../../Tools/CheckVolume.gd). No team project is required. The headset and the full team viewer still need their own integration runs.

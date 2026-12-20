@@ -1,42 +1,92 @@
-# BoxFieldLab
+# How FieldAnchor works
 
-`BoxFieldLab` is a phase-1 visionOS prototype for stable attachment of a simple magnetic-field model to one known tabletop box, with a simulator-first validation lab for no-hardware tuning.
+[Run the app](../../README.md) · [Files and media](MEDIA.md) · [Experiments](BENCHMARKS.md) · [Device checks](HARDWARE_VALIDATION_CHECKLIST.md)
 
-## What is implemented
-- `visionOS + SwiftUI + RealityKit` app shell with an immersive space
-- `Replay Scenario` mode as the recommended simulator validation workflow
-- `Manual Scripted` mode as a simple simulator smoke test
-- `Object Tracking` mode wired to `ARKit ObjectTrackingProvider`
-- replaceable reference-object catalog instead of a hard-coded USDZ pipeline
-- separate `rawWorldTransform` and `displayWorldTransform`
-- yaw-only stabilized display pose for symmetric boxes
-- `notSeen / tracked / temporarilyLost / lost` lifecycle states
-- magnetic-field placeholder model attached at `center + top offset`
-- replay controls, stabilizer presets, rolling metrics, and event timeline
-- debug toggles and raw/display delta readouts
-- a bundled third-party `Box.referenceObject` so phase-1 tracking can run immediately on device
+## Follow one observation
 
-## Project structure
-- `BoxFieldLab/App`
-  SwiftUI app entry, control window, and immersive scene
-- `BoxFieldLab/Core/Tracking`
-  reference-object loading, object tracking, manual driver, and stabilizer
-- `BoxFieldLab/Core/Rendering`
-  RealityKit entities and magnetic-field rendering
-- `BoxFieldLab/Resources/ReferenceObjects`
-  place `Box.referenceObject` here for real object tracking
+Imagine an object moving to the right. ARKit reports the object's pose, the update arrives 80 ms later, and the app draws the pose on the next display tick. These are three different instants. Updating position with the arrival time would confuse scheduling jitter with acceleration. Advancing the filter on every render would make its answer depend on refresh rate.
 
-## How to run
-1. Open [BoxFieldLab.xcodeproj](/Users/lijieliu/Desktop/vip_project/BoxFieldLab.xcodeproj) in Xcode.
-2. Run `Replay Scenario` first to validate the immersive scene, stabilizer, and lifecycle behavior.
-3. The repo already includes `Box.referenceObject` in [ReferenceObjects](/Users/lijieliu/Desktop/vip_project/BoxFieldLab/Resources/ReferenceObjects).
-4. Switch the input source to `Object Tracking` on Vision Pro hardware.
-5. If the bundled box does not match your physical box closely enough, replace it with your own trained reference object without changing code.
-6. Use [docs/HARDWARE_VALIDATION_CHECKLIST.md](/Users/lijieliu/Desktop/vip_project/docs/HARDWARE_VALIDATION_CHECKLIST.md) before the first device day.
+```mermaid
+flowchart LR
+    A[ARKit object updates] --> B[Clock and identity]
+    M[Manual motion] --> B
+    B --> C[Live filter]
+    B --> D[Relative take]
+    S[Synthetic motion] --> D
+    D --> E[Replay checkpoints]
+    C --> F[Sample at display time]
+    E --> F
+    P[Transport or AVPlayer] --> F
+    F --> G[SwiftUI studio]
+    F --> H[RealityKit scene]
+    E --> I[Movie and HEIC]
+    E --> J[Metrics and Godot archive]
+```
 
+1. [TrackingCoordinator](../Core/Tracking/TrackingCoordinator.swift) owns a session per presentation and reference selection. It checks the provider, asks for world sensing and keeps authorization and update listeners scoped to that session. A late result from an old provider cannot take ownership. [ReferenceObjectCatalog](../Core/Tracking/ReferenceObjectCatalog.swift) can keep usable references when another fails to load.
+2. [LiveTracking](../Core/Tracking/LiveTracking.swift) keeps the provider update time separate from local receipt. It defends against stale events, incompatible epochs, identity switches and late callbacks. An aligned clock preserves relative timing, but its offset includes uncertainty from the first delivery. A discontinuity starts a fresh tracking segment. The [ARKit update timestamp](https://developer.apple.com/documentation/arkit/anchorupdate/timestamp) describes an update. The app has no independent sensor-exposure or display-scanout timestamps.
+3. [TrackingStabilizer](../Core/Tracking/TrackingStabilizer.swift) advances only on observations and visibility changes. Its value-type state holds the last accepted pose, timing, velocities, recent innovations and provisional jumps. Sampling the same state twice at a time has no side effects.
+4. [AppModel](../App/AppModel.swift) coordinates selection, recording, playback and the immersive scene. A display callback samples the current state. A motion event can wake an idle view. A hidden manual target or silent provider can sleep after loss and the diagnostics history expire. The live preview fits the first usable bounds of each identity once, so orbit and zoom survive subsequent updates.
+5. [FieldRenderer](../Core/Rendering/FieldRenderer.swift) updates a RealityKit hierarchy. [StagePainter](../Core/Rendering/StagePainter.swift) uses the same pose and field model for the flat preview and media, with its own projection and visibility tests. Presentation settings do not change the recorded reports.
 
-## Third-party asset
-- [THIRD_PARTY_NOTICES.md](/Users/lijieliu/Desktop/vip_project/THIRD_PARTY_NOTICES.md)
+### What visionOS can tell us
 
-## Device-day checklist
-- [docs/HARDWARE_VALIDATION_CHECKLIST.md](/Users/lijieliu/Desktop/vip_project/docs/HARDWARE_VALIDATION_CHECKLIST.md)
+With Xcode 27 (Swift 6.4) and visionOS 27, **Moving object** requests high-rate tracking for one selected reference. Compare the observed update rate, power and removal behavior on a headset. The inspector also compares ARKit's `.rendered` and `.none` coordinate spaces on the same tracked update. Its P95 summarizes the distance between those two translations. This measures ARKit's visual correction. Both the application filter and the take use `anchor.originFromAnchorTransform`. The second pose never enters the estimator. See [Apple’s discussion of object alignment](https://developer.apple.com/videos/play/wwdc2026/283/).
+
+## Translation, rotation and loss
+
+**Correct at measurement time.** With time step Δt in seconds, predict `p⁻ = p + v Δt`, compute the innovation `r = z − p⁻`, then update `p = p⁻ + α r` and `v = v + β r / Δt`. The implementation floors the time divisor, limits velocity and derives gains from elapsed time, a noise floor, speed and the consistency of recent displacement. It smooths the bandwidth signal separately. A second display stage softens small stationary changes. This is an adaptive alpha-beta estimator. The [One Euro filter paper](https://gery.casiez.net/publications/CHI2012-casiez.pdf) describes the broader speed versus jitter tradeoff. A constant-velocity Kalman model is included as a comparison in [MotionStress](../../Tools/MotionStress.swift).
+
+**Challenge improbable reports.** A 50 mm base gate widens with the velocity projected along the innovation. A fast straight slide earns little extra sideways tolerance at high sample rates. For sparse reports, the gate gradually allows a change in direction. A bounded return along a recent path can survive a pause. The retained direction never provides prediction velocity. A large isolated jump stays provisional. A second compatible measurement can establish a new track. An explicit miss invalidates pending confirmation. Timestamp and transform comparisons allow for known quantization near thresholds. Event order remains exact.
+
+**Treat rotational symmetry explicitly.** The upright prior is useful on a box or keyboard. A brief near-half-turn can be rejected while still accepting a good translation. A consistent turn can be confirmed. Phones always retain tilt. Full orientation uses a normalized quaternion difference and body-local angular rate. A forecast increment multiplies the corrected orientation on the right and is limited to 0.1 rad. Heading is omitted when projecting the forward axis into the horizontal plane is ill-conditioned. The full rotation error still has meaning there.
+
+**Sample for the requested instant.** Let `a` be the age of the last accepted observation, `H` the prediction horizon and `L = 0.35 H`. The forecast time rises linearly until L, then eases toward H.
+
+```text
+lead(a) = a                                             if a ≤ L
+lead(a) = L + (H − L) × (1 − exp(−(a − L) / (H − L)))   otherwise
+```
+
+The zero-horizon case returns zero. The velocity contribution also depends on motion evidence. Balanced uses H = 80 ms and caps displacement at 45 mm from the last accepted raw translation. At an age of 80 ms the effective lead is about 60.87 ms. With stable 300 mm/s motion this leaves roughly 5.7 mm of error. At 500 ms the same forecast approaches 24 mm. A real stop and uninterrupted motion can produce the same observations during a gap. Both explanations appear in **Hidden stop** and **Hidden motion**.
+
+**Distinguish silence from removal.** The lifecycle has four states. An explicit unavailable report enters temporary loss immediately. Without a loss notification, a cadence-aware silence test uses the last accepted delivery and a separate pose-age ceiling. The silence interval is clamped to 100–250 ms and the age ceiling to 250–350 ms. Balanced expires a pose after 750 ms. Explicit removal discards it immediately. Temporary loss fades according to the square of the remaining fraction of the loss interval.
+
+## Recording and replay
+
+[SpatialTake](../Core/Tracking/SpatialTake.swift) records one object. Record arms for a fresh usable pose and times out after two seconds if none arrives. A recording ends at stop, removal, a source or identity boundary, interruption, or the size/time limit. A terminal event can preserve silence after a final report. World recentering on supported visionOS versions closes the current segment before restarting tracking. Live filter history before Record is deliberately absent, so early reconstructed motion can differ from the view during capture.
+
+[PreparedReplay](../Core/Tracking/Replay.swift) precomputes a filter checkpoint at every event. Construction and storage are O(n). A random seek uses a binary search by **delivery** time, then samples the last delivered checkpoint. An ordered scan reuses the index for O(n + m) work over n reports and m sample times. A reused cursor also handles backwards seeks. Synthetic truth is interpolated separately for scoring. The estimator never receives it. A fixed camera may use the whole take for composition, which has no effect on the pose estimate.
+
+[ReplayAnalysis](../Core/Tracking/ReplayAnalysis.swift) evaluates on a uniform 90 Hz grid with one endpoint. Charts additionally include every delivery to show short rejections between ticks. A three-millisecond impulse can be visible even when the grid misses it. The extra points never increase a report's weight in RMS scores. Live diagnostics count accepted deliveries once, track recent gaps and publish a bounded rolling summary.
+
+| Quantity | Meaning |
+|---|---|
+| Position error | Distance from the displayed anchor origin to synthetic truth |
+| Center error | Distance after transforming the object's local bounding center by both poses |
+| Correction | Difference between an observation and the display, also available on real takes |
+| Hold | Most recent raw report, including an outlier, held until a newer report or removal |
+| Pose age | Time since the last accepted measurement, floored at zero |
+| Update to app | Delivery time minus source timestamp where the two clocks are comparable |
+| Pose opacity | Visibility of the drawn estimate as the last accepted pose ages |
+
+A point 81 mm from the anchor origin can move about 144 mm under a 126° rotation about a perpendicular axis. In Phone lift the phone is tilted and the injected turn is about world +Y. The center lies 45.36 mm from that axis, predicting a displacement of 2 × 45.36 × sin(1.1) ≈ 80.85 mm. Compare **Position error** and **Center error** at 3.50 seconds to see the lever arm directly.
+
+## Space and rendering
+
+The world is right handed, +Y up. Coordinates are meters. The bounds center moves with the object. Apply the full rigid transform to the local center before measuring registration. The analytic visualization uses the longest side as its length scale. In local coordinates, the moment points along +X and the ideal field outside the excluded core is proportional to `(3 n (n · m) − m) / r³`, with `n` the radial unit vector. Two probes at radius 0.8 return about 3.906 and 1.953 in normalized units. Flow dots illustrate direction. No magnetometer measurement or field simulation is implied.
+
+RealityKit reuses meshes, updates parent transforms, keeps trail history bounded and supports the original USDZ effect with a procedural fallback. Replay can be fitted into the immersive scene. Live poses retain their physical scale. A placement transform is separate from estimation and export. Each display scene has an owner. Stale asset work cannot reattach after teardown, and the compact controls can reopen the studio.
+
+The flat painter clips field segments against the oriented box from each eye. It uses [parametric line clipping](https://www.sciencedirect.com/science/article/pii/0097849378900213) and a per-projection backdrop cache. Concurrent bitmap draws on the test Mac occasionally picked up an incorrect color. Path strokes, fills and particles therefore share a narrow lock. Projection, matching, encoding and image preparation can still overlap. The visual parity tests compare the actual raster bytes.
+
+## Implementation map
+
+| Area | Main source |
+|---|---|
+| Menus, window state, input and controls | [RootView](../App/RootView.swift), [InspectorView](../App/InspectorView.swift), [TransportView](../App/TransportView.swift) |
+| Per-window import, export and save ownership | [StudioFiles](../App/StudioFiles.swift), [StudioSheetView](../App/StudioSheetView.swift) |
+| Vision Pro display and tracking | [ImmersiveTrackingView](../App/ImmersiveTrackingView.swift), [TrackingCoordinator](../Core/Tracking/TrackingCoordinator.swift) |
+| Local probes, camera, clipping | [FieldGeometry](../Core/Rendering/FieldGeometry.swift), [StagePainter](../Core/Rendering/StagePainter.swift) |
+| Original movie and still inspection | [MovieFrame](../Core/Rendering/MovieFrame.swift), [StereoInspection](../Core/Rendering/StereoInspection.swift), [StereoView](../App/StereoView.swift) |
+| Validation | [Swift tests](../../Tests/FieldAnchorTests), [standalone tools](../../Tools) |

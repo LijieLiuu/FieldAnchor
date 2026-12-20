@@ -1,47 +1,67 @@
-# Hardware Validation Checklist
+# Apple Vision Pro validation
 
-Use this checklist on the first `Apple Vision Pro` test day after simulator tuning is complete.
+[Quick start](../../README.md) · [Media guide](MEDIA.md) · [Benchmark evidence](BENCHMARKS.md)
 
-## Before switching off simulator
-- Record which replay scenario and stabilizer preset gave the best stability.
-- Note the approximate acceptable ranges for:
-  - `Position Lerp`
-  - `Position Deadband`
-  - `Yaw Lerp`
-  - `Yaw Flip Threshold`
-  - `Loss Freeze`
-- Capture at least one screenshot or short recording showing:
-  - raw vs stabilized diagnostics
-  - event timeline behavior
-  - temporary-loss or yaw-flip stress behavior
+**No physical headset run is claimed here.** This is the protocol for the next device session. Record failures, unsupported capabilities and skipped cases alongside successes.
 
-## On the first APV run
-- Confirm `Box.referenceObject` loads successfully.
-- Confirm `Object Tracking` mode can be selected without app failure.
-- Confirm the known box is detected at least once.
-- Confirm the magnetic field appears at `center + top offset`.
+## Before the session
 
-## Tracking checks
-- Stationary stability:
-  - keep the box still for 10 seconds
-  - look for shimmer, drift, or orientation noise
-- Slow translation:
-  - slide the box slowly on the table
-  - look for lag vs overshoot
-- Slow rotation:
-  - rotate the box gradually
-  - watch for yaw jumps or flip rejection artifacts
-- Short occlusion:
-  - partially block the box briefly
-  - check `temporarilyLost` behavior
-- Reacquisition:
-  - remove and reintroduce the box
-  - check whether the field resumes smoothly
+- [ ] Record the Git revision, Xcode build, SDK, headset model, visionOS version, room lighting, reference ID, object dimensions and operator. Keep recordings local unless the participants have agreed to share them.
+- [ ] Use a Release build for timing. Choose the BoxFieldLab scheme and configure signing for your headset. Start with the diagnostic overlays off and the Balanced preset.
+- [ ] Choose a trained reference that matches the actual physical object. The inherited catalog contains `Box.referenceObject`, `Keyboard.referenceObject` and `Phone.referenceObject` in [Resources/ReferenceObjects](../Resources/ReferenceObjects). A generic object of the same category may not match. For a new object use [Apple's reference object workflow](https://developer.apple.com/documentation/visionos/exploring_object_tracking_with_arkit). Check provenance and redistribution rights before sharing reference assets.
+- [ ] Mark two measured positions on a table and a known orientation for a rigid object. Choose a trusted independent reference if you plan to report absolute registration error. ARKit updates and the view derived from them are correlated.
 
-## Record after device testing
-- Which simulator preset matched device behavior most closely
-- Whether the current reference object is good enough or needs replacement
-- Whether instability comes mostly from:
-  - raw detection quality
-  - stabilizer parameters
-  - attachment rendering
+## Baseline and access
+
+1. In **Replay**, start **Hidden stop** and enter the mixed space. Check depth, scale, orientation, menu readability and reachability. Scrub backwards and forwards. Verify that pose, field and timeline agree at a repeatable time. Toggle the procedural and original asset views.
+2. In **Manual**, hide the box, wait for the pose to fade and the diagnostics to settle, then show it again. Ensure playback resumes and stale trails do not jump between sources.
+3. Select **Vision Pro**, pick one reference and **Enter space**. Deny world sensing on the first run. Verify that the app explains the state and that Replay still works. Grant access in Settings and choose **Restart tracking**. Log the actual authorization and provider state. An unsupported provider is different from a denied request.
+4. Load several references, then one at a time. In a separate development build with a missing optional asset, check that usable references still work, skipped assets are reported and an explicitly missing selection fails cleanly. Restore the original bundle before measurement.
+
+## Motion and recovery
+
+Use at least five passes per condition. Keep source, target selection and filter fixed within a pass. Record observed rate, update-to-app offset or aligned-clock status, pose age, correction, gap count and whether the anchor ID changed.
+
+| Condition | What to verify |
+|---|---|
+| Stationary for 10 s | Estimate remains attached with no growing drift. The window fits the first bounds and preserves manual zoom. Measure raw and displayed jitter after acquisition. |
+| Slow slide, abrupt stop, reversal | Inspect residual lag, overshoot and reacquisition. Compare hold on a recording only when an independent reference is available for error scoring. |
+| Yaw near ±180° and a real 120° turn after occlusion | Check for a one-frame symmetry flip and for a real turn that stays incorrectly suppressed. |
+| Phone lift with pitch and roll | The field rotates about the local object center. Check that the center can move even when the origin is almost fixed. Heading may disappear for a vertical forward axis. |
+| Brief cover, extended cover, removal | Watch for prediction, fading and expiry. An explicit removal must hide immediately. Record the actual ARKit events before judging a missing fade. |
+| Two matching objects in view | No velocity bridge between identities. Probes and history reset on a new subject. A recording never combines different anchors. |
+| Walk around the stationary object | Check alignment from different viewpoints, near-field clipping and text stability. Compare raw versus corrected gizmos. |
+| Reference tilted against the upright prior | Compare with full orientation enabled. Document which mode makes physical sense for the target. |
+
+On supported SDK and OS versions, the **Moving object** toggle is available for one selected reference. Compare normal and high-rate modes with the same motion. Record update frequency, anchor removals, thermal state and energy. A higher provider rate can increase power use and change removal behavior. See [Apple's reference tracking configuration](https://developer.apple.com/documentation/visionos/using-a-reference-object-with-arkit-in-visionos).
+
+## Capture and scene lifecycle
+
+- [ ] Verify recording cannot begin before acquisition. Once tracked, press **Record** and immediately interrupt fresh readings. Expect a clean timeout if no acceptable pose arrives within two seconds and the anchor has not been removed. Try again with the object visible. Hold still for the first second, then move, cover, uncover and stop.
+- [ ] Review the last recording. Initial conditions can differ because the take begins with a fresh filter. Export JSON, reopen it and compare event order, loss boundaries, terminal silence and locally relative translation. A real capture must not show synthetic truth scores.
+- [ ] Try to change source or filter during recording. Verify that an existing take cannot silently disappear. Interrupt capture by backgrounding the app, changing world-sensing access, removing the object and leaving the space in separate passes.
+- [ ] On visionOS 26 or later, recenter with the Digital Crown during a tracking run. [World recenter](https://developer.apple.com/documentation/swiftui/worldrecenterphase) should close the old segment and clear its display before a new acquisition. Check that the coordinate jump is absent from playback.
+- [ ] Close and restore the inspector during immersive playback. Close the final control window and verify the recovery affordance. Repeat opening and leaving the space. Verify no duplicate entities, update listeners, playheads or continuing capture in the background.
+
+## Spatial media
+
+1. Export a photo at a tracked instant. Use **Matches**, both eyes and **Spatial** where supported. Check the reported mode, object orientation, window-edge behavior and viewing comfort. Stop viewing if discomfort occurs. Record actual system adjustments and any mode changes.
+2. Export a standard movie and spatial movie from the same recording. Reopen both original files. Compare the image time with the pose time before and after a rapid scrub. Test the last event with looping disabled and then resume playback.
+3. In a supported stereo decoder, inspect the original movie's eye pair and compare the selected feature in both crops. An ambiguous match should withhold a numerical depth. Confirm that the spatial movie has no diagnostic graphics. The standard movie should retain them.
+4. Open another control window. Verify that one window owns the spatial player surface, the other explains the shared playback, and closing the owner allows a handoff. Retune the reconstruction without changing the original. Cancel an import and an export while confirming the current selection survives.
+5. Verify that a system pause, app interruption or failed file does not strand the controls. Compare with a compatible system player. Record the reported playback mode separately from the presence of stereo tags.
+
+## Performance and accessibility
+
+- [ ] Capture Instruments traces for stationary tracking, movement, recovery, hidden targets, a paused replay, both render styles and export. Warm up once. Repeat equally long intervals. Capture main-thread time, frame-time percentiles, missed frames, memory, CPU and GPU work, power and thermal state. Keep diagnostic overlays constant.
+- [ ] Compare frame intervals with the actual refresh rate. Idle windows should not keep redrawing indefinitely. A headless entity update time cannot predict GPU cost or delivered frame rate.
+- [ ] Check VoiceOver order, keyboard navigation, eye-and-hand selection, Reduce Motion and Differentiate Without Color. Verify the hatched Lost region, match controls, chart adjustment and compact immersive controls.
+- [ ] If measuring motion-to-photon latency, synchronize an external measurement with the physical target and displayed result. If that setup is unavailable, report update timing only.
+
+## Evidence record
+
+| Build and device | Input and reference | Condition and repetitions | Observed data and file | Outcome and next action |
+|---|---|---|---|---|
+| | | | | |
+
+Keep a separate record for each mode. Mark a result **unsupported** if the required API or codec is unavailable. Mark an unrun check **pending**. Retain short, consented, reproducible examples of any failures.
