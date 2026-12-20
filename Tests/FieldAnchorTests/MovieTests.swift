@@ -124,10 +124,22 @@ struct MovieTests {
             try await Task.sleep(for: .milliseconds(4))
         }
         try #require(playback.playing && playback.time < replay.duration)
+        // An external pause can arrive between display updates. Check the
+        // actual item and transport until AVPlayer reports the interruption.
+        // A rewind, even a transient one, is a failure.
+        let seeks = playback.issuedSeeks
         playback.player.pause()
-        playback.update(loops: true)
+        let deadline = ContinuousClock.now + .seconds(1)
+        while playback.playing {
+            playback.update(loops: true)
+            try #require(playback.issuedSeeks == seeks && playback.target == nil)
+            try #require(ContinuousClock.now < deadline)
+            if playback.playing { try await Task.sleep(for: .milliseconds(4)) }
+        }
         let paused = playback.time
-        #expect(!playback.playing && !playback.failed && playback.target == nil)
+        #expect(!playback.failed)
+        #expect(playback.player.timeControlStatus == .paused)
+        #expect(paused >= 0.015 && paused < replay.duration)
         playback.play()
         while playback.playing && playback.time <= paused {
             try #require(ContinuousClock.now < end)
@@ -181,6 +193,28 @@ struct MovieTests {
         await Task.yield()
         #expect(playback.player.currentItem == nil)
         #expect(!playback.playing && playback.target == nil)
+    }
+
+    @Test func backpressureRetriesUntilAcceptedAndPropagatesFailure() async throws {
+        var attempts = 0
+        try await TakeMovie.appendWhenReady {
+            attempts += 1
+            return attempts == 3
+        }
+        #expect(attempts == 3)
+        await #expect(throws: MovieProblem.pixels) {
+            try await TakeMovie.appendWhenReady { throw MovieProblem.pixels }
+        }
+        await #expect(throws: MovieProblem.stalled) {
+            try await TakeMovie.appendWhenReady(timeout: .zero) { false }
+        }
+        let work = Task {
+            try await TakeMovie.appendWhenReady {
+                withUnsafeCurrentTask { $0?.cancel() }
+                return false
+            }
+        }
+        await #expect(throws: CancellationError.self) { try await work.value }
     }
 
     @available(macOS 26.0, *)

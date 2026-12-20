@@ -40,6 +40,27 @@ struct MakeDemo {
                          extent: [0.18, 0.12, 0.18], parameters: .defaults, frames: frames)
     }
 
+    // Several short renders can fill the encoder queue more readily than
+    // one long 720p export. Verify four independent writers can drain it.
+    @available(macOS 26.0, *)
+    static func stressWriters(in folder: URL) async throws {
+        let replay = PreparedReplay(try TrackingScenario.phoneLift.makeTake())
+        let elapsed = try await ContinuousClock().measure {
+            try await withThrowingTaskGroup(of: Void.self) { group in
+                for _ in 0..<4 {
+                    group.addTask {
+                        let url = folder.appendingPathComponent(UUID().uuidString + ".mov")
+                        defer { try? FileManager.default.removeItem(at: url) }
+                        // write() checks the sample table and reimports the original take.
+                        try await TakeMovie(replay, format: .standard, width: 320).write(to: url)
+                    }
+                }
+                try await group.waitForAll()
+            }
+        }
+        print("4 concurrent H.264 exports   320×180   \(elapsed)")
+    }
+
     @available(macOS 26.0, *)
     static func build() async throws {
         let args = CommandLine.arguments
@@ -52,6 +73,7 @@ struct MakeDemo {
         let files = FileManager.default
         guard !files.fileExists(atPath: folder.path) else { throw Failure(reason: "Choose a new folder to keep existing files intact.") }
         try files.createDirectory(at: folder, withIntermediateDirectories: false)
+        if selection == "--stress" { try await stressWriters(in: folder) }
         let take = try scenario?.makeTake() ?? stressTake()
         let replay = PreparedReplay(take)
         func url(_ suffix: String) -> URL { folder.appendingPathComponent("FieldAnchor-\(scenario?.rawValue ?? "stress")\(suffix)") }

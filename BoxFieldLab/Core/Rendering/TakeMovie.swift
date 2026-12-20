@@ -4,6 +4,7 @@ import VideoToolbox
 
 enum MovieProblem: String, LocalizedError {
     case unavailable = "This device has no stereo encoder. Choose a standard movie."
+    case stalled = "The video encoder stopped accepting frames. Wait for other exports to finish and try again."
     case writer = "The movie encoder could not finish the requested format."
     case pixels = "The video frame could not be drawn."
     case unsupported = "Choose a local FieldAnchor QuickTime movie with its embedded pose take."
@@ -226,8 +227,21 @@ struct TakeMovie: Sendable {
         return CVReadOnlyPixelBuffer(buffer)
     }
 
-    /// AVFoundation's async receivers apply backpressure before accepting the
-    /// next frame. A receiver owns its pool, and only one frame pair is in flight here.
+    /// appendImmediately returns false only for backpressure. Keep the same
+    /// pixels and timestamp until accepted, so cancellation and a stalled
+    /// encoder never depend on resuming an indefinitely suspended append.
+    static func appendWhenReady(timeout: Duration = .seconds(15), _ attempt: () throws -> Bool) async throws {
+        let deadline = ContinuousClock.now + timeout
+        var delay = Duration.microseconds(250)
+        while true {
+            try Task.checkCancellation()
+            if try attempt() { return }
+            guard ContinuousClock.now < deadline else { throw MovieProblem.stalled }
+            try await Task.sleep(for: delay)
+            delay = min(delay * 2, .milliseconds(16))
+        }
+    }
+
     @available(macOS 26.0, visionOS 26.0, *)
     func write(to url: URL, progress: @Sendable (Double) async -> Void = { _ in }) async throws {
         try Task.checkCancellation()
@@ -279,7 +293,7 @@ struct TakeMovie: Sendable {
                 let pixels = try autoreleasepool {
                     try render(frame, camera: camera, eye: .center, backdrop: primary, pool: pool)
                 }
-                try await mono.append(pixels, with: pts)
+                try await Self.appendWhenReady { try mono.appendImmediately(pixels, with: pts) }
             } else if let stereo {
                 let buffers = try autoreleasepool {
                     let l = try render(frame, camera: camera, eye: .left, backdrop: primary, pool: pool)
@@ -289,7 +303,7 @@ struct TakeMovie: Sendable {
                         CMTaggedDynamicBuffer(tags: [.videoLayerID(1), .stereoView(.rightEye)], content: r)
                     ]
                 }
-                try await stereo.append(buffers, with: pts)
+                try await Self.appendWhenReady { try stereo.appendImmediately(buffers, with: pts) }
             }
             if i.isMultiple(of: 6) { await progress(Double(i) / Double(frames)) }
         }
