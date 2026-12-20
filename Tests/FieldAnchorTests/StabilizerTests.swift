@@ -109,6 +109,29 @@ struct StabilizerTests {
         #expect(still.sample(at: 3 + 2.5 / Double(hz)).displayWorldTransform.translation.x == 0)
     }
 
+    @Test(arguments: [24, 30, 60, 90], [Float(0), 0.0015, 0.003])
+    func correlatedNoiseDoesNotLaunchAStationaryTarget(hz: Int, jitter: Float) {
+        // Two consecutive noisy measurements fit inside the jump gate.
+        // Check the forecast against the envelope of the observed disturbance.
+        let driftMM: [Float] = [0, -2, -5, -3, -1, 15, 18, 10, 4, 0]
+        for preset in StabilizerPreset.allCases {
+            var filter = TrackingStabilizer(parameters: preset.parameters)
+            for i in 0..<(hz * 6) {
+                filter.ingest(observation(Double(i) / Double(hz), x: i.isMultiple(of: 2) ? jitter : -jitter))
+            }
+            var peak: Float = 0
+            for (i, mm) in driftMM.enumerated() {
+                let t = 6 + Double(i) / Double(hz)
+                filter.ingest(observation(t, x: mm / 1000))
+                for lead in [0.04, 0.08] {
+                    let x = filter.sample(at: t + lead).displayWorldTransform.translation.x
+                    peak = max(peak, abs(x))
+                }
+            }
+            #expect(peak <= 0.018)
+        }
+    }
+
     @Test func flippedBoxIsRejectedButPersistentTurnRecovers() {
         var filter = TrackingStabilizer()
         filter.ingest(observation(0))

@@ -26,7 +26,7 @@ struct TrackingStabilizer: Sendable {
     private var angularVelocity = SIMD3<Float>.zero
     private var angularResponse: Float {
         let speed = simd_length(angularVelocity)
-        return preservesTilt ? ramp(speed, 0.1, 1) : ramp(speed, 0.1, 0.4)
+        return preservesTilt ? ramp(speed, 0.1, 1) : ramp(speed, 0.15, 0.5)
     }
     private var display = matrix_identity_float4x4
     private var motion: Float = 0
@@ -150,6 +150,7 @@ struct TrackingStabilizer: Sendable {
             }
         }
         pendingJump = nil
+        let lastPosition = last?.rawWorldTransform.translation ?? position
         kind = input.kind
         last = input
         acceptedDelivery = receivedAt
@@ -175,7 +176,8 @@ struct TrackingStabilizer: Sendable {
         }
 
         let seconds = Float(dt)
-        let nextPosition = correctPosition(input.rawWorldTransform.translation, dt: seconds)
+        let nextPosition = correctPosition(input.rawWorldTransform.translation, previousPosition: lastPosition,
+                                           dt: seconds)
         let decision = correctOrientation(input.rawWorldTransform, dt: seconds, at: time)
         display = display.replacingTranslation(nextPosition)
         return status == .temporarilyLost && decision == .corrected ? .reacquired : decision
@@ -220,7 +222,8 @@ struct TrackingStabilizer: Sendable {
 
     /// Gains are specified at 30 Hz. Convert smoothing weights to the actual
     /// interval and raise bandwidth on coherent motion instead of amplifying jitter.
-    private mutating func correctPosition(_ measured: SIMD3<Float>, dt: Float) -> SIMD3<Float> {
+    private mutating func correctPosition(_ measured: SIMD3<Float>, previousPosition: SIMD3<Float>,
+                                          dt: Float) -> SIMD3<Float> {
         let prior = position + velocity * dt
         let residual = measured - prior
         let magnitude = simd_length(residual)
@@ -239,7 +242,13 @@ struct TrackingStabilizer: Sendable {
         let rate = simd_length(velocity)
         let alignment = simd_dot(velocity, residual) / max(1e-6, rate * magnitude)
         let direction = ramp(alignment, 0.4, 0.95)
-        let aligned = direction * ramp(rate, 0, 0.03)
+        // Rise to full gain only if the projected motion over 50 ms
+        // clears recent noise and the latest observed step agrees with it.
+        // Keep a 3 mm step floor even after a long run of perfect stillness.
+        let forward = simd_dot(measured - previousPosition, residual) / max(1e-6, magnitude)
+        let uncertainty = min(0.003, innovationScale)
+        let aligned = direction * ramp(rate, 5 * uncertainty, max(0.03, 20 * uncertainty))
+            * ramp(forward, 0.003, 0.006)
         let moving = ramp(speed, 0.06, 0.25)
         let threshold = noise * (1 - 0.6 * aligned * (1 - moving) * (1 - jitter))
         let innovation = ramp(magnitude, threshold * 2.5, threshold * 6)
@@ -316,13 +325,13 @@ struct TrackingStabilizer: Sendable {
         turnCandidate = nil
         // Apply a temporal prior on the shortest arc. It may help a slow
         // turn, but it cannot overshoot or counteract a measured reversal.
-        let response = max(angularResponse, ramp(abs(delta), 0.04, 0.1))
-        let alpha = weight(mix(parameters.yawLerpFactor, 0.8, response), dt: dt)
-        let predicted = angularVelocity.y * dt * ramp(abs(angularVelocity.y), 0.02, 0.1)
+        let response = max(angularResponse, ramp(abs(delta), 0.035, 0.07))
+        let alpha = weight(mix(parameters.yawLerpFactor, 0.92, response), dt: dt)
+        let predicted = angularVelocity.y * dt * ramp(abs(angularVelocity.y), 0.025, 0.1)
         let prior = min(max(0, delta), max(min(0, delta), predicted))
         let step = mix(prior, delta, alpha)
         let rate = min(5, max(-5, step / max(0.0005, dt)))
-        angularVelocity.y += (rate - angularVelocity.y) * weight(mix(0.2, 0.6, response), dt: dt)
+        angularVelocity.y += (rate - angularVelocity.y) * weight(mix(0.25, 0.55, response), dt: dt)
         display = .worldUp(position: .zero, yaw: previous + step)
         return .corrected
     }
