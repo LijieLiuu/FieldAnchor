@@ -52,7 +52,7 @@ On supported SDK and OS versions, the **Moving object** toggle is available for 
 
 ## Spatial media
 
-1. Export a photo at a tracked instant. Use **Matches**, both eyes and **Spatial** where supported. Check the reported mode, object orientation, window-edge behavior and viewing comfort. Stop viewing if discomfort occurs. Record actual system adjustments and any mode changes.
+1. Export a photo at a tracked instant. Use **Matches**, **Coverage**, both eyes and **Spatial** where supported. Compare accepted and attempted patches at full contrast and during a fade. Verify the attached cross markers in Coverage do not appear in the saved HEIC. Check the reported mode, object orientation, window-edge behavior and viewing comfort. Stop viewing if discomfort occurs. Record actual system adjustments and any mode changes.
 2. Export a standard movie and spatial movie from the same recording. Reopen both original files. Compare the image time with the pose time before and after a rapid scrub. Test the last event with looping disabled and then resume playback.
 3. In a supported stereo decoder, inspect the original movie's eye pair and compare the selected feature in both crops. An ambiguous match should withhold a numerical depth. Confirm that the spatial movie has no diagnostic graphics. The standard movie should retain them.
 4. Open another control window. Verify that one window owns the spatial player surface, the other explains the shared playback, and closing the owner allows a handoff. Retune the reconstruction without changing the original. Cancel an import and an export while confirming the current selection survives.

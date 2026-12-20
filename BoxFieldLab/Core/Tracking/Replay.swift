@@ -179,8 +179,12 @@ enum ReplayTime {
         return Double(nearest) / 1_000_000 > seconds ? nearest - 1 : nearest
     }
 
+    static func elapsedSeconds(_ time: Double) -> Double {
+        Double(elapsedMicroseconds(time)) / 1_000_000
+    }
+
     static func text(_ time: Double) -> String {
-        String(format: "%.6f", Double(elapsedMicroseconds(time)) / 1_000_000)
+        String(format: "%.6f", elapsedSeconds(time))
     }
 
     /// Accept either decimal separator. Parsing integer ticks avoids a

@@ -98,8 +98,11 @@ enum StudioSheet: Identifiable {
     @MainActor static func exporting(_ studio: AppModel, inspectPhoto: Bool = false) -> Self? {
         guard studio.isReplay else { return nil }
         studio.pause()
+        // Freeze one instant that can be typed back into Go to time. Rounding up
+        // could include an undelivered pose or a different fixed probe cell.
+        let frame = studio.replay.sample(at: ReplayTime.elapsedSeconds(studio.frame.time))
         return .export(ExportSelection(title: studio.title, source: studio.source,
-                                       replay: studio.replay, frame: studio.frame, inspectPhoto: inspectPhoto,
+                                       replay: studio.replay, frame: frame, inspectPhoto: inspectPhoto,
                                        probes: studio.options.probes))
     }
 }
@@ -288,7 +291,7 @@ private struct StudioHeader: View {
                         sheet = .inspectingMovie(studio)
                     }
                 } catch { studio.issue = error.localizedDescription }
-            } else if args.contains("--demo-stereo") || args.contains("--demo-matches") {
+            } else if args.contains("--demo-stereo") || args.contains("--demo-matches") || args.contains("--demo-coverage") {
                 files.openDemo(.stereo, in: studio)
             } else if args.contains("--demo-evaluate") { sheet = .evaluation }
         }

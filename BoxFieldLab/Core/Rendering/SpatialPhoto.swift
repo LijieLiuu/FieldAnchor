@@ -11,6 +11,7 @@ enum SpatialPhoto {
         case unavailable = "Spatial HEIC export is unavailable on this device."
         case size = "Use a width from 320 through 1920 pixels in steps of 32."
         case pose = "Choose an instant with a visible tracking estimate."
+        case tooFaint = "The estimate is too faint for a still. Choose an earlier instant or a tracked pose."
         case encoding = "The spatial photo could not be encoded."
         case calibration = "Image I/O did not preserve the stereo camera calibration."
         var errorDescription: String? { rawValue }
@@ -19,14 +20,21 @@ enum SpatialPhoto {
     static let isSupported = (CGImageDestinationCopyTypeIdentifiers() as? [String])?
         .contains(UTType.heic.identifier) == true
 
+    /// Keep a still only if a fully covered, full-contrast stroke can
+    /// contribute at least half an 8-bit level. Multiple strokes can add up.
+    /// This is a presentation policy for single images. Movie fades continue.
+    static func visibilityProblem(opacity: Float) -> Problem? {
+        guard opacity > 0 else { return .pose }
+        return opacity < 0.5 / 255 ? .tooFaint : nil
+    }
+
     static func encode(_ replay: PreparedReplay, at time: Double, width: Int = 1920) async throws -> Data {
         try Task.checkCancellation()
         guard (320...1920).contains(width), width.isMultiple(of: 32) else { throw Problem.size }
         guard (0...replay.duration).contains(time) else { throw Problem.pose }
         let frame = replay.sample(at: time)
-        guard frame.state.opacity(lossDuration: replay.parameters.temporaryLossDuration) > 0 else {
-            throw Problem.pose
-        }
+        let opacity = frame.state.opacity(lossDuration: replay.parameters.temporaryLossDuration)
+        if let problem = visibilityProblem(opacity: opacity) { throw problem }
         guard isSupported else { throw Problem.unavailable }
         let camera = StageCamera(movie: replay, including: time)
         let size = CGSize(width: width, height: width * 9 / 16)

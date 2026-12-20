@@ -10,7 +10,8 @@ import Foundation
         "bytes", "encode_ms", "inspect_ms", "luma_psnr_db", "matches",
         "median_dx_px", "center_dx_px", "median_minus_center_px", "center_reprojection_px",
         "p95_abs_dy_px", "max_abs_dy_px", "over_1px_dy", "nonpositive_dx", "over_window_dx",
-        "min_dx_px", "max_dx_px", "bright_pixels", "bright_luma_psnr_db"
+        "min_dx_px", "max_dx_px", "bright_pixels", "bright_luma_psnr_db",
+        "attempted_patches", "unmatched_patches", "vertical_search_radius_px"
     ]
 
     static func main() async {
@@ -25,6 +26,9 @@ import Foundation
                 if let lost = replay.take.frames.first(where: { replay.sample(at: $0.seconds).state.trackingState == .lost }) {
                     times.append((lost.seconds - 0.05, "fade"))
                 }
+                // The final microsecond of a fade still has a positive
+                // floating-point alpha, but would export an empty scene.
+                if scenario == .hiddenStop { times.append((4.216666, "tail")) }
                 for (time, sample) in times {
                     // Use the same microsecond grid as the take file.
                     let frame = replay.sample(at: (time * 1e6).rounded() / 1e6)
@@ -46,16 +50,17 @@ import Foundation
     }
 
     private static func measure(_ replay: PreparedReplay, _ frame: ReplayFrame, width: Int) async throws -> [String] {
-        let visible = frame.state.opacity(lossDuration: replay.parameters.temporaryLossDuration) > 0
+        let opacity = frame.state.opacity(lossDuration: replay.parameters.temporaryLossDuration)
+        let refusal = SpatialPhoto.visibilityProblem(opacity: opacity)
         let start = DispatchTime.now().uptimeNanoseconds
         let data: Data
         do {
             data = try await SpatialPhoto.encode(replay, at: frame.time, width: width)
-        } catch SpatialPhoto.Problem.pose where !visible {
+        } catch let problem as SpatialPhoto.Problem where problem == refusal {
             // Expected refusal. Leave every image metric blank, including the match count.
-            return ["no_pose"] + Array(repeating: "", count: columns.count - 6)
+            return [problem == .pose ? "no_pose" : "too_faint"] + Array(repeating: "", count: columns.count - 6)
         }
-        guard visible else { throw SpatialPhoto.Problem.pose }
+        if let refusal { throw refusal }
         let encoded = DispatchTime.now().uptimeNanoseconds
         let pair = try await StereoInspection.analyze(data)
         let analyzed = DispatchTime.now().uptimeNanoseconds
@@ -99,7 +104,8 @@ import Foundation
             value(median.map { $0 - dx }), String(residual),
             value(pair.verticalP95), value(dy.max()), String(dy.filter { $0 > 1 }.count),
             String(nonpositive), String(overWindow), value(shifts.min()), value(shifts.max()),
-            String(bright), psnr(leftError.bright + rightError.bright, bright)
+            String(bright), psnr(leftError.bright + rightError.bright, bright),
+            String(pair.attemptedCount), String(pair.coverage.unmatched.count), String(StereoInspection.verticalSearchRadius)
         ]
     }
 

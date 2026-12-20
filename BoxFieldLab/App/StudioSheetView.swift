@@ -337,7 +337,7 @@ struct StudioSheetView: View {
                     dismiss()
                 } label: {
                     HStack {
-                        Text(String(format: "%.3f s", marker.time)).monospacedDigit()
+                        Text("\(ReplayTime.text(marker.time)) s").monospacedDigit()
                         Text(marker.title)
                         Spacer()
                         Image(systemName: "play.circle")
@@ -395,22 +395,31 @@ struct StudioSheetView: View {
         .fixedSize(horizontal: false, vertical: true)
         #endif
         SectionTitle("Spatial photo")
-        let visible = frame.state.opacity(lossDuration: replay.parameters.temporaryLossDuration) > 0
+        let opacity = frame.state.opacity(lossDuration: replay.parameters.temporaryLossDuration)
+        let photoProblem = SpatialPhoto.visibilityProblem(opacity: opacity)
         HStack {
             Button { files.savePhoto(replay, at: frame.time); dismiss() } label: {
                 Label("Stereo HEIC", systemImage: "photo")
-            }.disabled(!SpatialPhoto.isSupported || !visible)
+            }.disabled(!SpatialPhoto.isSupported || photoProblem != nil)
             Button("Inspect stereo") { photo = .photo(replay: replay, time: frame.time) }
-                .disabled(!SpatialPhoto.isSupported || !visible)
+                .disabled(!SpatialPhoto.isSupported || photoProblem != nil)
             if !SpatialPhoto.isSupported {
                 Text("HEIC encoding is unavailable here.")
-            } else if !visible {
-                Text("Choose a time with a visible estimate.")
+            } else if let photoProblem {
+                Text("\(ReplayTime.text(frame.time)) s · \(photoProblem.localizedDescription)")
+                    .foregroundStyle(StudioTheme.amber).fixedSize(horizontal: false, vertical: true)
             } else {
-                Text(frame.state.trackingState == .temporarilyLost ?
-                     "The estimate is fading. Choose a tracked pose for more detail." :
-                     String(format: "%.3f s · No overlays or pose log.", frame.time))
-                    .fixedSize(horizontal: false, vertical: true)
+                let time = ReplayTime.text(frame.time)
+                if opacity < 0.01 {
+                    Text("\(time) s · Below 1% opacity. The photo may look empty.")
+                        .foregroundStyle(StudioTheme.amber).fixedSize(horizontal: false, vertical: true)
+                } else if frame.state.trackingState == .temporarilyLost {
+                    Text("\(time) s · Fading at \(Int((opacity * 100).rounded()))% opacity. Choose a tracked pose for more detail.")
+                        .fixedSize(horizontal: false, vertical: true)
+                } else {
+                    Text("\(time) s · No overlays or pose log.")
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
         }
         SectionTitle("QuickTime")
@@ -468,7 +477,7 @@ struct StudioSheetView: View {
         Text("The model is an ideal dipole along local +X. Example pair compares two points at the same radius. The axial magnitude is twice the equatorial magnitude. Particle speed is illustrative.")
         SectionTitle("Review")
         Text("Use Space to play or pause and the arrow keys to step between sensor events. Select the clock or press ⌘G to go to an exact time.")
-        Text("Choose Inspect spatial photo to compare matching details in both decoded eyes. To inspect a different moment, use Export and Inspect stereo. Depth uses the focal length, camera separation and pixel shift. Faded frames may have too little contrast to match.")
+        Text("Choose Inspect spatial photo to compare matching details in both decoded eyes. To inspect a different moment, use Export and Inspect stereo. Select a ring to inspect its shift. Coverage shows where matching failed. Depth uses focal length, camera separation and pixel shift.")
         Text("Pose opacity describes how strongly the estimate is drawn. It fades as the last reliable observation ages.")
         Text("Movies use 30 images per second. The last image can be shorter. The clock can snap to a frame start. Since frame shows estimated center movement and rotation from that sample to the playhead, using the current filter at both times.")
         Text("In a spatial movie, Inspect stereo frame decodes the original left and right images. Export makes a new rendering at the playhead with your current filter.")

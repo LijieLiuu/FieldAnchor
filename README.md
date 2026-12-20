@@ -28,7 +28,7 @@ Open **?** on either platform, or use the Mac **Demo** menu. Each shortcut resto
 | ⌘2 | Delivery delay | Compare the 40 ms and 80 ms passes. Switch the chart to **Pose age**. |
 | ⌘3 | Rejected rotation | Choose **Center error** and enable **Hold**. A false 126° phone rotation moves its center about 81 mm even when translation barely changes. |
 | ⌘4 | Equal-radius probes | Compare two points on the same plane. Follow the contours inward as the modeled field doubles at each step. The axial pin reads twice the equatorial value. |
-| ⌘5 | Inspect spatial photo | Compare matching details in both decoded eyes. Step through the feature matches and inspect calibration under **Left** or **Right**. |
+| ⌘5 | Inspect spatial photo | Step between matching details in the decoded eyes. Check **Coverage** for rejected patches, then inspect calibration under **Left** or **Right**. |
 
 **Space** toggles playback. **Left** and **Right** step by event in a replay. Select the clock or use **⌘G** to go to a specific time in seconds with up to six decimal places. Drag to orbit, pinch to zoom and reset with the viewfinder. **Evaluate** runs ten synthetic scenarios across three presets. **Shared samples** compares presets at the same visible instants in the same tracking state. A hard interval hidden by one filter can drop out for all three. Check sample counts and lost time alongside RMS.
 

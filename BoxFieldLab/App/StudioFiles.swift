@@ -15,10 +15,7 @@ struct ExportSelection {
     #if os(macOS)
     var fixedCells: FieldArchive.ProbeSelection? {
         guard frame.state.trackingState == .tracked, let first = probes.first else { return nil }
-        // Continuous playback can pause between microseconds. Use the same
-        // time a user can re-enter from the sheet, even on a cell boundary.
-        let time = Double(ReplayTime.elapsedMicroseconds(frame.time)) / 1_000_000
-        return .init(time: time, a: first.local, b: probes.dropFirst().first?.local)
+        return .init(time: frame.time, a: first.local, b: probes.dropFirst().first?.local)
     }
     #endif
 }

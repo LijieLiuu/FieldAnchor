@@ -129,7 +129,7 @@ struct TransportView: View {
                         Image(systemName: "clock").foregroundStyle(StudioTheme.cyan)
                         ViewThatFits(in: .horizontal) {
                             if !studio.playing {
-                                Text("\(ReplayTime.text(studio.frame.time)) / \(String(format: "%05.2f", studio.replay.duration)) s")
+                                Text("\(ReplayTime.text(studio.frame.time)) / \(ReplayTime.text(studio.replay.duration)) s")
                                 Text("\(ReplayTime.text(studio.frame.time)) s")
                             }
                             Text(String(format: "%05.2f / %05.2f s", studio.frame.time, studio.replay.duration))

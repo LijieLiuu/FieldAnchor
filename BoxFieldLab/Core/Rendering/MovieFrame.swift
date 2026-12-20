@@ -82,9 +82,9 @@ struct StereoMovieFrame: Sendable {
             }
         }
         let left = try image(left: true), right = try image(left: false)
-        let matches = try StereoInspection.correspondences(left: left, right: right)
+        let coverage = try StereoInspection.matchCoverage(left: left, right: right)
         let focal = Double(width) / (2 * tan(Double(fov) * .pi / 360_000))
-        return .init(left: left, right: right, matches: matches, focalPixels: focal,
+        return .init(left: left, right: right, coverage: coverage, focalPixels: focal,
                      baselineMeters: Double(baseline) / 1_000_000, adjustment: Double(shift) / 10_000)
     }
 }

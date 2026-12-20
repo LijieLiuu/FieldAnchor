@@ -7,6 +7,25 @@ import UniformTypeIdentifiers
 
 @Suite("Spatial HEIC snapshots", .serialized)
 struct SpatialPhotoTests {
+    @Test func subpixelFadeTailDoesNotProduceAnEmptyStill() async throws {
+        let limit: Float = 0.5 / 255
+        #expect(SpatialPhoto.visibilityProblem(opacity: limit.nextDown) == .tooFaint)
+        #expect(SpatialPhoto.visibilityProblem(opacity: limit) == nil)
+        #expect(SpatialPhoto.visibilityProblem(opacity: 0) == .pose)
+        #expect(SpatialPhoto.visibilityProblem(opacity: .nan) == .pose)
+        let replay = PreparedReplay(try TrackingScenario.hiddenStop.makeTake())
+        func problem(at time: Double) -> SpatialPhoto.Problem? {
+            let state = replay.sample(at: time).state
+            return SpatialPhoto.visibilityProblem(opacity: state.opacity(lossDuration: replay.parameters.temporaryLossDuration))
+        }
+        #expect(problem(at: 2.5) == nil)
+        #expect(problem(at: 4.183333) == nil)
+        #expect(problem(at: 4.216667) == .pose)
+        await #expect(throws: SpatialPhoto.Problem.tooFaint) {
+            try await SpatialPhoto.encode(replay, at: 4.216666)
+        }
+    }
+
     @Test func invalidOrLostFramesCannotProduceAStill() async throws {
         let replay = PreparedReplay(try TrackingScenario.hiddenStop.makeTake())
         for t in [-1, .nan, .infinity, 4.5, replay.duration + 1] {

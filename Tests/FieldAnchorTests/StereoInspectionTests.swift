@@ -52,7 +52,7 @@ struct StereoInspectionTests {
                 }
             }
         }
-        let matches = try StereoInspection.correspondences(left: image(a), right: image(b))
+        let matches = try StereoInspection.matchCoverage(left: image(a), right: image(b)).matches
         let top = matches.filter { $0.rightPoint.y < 64 }
         let bottom = matches.filter { $0.rightPoint.y >= 64 }
         #expect(top.count > 20 && bottom.count > 20)
@@ -67,12 +67,14 @@ struct StereoInspectionTests {
         let flat = try image([UInt8](repeating: 42, count: a.count))
         let noise = try image(a)
         let unrelated = try image(texture(seed: 91))
-        #expect(try StereoInspection.correspondences(left: periodic, right: periodic).isEmpty)
-        #expect(try StereoInspection.correspondences(left: flat, right: flat).isEmpty)
-        #expect(try StereoInspection.correspondences(left: noise, right: unrelated).isEmpty)
-        let same = try StereoInspection.correspondences(left: noise, right: noise)
-        #expect(same.count > 50)
-        #expect(same.allSatisfy { $0.leftPoint == $0.rightPoint })
+        #expect(try StereoInspection.matchCoverage(left: periodic, right: periodic).matches.isEmpty)
+        #expect(try StereoInspection.matchCoverage(left: flat, right: flat).attemptedCount == 0)
+        let rejected = try StereoInspection.matchCoverage(left: noise, right: unrelated)
+        #expect(rejected.matches.isEmpty)
+        let same = try StereoInspection.matchCoverage(left: noise, right: noise)
+        #expect(same.matches.count > 50 && same.unmatched.isEmpty)
+        #expect(same.matches.allSatisfy { $0.leftPoint == $0.rightPoint })
+        #expect(same.matches.map(\.leftPoint) == rejected.unmatched)
     }
 
     @Test func reverseSearchRejectsTwoFeaturesCompetingForOneTarget() throws {
@@ -86,17 +88,21 @@ struct StereoInspectionTests {
             return try image(bytes)
         }
         let right = try markers([132])
-        let single = try StereoInspection.correspondences(left: markers([125]), right: right)
+        let single = try StereoInspection.matchCoverage(left: markers([125]), right: right).matches
         #expect(!single.isEmpty)
         #expect(single.allSatisfy { $0.disparity == -7 })
-        let duplicate = try StereoInspection.correspondences(left: markers([125, 139]), right: right)
-        #expect(duplicate.isEmpty)
+        let duplicate = try StereoInspection.matchCoverage(left: markers([125, 139]), right: right)
+        #expect(duplicate.matches.isEmpty)
+        // A marker can straddle several tiles. Check both sites were tried.
+        #expect(duplicate.unmatched.contains { $0.x < 132 })
+        #expect(duplicate.unmatched.contains { $0.x > 132 })
     }
 
     @Test func summariesUseSignedMedianAndNearestRankAbsoluteResidual() throws {
         let frame = try image(texture(seed: 42))
         func summary(_ matches: [StereoInspection.Match]) -> StereoInspection {
-            .init(left: frame, right: frame, matches: matches, focalPixels: 250, baselineMeters: 0.012, adjustment: 0)
+            .init(left: frame, right: frame, coverage: .init(matches: matches, unmatched: []),
+                  focalPixels: 250, baselineMeters: 0.012, adjustment: 0)
         }
         #expect(summary([]).medianDisparity == nil)
         #expect(summary([]).verticalP95 == nil)
@@ -108,6 +114,10 @@ struct StereoInspectionTests {
         #expect(summary(matches).verticalP95 == 1)
         let pair = summary(matches)
         #expect(pair.estimatedDepth(for: matches[10]) == 0.75)
+        let sensitivity = try #require(pair.roundingSensitivity(for: matches[10]))
+        #expect(sensitivity.lowerBound == 3 / 4.5 && sensitivity.upperBound == 3 / 3.5)
+        #expect(pair.roundingSensitivity(for: matches[0]) == nil)
+        #expect(pair.roundingSensitivity(for: matches[19]) == nil)
         #expect(pair.estimatedDepth(for: matches[0]) == nil)
         #expect(pair.estimatedDepth(for: matches[19]) == nil)
         #expect(pair.estimatedDepth(for: .init(leftPoint: .init(x: 1, y: 0), rightPoint: .zero)) == nil)
@@ -125,8 +135,8 @@ struct StereoInspectionTests {
         let matches = [6.0, 11, 20, 35, 36].map {
             StereoInspection.Match(leftPoint: .init(x: 100, y: 8), rightPoint: .init(x: 100 - $0, y: 7))
         }
-        let pair = StereoInspection(left: image, right: image, matches: matches, focalPixels: 1884,
-                                    baselineMeters: 0.012, adjustment: 0.0178)
+        let pair = StereoInspection(left: image, right: image, coverage: .init(matches: matches, unmatched: []),
+                                    focalPixels: 1884, baselineMeters: 0.012, adjustment: 0.0178)
         #expect(pair.matches.map { pair.estimatedDepth(for: $0) != nil } == [false, true, true, true, false])
         #expect(pair.matches.count == 5 && pair.medianDisparity == 20 && pair.verticalP95 == 1)
     }

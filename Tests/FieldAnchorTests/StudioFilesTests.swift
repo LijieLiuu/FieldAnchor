@@ -46,6 +46,25 @@ import UniformTypeIdentifiers
         #expect(try SpatialTake.decode(data) == originalTake.withParameters(StabilizerPreset.smooth.parameters))
     }
 
+    @Test func photoSelectionIsReproducibleOnBothSidesOfReacquisition() throws {
+        let model = AppModel()
+        model.startDemo(.blind)
+        let arrival = 2.533333
+        for time in [arrival.nextDown, arrival, arrival + 0.00000042] {
+            model.seek(time)
+            guard case let .export(snapshot) = StudioSheet.exporting(model) else {
+                Issue.record("Expected an export selection")
+                return
+            }
+            let expected = time < arrival ? 2.533332 : arrival
+            #expect(snapshot.frame.time == expected)
+            #expect(snapshot.frame.state.trackingState == (time < arrival ? .temporarilyLost : .tracked))
+            let label = ReplayTime.text(snapshot.frame.time)
+            let repeated = try #require(ReplayTime.parse(label, duration: model.replay.duration))
+            #expect(snapshot.frame.state.displayWorldTransform == model.replay.sample(at: repeated).state.displayWorldTransform)
+        }
+    }
+
     @Test func spatialShortcutOwnsAStableVisibleFrameAndRespectsPendingSheets() throws {
         let model = AppModel()
         let owner = model.files

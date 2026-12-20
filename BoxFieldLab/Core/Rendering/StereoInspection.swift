@@ -15,15 +15,26 @@ struct StereoInspection: Sendable {
         var verticalOffset: Double { leftPoint.y - rightPoint.y }
     }
 
+    /// Every textured left-eye candidate ends up in exactly one group. A
+    /// quiet residual distribution can also mean the hard regions vanished.
+    struct Coverage: Sendable {
+        let matches: [Match]
+        let unmatched: [CGPoint]
+        var attemptedCount: Int { matches.count + unmatched.count }
+    }
+
+    static let verticalSearchRadius = 3
     let left: CGImage
     let right: CGImage
-    let matches: [Match]
+    let coverage: Coverage
+    var matches: [Match] { coverage.matches }
+    var attemptedCount: Int { coverage.attemptedCount }
     let focalPixels: Double
     let baselineMeters: Double
     let adjustment: Double
 
-    /// The virtual cameras are rectified. Preserve failed correspondences
-    /// in the residual distribution, but avoid showing a precise depth when
+    /// The virtual cameras are rectified. Summarize all mutual matches,
+    /// including poor ones. Avoid showing a precise depth when
     /// the rays miss or the integer-pixel shift is too small to resolve.
     func estimatedDepth(for match: Match) -> Double? {
         guard match.disparity > 1, abs(match.verticalOffset) <= 1 else { return nil }
@@ -38,6 +49,14 @@ struct StereoInspection: Sendable {
             guard match.disparity >= far - 1, match.disparity <= near + 1 else { return nil }
         }
         return focalPixels * baselineMeters / match.disparity
+    }
+
+    /// Vary only the final integer disparity. This is not a confidence
+    /// interval and does not cover false matches or calibration errors.
+    func roundingSensitivity(for match: Match) -> ClosedRange<Double>? {
+        guard estimatedDepth(for: match) != nil else { return nil }
+        let scale = focalPixels * baselineMeters
+        return (scale / (match.disparity + 0.5))...(scale / (match.disparity - 0.5))
     }
 
     var medianDisparity: Double? {
@@ -100,8 +119,8 @@ struct StereoInspection: Sendable {
 
         let l = try eye(0), r = try eye(1)
         guard l.focal == r.focal, l.x == 0, r.x > 0 else { throw Problem.invalid }
-        let pairs = try correspondences(left: l.image, right: r.image)
-        return Self(left: l.image, right: r.image, matches: pairs, focalPixels: l.focal,
+        let coverage = try matchCoverage(left: l.image, right: r.image)
+        return Self(left: l.image, right: r.image, coverage: coverage, focalPixels: l.focal,
                     baselineMeters: r.x - l.x, adjustment: Double(shift) / 10_000)
     }
 
@@ -122,12 +141,12 @@ struct StereoInspection: Sendable {
 
     /// No camera parameters enter this search. Test both signs so swapped views
     /// are visible, and allow vertical residuals up to three source pixels.
-    static func correspondences(left: CGImage, right: CGImage) throws -> [Match] {
+    static func matchCoverage(left: CGImage, right: CGImage) throws -> Coverage {
         let w = left.width, h = left.height
         guard w == right.width, h == right.height,
               (64...1920).contains(w), (32...1080).contains(h) else { throw Problem.invalid }
         let a = try grayscale(left), b = try grayscale(right)
-        let radius = 5, rangeX = w / 25, rangeY = 3
+        let radius = 5, rangeX = w / 25, rangeY = verticalSearchRadius
         let area = (radius * 2 + 1) * (radius * 2 + 1)
 
         // Sum of absolute differences. Even a neighboring offset must be
@@ -188,6 +207,7 @@ struct StereoInspection: Sendable {
         let tile = max(8, w / 44, h / 25)
         let mx = radius + rangeX, my = radius + rangeY
         var pairs: [Match] = []
+        var unmatched: [CGPoint] = []
         for top in stride(from: my, to: h - my, by: tile) {
             try Task.checkCancellation()
             for start in stride(from: mx, to: w - mx, by: tile) {
@@ -202,12 +222,15 @@ struct StereoInspection: Sendable {
                         }
                     }
                 }
-                guard feature != 0, let j = search(a, b, feature),
-                      search(b, a, j) == feature else { continue }
+                guard feature != 0 else { continue }
+                guard let j = search(a, b, feature), search(b, a, j) == feature else {
+                    unmatched.append(point(feature))
+                    continue
+                }
                 pairs.append(Match(leftPoint: point(feature), rightPoint: point(j)))
             }
         }
         try Task.checkCancellation()
-        return pairs
+        return Coverage(matches: pairs, unmatched: unmatched)
     }
 }

@@ -17,7 +17,7 @@ struct StereoView: View {
     var save: ((Data) -> Void)?
 
     private enum Mode: String {
-        case matches = "Matches", left = "Left", right = "Right"
+        case matches = "Matches", coverage = "Coverage", left = "Left", right = "Right"
         #if os(visionOS)
         case spatial = "Spatial"
         #endif
@@ -44,7 +44,7 @@ struct StereoView: View {
                         .keyboardShortcut(.cancelAction)
                     Spacer()
                     Text("Spatial photo").font(.title2.bold())
-                    Text(String(format: "%.3f s", time)).font(StudioTheme.mono).foregroundStyle(StudioTheme.muted)
+                    Text("\(ReplayTime.text(time)) s").font(StudioTheme.mono).foregroundStyle(StudioTheme.muted)
                     Spacer()
                     Button("Save HEIC") { if let data { save?(data) } }
                         .buttonStyle(StudioButton(prominent: true))
@@ -64,6 +64,7 @@ struct StereoView: View {
             if let stereo {
                 HStack(spacing: controlSpacing) {
                     choice(.matches)
+                    choice(.coverage)
                     choice(.left)
                     choice(.right)
                     #if os(visionOS)
@@ -77,6 +78,8 @@ struct StereoView: View {
                     .frame(width: 640, height: 360)
                 if mode == .matches {
                     matches(stereo)
+                } else if mode == .coverage {
+                    coverage(stereo)
                 } else {
                     calibration(stereo)
                 }
@@ -121,6 +124,7 @@ struct StereoView: View {
                 selected = nearest(to: CGPoint(x: Double(pair.left.width) / 2, y: Double(pair.left.height) / 2), in: pair)
                 #if os(visionOS) && targetEnvironment(simulator)
                 if #available(visionOS 26.0, *), CommandLine.arguments.contains("--demo-stereo") { mode = .spatial }
+                if CommandLine.arguments.contains("--demo-coverage") { mode = .coverage }
                 #endif
                 stereo = pair
             } catch { if !Task.isCancelled { self.error = error.localizedDescription } }
@@ -135,12 +139,12 @@ struct StereoView: View {
 
     @ViewBuilder private func presentation(_ pair: StereoInspection, _ bytes: Data?) -> some View {
         switch mode {
-        case .matches, .left, .right:
+        case .matches, .coverage, .left, .right:
             let eye = mode == .right ? pair.right : pair.left
             Image(eye, scale: 1, label: Text(mode == .right ? "Right eye, object and field" : "Left eye, object and field"))
                 .resizable().interpolation(.high)
                 .overlay {
-                    if mode == .matches {
+                    if mode == .matches || mode == .coverage {
                         markers(pair)
                     }
                 }
@@ -166,22 +170,58 @@ struct StereoView: View {
         GeometryReader { proxy in
             let scale = proxy.size.width / Double(pair.left.width)
             Canvas { context, _ in
+                if mode == .coverage {
+                    var rejected = Path()
+                    for point in pair.coverage.unmatched {
+                        let x = point.x * scale, y = point.y * scale
+                        rejected.move(to: CGPoint(x: x - 2.5, y: y - 2.5))
+                        rejected.addLine(to: CGPoint(x: x + 2.5, y: y + 2.5))
+                        rejected.move(to: CGPoint(x: x + 2.5, y: y - 2.5))
+                        rejected.addLine(to: CGPoint(x: x - 2.5, y: y + 2.5))
+                    }
+                    context.stroke(rejected, with: .color(.black.opacity(0.7)), lineWidth: 3.5)
+                    context.stroke(rejected, with: .color(StudioTheme.coral), lineWidth: 1.5)
+                }
                 for i in pair.matches.indices {
                     let point = pair.matches[i].leftPoint
-                    let radius: CGFloat = i == selected ? 9 : 2.7
+                    let highlight = mode == .matches && i == selected
+                    let radius: CGFloat = highlight ? 9 : 2.7
                     let rect = CGRect(x: point.x * scale - radius, y: point.y * scale - radius,
                                       width: 2 * radius, height: 2 * radius)
                     let ring = Path(ellipseIn: rect)
                     context.stroke(ring, with: .color(.black.opacity(0.7)), lineWidth: 3.5)
-                    context.stroke(ring, with: .color(i == selected ? .white : StudioTheme.amber), lineWidth: 1.5)
+                    context.stroke(ring, with: .color(highlight ? .white : StudioTheme.amber), lineWidth: 1.5)
                 }
             }
             .contentShape(Rectangle())
             .gesture(SpatialTapGesture().onEnded { tap in
                 selected = nearest(to: CGPoint(x: tap.location.x / scale, y: tap.location.y / scale), in: pair)
             })
+            .allowsHitTesting(mode == .matches)
             .accessibilityHidden(true)
         }
+    }
+
+    private func coverage(_ pair: StereoInspection) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 18) {
+                Label("\(pair.matches.count) matched", systemImage: "circle")
+                    .foregroundStyle(StudioTheme.amber)
+                Label("\(pair.coverage.unmatched.count) unmatched", systemImage: "xmark")
+                    .foregroundStyle(StudioTheme.coral)
+                Spacer()
+                Text("\(pair.attemptedCount) patches tested")
+            }.monospacedDigit()
+            if pair.attemptedCount == 0 {
+                Text("No sampled left-eye patch passed the texture test. Try a brighter moment.")
+            } else {
+                Text("Each mark is a textured detail in the left eye. A ring marks a match that passed both search directions. A cross marks an unsuccessful attempt.")
+                Text("Vertical search ±\(StereoInspection.verticalSearchRadius) px. Unmatched details drop out of the statistics. A small vertical shift can coexist with poor coverage.")
+                    .foregroundStyle(StudioTheme.muted)
+            }
+        }
+        .font(StudioTheme.body)
+        .fixedSize(horizontal: false, vertical: true)
     }
 
     @ViewBuilder private func matches(_ pair: StereoInspection) -> some View {
@@ -209,7 +249,8 @@ struct StereoView: View {
                         Text(String(format: "Δy  %.0f px", match.verticalOffset))
                             .accessibilityLabel(String(format: "Vertical shift %.0f pixels", match.verticalOffset))
                         if let z = pair.estimatedDepth(for: match) {
-                            Text(String(format: "Estimated render depth   %.2f m", z))
+                            Text(String(format: "Render depth ≈ %.2f m", z))
+                                .accessibilityLabel(String(format: "Estimated render depth %.2f meters", z))
                         } else {
                             Group {
                                 if abs(match.verticalOffset) > 1 { Text("Depth uncertain · vertical mismatch") }
@@ -218,15 +259,16 @@ struct StereoView: View {
                             }.foregroundStyle(StudioTheme.amber)
                         }
                     }.font(StudioTheme.mono)
-                    Text(String(format: "Median Δx   %.1f px       P95 |Δy|   %.1f px", median, p95))
-                        .accessibilityLabel(String(format: "Median horizontal shift %.1f pixels. 95th percentile absolute vertical shift %.1f pixels.", median, p95))
+                    Text(String(format: "Matched only   Median Δx %.1f   P95 |Δy| %.1f px", median, p95))
+                        .accessibilityLabel(String(format: "Matched patches only. Median horizontal shift %.1f pixels. 95th percentile absolute vertical shift %.1f pixels.", median, p95))
                         .font(StudioTheme.mono).foregroundStyle(StudioTheme.muted)
                 }
             }
-            Text("Select a ring. Shifts are left minus right in source pixels, before display adjustment.")
+            Text("\(pair.matches.count) of \(pair.attemptedCount) patches matched  ·  Vertical search ±\(StereoInspection.verticalSearchRadius) px  ·  Left minus right in source pixels")
                 .font(StudioTheme.small).foregroundStyle(StudioTheme.muted).fixedSize(horizontal: false, vertical: true)
         } else {
-            Text("Too few distinctive details for a reliable match. Inspect the individual eyes or try a different pose.")
+            Text(pair.attemptedCount == 0 ? "No distinctive patches to test. Try a different moment." :
+                 "No match among \(pair.attemptedCount) patches. Check Coverage or inspect each eye.")
                 .foregroundStyle(StudioTheme.amber).fixedSize(horizontal: false, vertical: true)
         }
     }
@@ -260,6 +302,13 @@ struct StereoView: View {
         #if os(visionOS)
         if mode == .spatial { Text(status).font(StudioTheme.body) }
         #endif
+        if pair.matches.indices.contains(selected),
+           let range = pair.roundingSensitivity(for: pair.matches[selected]) {
+            Text(String(format: "Match %d at ±0.5 px   %.2f–%.2f m  ·  Rounding sensitivity only",
+                        selected + 1, range.lowerBound, range.upperBound))
+                .font(StudioTheme.small)
+                .accessibilityLabel(String(format: "At match %d, a half-pixel change in horizontal shift gives render depths from %.2f to %.2f meters. This only models rounding.", selected + 1, range.lowerBound, range.upperBound))
+        }
         Text("The cameras have parallel optical axes. Nearby features move farther between views. The file stores a separate horizontal adjustment for presentation.")
             .font(StudioTheme.small).fixedSize(horizontal: false, vertical: true).foregroundStyle(StudioTheme.muted)
     }

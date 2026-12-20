@@ -15,7 +15,7 @@ struct MovieFrameTime: Equatable, Sendable {
     var poseSampleTime: Double { Self.poseTime(for: index) }
     // A drag can stop one representable value before the next event.
     // Do not round the displayed playhead up to an undelivered image.
-    var playheadSeconds: Double { Double(ReplayTime.elapsedMicroseconds(time)) / 1_000_000 }
+    var playheadSeconds: Double { ReplayTime.elapsedSeconds(time) }
     var offsetMS: Double { max(0, playheadSeconds - poseSampleTime) * 1_000 }
 
     init(at time: Double, duration: Double) {
