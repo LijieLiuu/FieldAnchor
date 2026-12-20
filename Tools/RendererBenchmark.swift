@@ -47,15 +47,19 @@ struct RendererBenchmark {
         for name in ["matched_clean", "matched_occlusion", "matched_trails", "matched_paused", "default_visuals"] {
             let scenario: TrackingScenario = name == "matched_clean" ? .steadyOrbit : .hiddenStop
             let replay = PreparedReplay(try scenario.makeTake())
-            let frames = (0..<720).map { replay.sample(at: name == "matched_paused" ? 1.5 : Double($0) / 90) }
+            let frames = (0..<720).map { index in
+                let time = (Double(index) * 1e6 / 90).rounded() / 1e6
+                return replay.sample(at: name == "matched_paused" ? 1.5 : time)
+            }
             let defaults = name == "default_visuals"
             var debug = DebugOptions()
             debug.showRawTrail = name == "matched_trails"
             debug.showDisplayTrail = name == "matched_trails"
             let oldDebug = defaults ? archivedDefaults : debug
 
-            // Matched runs use identical USDZ, toggles and sampled poses. The final
-            // run compares each app's default visuals on the same occlusion trace.
+            // Match the USDZ, toggles and poses. The current renderer throttles
+            // trails to 30 Hz and hides stale content sooner. The last case
+            // compares each app's own default visuals on the occlusion trace.
             func archivedPass() {
                 for frame in frames {
                     original.update(state: frame.state, debugOptions: oldDebug, runtimeSummary: runtime,

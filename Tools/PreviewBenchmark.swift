@@ -6,7 +6,12 @@ import Foundation
 @main struct PreviewBenchmark {
     static func main() throws {
         let replay = PreparedReplay(try TrackingScenario.hiddenStop.makeTake())
-        let frames = (0..<120).map { replay.sample(at: Double($0) * replay.duration / 120) }
+        let frames = (0..<120).map { index in
+            // Match TakeMovie's microsecond timeline at shared image boundaries.
+            let time = (Double(index) * replay.duration * 1e6 / 120).rounded() / 1e6
+            return replay.sample(at: time)
+        }
+        guard let srgb = CGColorSpace(name: CGColorSpace.sRGB) else { fatalError("Missing sRGB color space") }
         let preview = CGSize(width: 816, height: 516)
         let movie = CGSize(width: 1280, height: 720)
         print("case,width_px,height_px,draws,mode,p50_ms,p95_ms")
@@ -21,7 +26,7 @@ import Foundation
             let h = Int(size.height * scale)
             func surface() -> CGContext {
                 guard let cg = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8,
-                    bytesPerRow: w * 4, space: CGColorSpaceCreateDeviceRGB(),
+                    bytesPerRow: w * 4, space: eye == .center ? CGColorSpaceCreateDeviceRGB() : srgb,
                     bitmapInfo: CGBitmapInfo.byteOrder32Little.rawValue | CGImageAlphaInfo.premultipliedFirst.rawValue)
                 else { fatalError("Cannot allocate benchmark surface") }
                 cg.translateBy(x: 0, y: CGFloat(h))

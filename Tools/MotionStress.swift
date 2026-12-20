@@ -204,7 +204,7 @@ private enum Motion: String {
             let spike = (self == .impulses || self == .tiltSpike) && t >= nextSpike
             if spike { nextSpike += 0.8 }
 
-            // The hand trials add depth-dependent noise with 60 ms autocorrelation.
+            // Hand trials have larger noise along Z and 60 ms autocorrelation.
             let a = Float(exp(-(t - previous) / 0.06))
             let b = sqrt(1 - a * a)
             previous = t
@@ -278,7 +278,7 @@ private enum MotionStress {
         var held = Score()
         var kalman = Score()
         var display = Score()
-        var stale = 0
+        var stale = 0 // All rejected duplicate/out-of-order packets, including warm-up.
         var temporary = 0
         var lost = 0
         for seed in seeds {
@@ -293,9 +293,10 @@ private enum MotionStress {
             for i in 0..<(90 * duration) {
                 let t = Double(i) / 90
                 while cursor < events.count && events[cursor].received <= t {
-                    let observation = events[cursor].observation
+                    let packet = events[cursor]
+                    let observation = packet.observation
                     cursor += 1
-                    let decision = filter.ingest(observation)
+                    let decision = filter.ingest(observation, receivedAt: packet.received)
                     guard observation.timestamp > latestTime else {
                         precondition(decision == .ignored, "Accepted a stale sensor event")
                         stale += 1

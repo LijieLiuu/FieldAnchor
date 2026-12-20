@@ -1,25 +1,41 @@
 import Foundation
 import simd
 
-/// Synthetic input cadence, not display refresh. Timings exclude sample generation.
+/// The Hz column gives the synthetic input cadence. Timings exclude sample generation.
 @main @MainActor
-enum TrackingBenchmark {
-    static let id = UUID(uuidString: "FB9B9F26-B1D9-462C-AC34-BBA15D8779A5")!
-    #if BASELINE
-    static let name = "b50b556"
-    #else
-    static let name = "candidate"
-    #endif
+struct TrackingBenchmark {
+    let id = UUID(uuidString: "FB9B9F26-B1D9-462C-AC34-BBA15D8779A5")!
+    let name: String
+    let parameters: StabilizerParameters
 
-    static func pose(_ time: Double, _ offset: SIMD3<Float>, _ yaw: Float = 0) -> RawTrackedObservation {
+    static func main() {
+        #if BASELINE
+        let implementation = "b50b556"
+        #else
+        let implementation = "candidate"
+        #endif
+        if CommandLine.arguments.contains("--ablation") {
+            // Change only nominal velocity gain within each implementation.
+            // The candidate can still adapt its effective gain to motion.
+            for beta: Float in [0.045, 0.12] {
+                var parameters = StabilizerParameters.defaults
+                parameters.predictionBeta = beta
+                TrackingBenchmark(name: "\(implementation)_beta\(beta)", parameters: parameters).run()
+            }
+        } else {
+            TrackingBenchmark(name: implementation, parameters: .defaults).run()
+        }
+    }
+
+    func pose(_ time: Double, _ offset: SIMD3<Float>, _ yaw: Float = 0) -> RawTrackedObservation {
         RawTrackedObservation(kind: .box, observationID: id, timestamp: time,
             rawWorldTransform: .worldUp(position: [0,1,-1] + offset, yaw: yaw),
             rawBoundingBoxCenter: [0,0.06,0], rawBoundingBoxExtent: [0.18,0.12,0.18],
             isCurrentlyDetected: true)
     }
 
-    static func step(_ filter: inout TrackingStabilizer, _ raw: RawTrackedObservation?,
-                     _ time: Double) -> StabilizedTrackedState {
+    func step(_ filter: inout TrackingStabilizer, _ raw: RawTrackedObservation?,
+              _ time: Double) -> StabilizedTrackedState {
         #if BASELINE
         return filter.advance(rawObservation: raw, now: time).state
         #else
@@ -28,16 +44,16 @@ enum TrackingBenchmark {
         #endif
     }
 
-    static func row(_ scenario: String, _ hz: Int, _ value: Float, _ units: String = "mm") {
+    func row(_ scenario: String, _ hz: Int, _ value: Float, _ units: String = "mm") {
         print("\(name),\(scenario),\(hz),\(String(format: "%.5f", value)),\(units)")
     }
 
-    static func main() {
-        var filter = TrackingStabilizer()
+    func run() {
+        var filter = TrackingStabilizer(parameters: parameters)
         var display = StabilizedTrackedState.notSeen(kind: .box)
         for i in 0...60 { display = step(&filter, pose(0, .zero), Double(i) / 30) }
         row("silent_provider_age", 30, Float(2 - (display.lastSeenTimestamp ?? 0)), "s")
-        filter = TrackingStabilizer()
+        filter = TrackingStabilizer(parameters: parameters)
         for i in 0...120 {
             let t = Double(i) / 30
             let sample = i < 30 ? pose(t, .zero) : i < 66 ? nil : pose(t, .zero, 2 * .pi/3)
@@ -46,7 +62,7 @@ enum TrackingBenchmark {
         row("turn_return_error", 30, abs(120 - radiansToDegrees(display.displayWorldTransform.yawRadians)), "degrees")
 
         for hz in [30, 60, 90] {
-            filter = TrackingStabilizer()
+            filter = TrackingStabilizer(parameters: parameters)
             for i in 0...(hz * 2) {
                 let t = Double(i) / Double(hz)
                 display = step(&filter, pose(t, [Float(t) * 0.5, 0, 0]), t)
@@ -54,7 +70,7 @@ enum TrackingBenchmark {
             row("signed_position_error", hz, 1000 * (display.displayWorldTransform.translation.x - 1))
 
             for occluded in [false, true] {
-                filter = TrackingStabilizer()
+                filter = TrackingStabilizer(parameters: parameters)
                 var maxOvershoot: Float = 0
                 for i in 0...(hz * 2) {
                     let t = Double(i) / Double(hz)
@@ -73,7 +89,7 @@ enum TrackingBenchmark {
             }
 
             for motion in ["static", "orbit", "irregular", "reversal"] {
-                filter = TrackingStabilizer()
+                filter = TrackingStabilizer(parameters: parameters)
                 var squared: Double = 0
                 var rawSquared: Double = 0
                 var count = 0
@@ -95,8 +111,10 @@ enum TrackingBenchmark {
                         truth = [0.14 * sin(Float(t) * 3), 0.03 * cos(Float(t) * 5), 0.065 * cos(Float(t) * 3)]
                     }
                     let raw = pose(t, truth + noise)
-                    let measured = step(&filter, raw, t).displayWorldTransform.translation
+                    let state = step(&filter, raw, t)
                     guard t >= 1 else { continue }
+                    precondition(state.trackingState == .tracked, "Expected tracked coverage in \(motion)")
+                    let measured = state.displayWorldTransform.translation
                     let target = truth + SIMD3<Float>(0,1,-1)
                     let error = simd_distance(measured, target)
                     errors.append(error)
@@ -123,7 +141,7 @@ enum TrackingBenchmark {
         var durations: [Float] = []
         var checksum: Float = 0
         for run in 0...12 {
-            filter = TrackingStabilizer()
+            filter = TrackingStabilizer(parameters: parameters)
             let begin = DispatchTime.now().uptimeNanoseconds
             for input in inputs {
                 let state = step(&filter, input, input.timestamp)
@@ -137,7 +155,7 @@ enum TrackingBenchmark {
         precondition(checksum.isFinite && checksum != 0)
     }
 
-    static func presentation(scenario: String, hz: Int) {
+    func presentation(scenario: String, hz: Int) {
         func path(_ t: Double) -> SIMD3<Float> {
             let t = Float(t)
             switch scenario {
@@ -157,7 +175,7 @@ enum TrackingBenchmark {
         }
         var cursor = 0
         var latest: RawTrackedObservation?
-        var filter = TrackingStabilizer()
+        var filter = TrackingStabilizer(parameters: parameters)
         var errors: [Float] = []
         var rawErrors: [Float] = []
         var travel: Float = 0
@@ -167,14 +185,15 @@ enum TrackingBenchmark {
             // 12–20 ms delivery latency. Every 19th sensor update is missing.
             while true {
                 let t = Double(cursor) / Double(hz)
-                if t + 0.016 + 0.004 * sin(Double(cursor)) > time { break }
+                let delivery = t + 0.016 + 0.004 * sin(Double(cursor))
+                if delivery > time { break }
                 cursor += 1
                 if cursor % 19 == 0 { continue }
                 let point = path(t) + SIMD3(noise(), noise(), noise())
                 let measurement = pose(t, point)
                 latest = measurement
                 #if !BASELINE
-                filter.ingest(measurement)
+                filter.ingest(measurement, receivedAt: delivery)
                 #endif
             }
             guard let latest else { continue }
@@ -184,6 +203,7 @@ enum TrackingBenchmark {
             let state = filter.sample(at: time)
             #endif
             if time >= 1 {
+                precondition(state.trackingState == .tracked, "Expected tracked coverage in \(scenario)")
                 let target = SIMD3<Float>(0, 1, -1) + path(time)
                 rawErrors.append(simd_distance(latest.rawWorldTransform.translation, target))
                 errors.append(simd_distance(state.displayWorldTransform.translation, target))
