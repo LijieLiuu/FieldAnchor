@@ -107,6 +107,13 @@ struct InspectMovie {
         }
         let formats = try await track.load(.formatDescriptions)
         guard formats.count == 1, let format = formats.first else { throw Failure("Ambiguous stream format.") }
+        // Check the output declaration independently of the decoded pixels.
+        // A correct declaration alone cannot establish source color fidelity.
+        guard let info = CMFormatDescriptionGetExtensions(format) as? [String: Any],
+              info[kCMFormatDescriptionExtension_ColorPrimaries as String] as? String == AVVideoColorPrimaries_ITU_R_709_2,
+              info[kCMFormatDescriptionExtension_TransferFunction as String] as? String == AVVideoTransferFunction_ITU_R_709_2,
+              info[kCMFormatDescriptionExtension_YCbCrMatrix as String] as? String == AVVideoYCbCrMatrix_ITU_R_709_2
+        else { throw Failure("Expected BT.709 primaries, transfer function and YCbCr matrix.") }
         guard try await track.load(.preferredTransform).isIdentity else { throw Failure("Unexpected track transform.") }
         let options = await AVAssetPlaybackAssistant(asset: asset).playbackConfigurationOptions
         let stereo = format.mediaSubType == .hevc
@@ -120,6 +127,7 @@ struct InspectMovie {
         guard (320...1920).contains(width), height * 16 == width * 9 else { throw Failure("Unexpected dimensions.") }
         print("\(url.lastPathComponent)   \(width)×\(height)   \(duration.seconds) s   \(take.frames.count) pose events")
         print(expected == nil ? "Embedded timeline checked" : "Embedded JSON matches sidecar byte for byte")
+        print("Color tags   BT.709 primaries, transfer function and YCbCr matrix")
         var settings: [String: Any] = [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA]
         if stereo {
             let config = AVSpatialVideoConfiguration(formatDescription: format)
