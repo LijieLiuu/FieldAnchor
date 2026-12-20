@@ -140,10 +140,12 @@ extension StabilizerParameters {
 struct TakeRecorder {
     private let first: RawTrackedObservation
     private let parameters: StabilizerParameters
+    private var lastSourceTime = -Double.infinity
     private(set) var frames: [SpatialTake.Frame] = []
     var id: UUID { first.observationID }
     var duration: Double { frames.last?.seconds ?? 0 }
     var start: Double { first.timestamp }
+    var deadline: Double { start + Double(SpatialTake.maximumDurationUs) / 1_000_000 }
     var isFull: Bool {
         frames.count >= SpatialTake.maximumFrameCount ||
         frames.last?.timeUs == SpatialTake.maximumDurationUs
@@ -175,19 +177,29 @@ struct TakeRecorder {
     }
 
     private mutating func record(at time: Double, event: SpatialTake.Event, pose: SpatialTake.Pose?) throws {
-        guard time.isFinite, time >= first.timestamp else { throw SpatialTake.Problem.sequence }
-        guard time <= first.timestamp + 60, !isFull else { throw SpatialTake.Problem.duration }
-        let elapsed = min(60.0, time - first.timestamp)
-        let timeUs = Int((elapsed * 1_000_000).rounded())
-        let frame = SpatialTake.Frame(timeUs: timeUs, event: event, observation: pose, reference: nil)
-        if let previous = frames.last, previous.timeUs >= timeUs {
-            // Loss beats a pose at the same instant. Preserve the required first pose.
-            if previous.timeUs == timeUs && timeUs > 0 && event != .pose && event != .end && previous.event != .removed {
-                frames[frames.count - 1] = frame
+        guard time.isFinite, time >= start else { throw SpatialTake.Problem.sequence }
+        guard time <= deadline, !isFull else { throw SpatialTake.Problem.duration }
+        guard time >= lastSourceTime else { return }
+        var timeUs = min(SpatialTake.maximumDurationUs, Int(((time - start) * 1_000_000).rounded()))
+        if let previous = frames.last {
+            if time == lastSourceTime {
+                // A terminal removal wins a tie, except that v1 must begin
+                // with a pose. Ignore duplicate poses and repeated notices.
+                if event == .removed && previous.timeUs != 0 {
+                    frames[frames.count - 1] = .init(timeUs: previous.timeUs, event: event,
+                                                     observation: nil, reference: nil)
+                    return
+                }
+                guard previous.event == .pose && (event == .unavailable || event == .removed) else { return }
             }
-            return
+            // Preserve a pose before a simultaneous miss since it drives
+            // prediction during the gap. Order sub-microsecond arrivals by
+            // advancing ties one tick, never by moving a pose into the past.
+            if event == .end && timeUs <= previous.timeUs { return }
+            timeUs = max(timeUs, previous.timeUs + 1)
         }
-        frames.append(frame)
+        frames.append(.init(timeUs: timeUs, event: event, observation: pose, reference: nil))
+        lastSourceTime = time
     }
 
     func finish(at time: Double? = nil) throws -> SpatialTake {
@@ -195,7 +207,7 @@ struct TakeRecorder {
         if let time, time.isFinite, !isFull, time > start + duration {
             // A stop can occur during silence. Preserve its endpoint without
             // manufacturing a measurement or changing the loss state.
-            try copy.record(at: min(time, start + 60), event: .end, pose: nil)
+            try copy.record(at: min(time, deadline), event: .end, pose: nil)
         }
         return try SpatialTake(source: .arkit, kind: first.kind, center: first.rawBoundingBoxCenter,
                                extent: first.rawBoundingBoxExtent, parameters: parameters, frames: copy.frames)

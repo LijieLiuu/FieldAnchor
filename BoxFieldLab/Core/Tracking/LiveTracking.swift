@@ -23,9 +23,10 @@ enum SensorEvent: Sendable {
 
 struct LiveTracking {
     struct LogEntry: Identifiable {
+        // Removal and reacquisition can share a source timestamp.
+        let id: Int
         let time: Double
         let decision: TrackingDecision
-        var id: String { "\(time)-\(decision.rawValue)" }
     }
 
     private(set) var filter: TrackingStabilizer
@@ -73,7 +74,7 @@ struct LiveTracking {
     }
 
     func needsStop(at now: TimeInterval) -> Bool {
-        if let recorder { return recorder.isFull || now - recorder.start >= 60 }
+        if let recorder { return recorder.isFull || now >= recorder.deadline }
         if let requested = pending?.requestedAt { return now - requested >= 2 }
         return false
     }
@@ -113,13 +114,17 @@ struct LiveTracking {
         guard result != .ignored else { return }
         if result == .outlier || result == .yawRejected { rejected += 1 }
         if result != decision, result != .corrected {
-            log.append(.init(time: time, decision: result))
+            log.append(.init(id: count, time: time, decision: result))
             if log.count > 40 { log.removeFirst() }
         }
         decision = result
         count += 1
         if priorID != filter.activeID { previewOrigin = nil }
-        endIfNeeded(at: time)
+        // Capture through the exact deadline. A later report must never
+        // replace the endpoint, even if it rounds to the same microsecond.
+        if armed || (recorder.map { time > $0.deadline } ?? false) {
+            endIfNeeded(at: time)
+        }
         do {
             switch event {
             case let .update(input):
@@ -139,6 +144,7 @@ struct LiveTracking {
                     stopRecording(at: time, reason: SpatialTake.Problem.identity.localizedDescription)
                 } else {
                     try recorder?.append(input)
+                    endIfNeeded(at: time)
                 }
             case .removed:
                 guard recordingActive else { return }
