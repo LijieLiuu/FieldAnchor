@@ -25,11 +25,11 @@ final class TrackingCoordinator {
     @ObservationIgnored private var startup: Task<Void, Never>?
     @ObservationIgnored private var events: Task<Void, Never>?
     @ObservationIgnored private var updates: Task<Void, Never>?
-    @ObservationIgnored private var route: ((SensorEvent) -> Void)?
+    @ObservationIgnored private var route: ((SensorEvent, Double) -> Void)?
     @ObservationIgnored private var interrupted: (() -> Void)?
 
     func start(kind: TrackedObjectKind?, highRate: Bool,
-               receive: @escaping (SensorEvent) -> Void, onInterrupt: @escaping () -> Void) {
+               receive: @escaping (SensorEvent, Double) -> Void, onInterrupt: @escaping () -> Void) {
         stop()
         guard Self.supported else {
             phase = "Unsupported"
@@ -80,19 +80,20 @@ final class TrackingCoordinator {
         updates = Task { [weak self] in
             for await change in provider.anchorUpdates {
                 guard let self, self.session === current, !Task.isCancelled else { return }
+                let delivery = CACurrentMediaTime()
                 guard provider.state == .running, let kind = kinds[change.anchor.referenceObject.id],
-                      let time = self.clock.time(sensor: change.timestamp, received: CACurrentMediaTime())
+                      let time = self.clock.time(sensor: change.timestamp, received: delivery)
                 else { continue }
                 if self.clock.mappedEpoch && !self.mappedClock { self.mappedClock = true }
                 let anchor = change.anchor
                 if change.event == .removed {
-                    self.route?(.removed(anchor.id, time))
+                    self.route?(.removed(anchor.id, time), delivery)
                 } else {
                     self.route?(.update(.init(kind: kind, observationID: anchor.id, timestamp: time,
                         rawWorldTransform: anchor.originFromAnchorTransform,
                         rawBoundingBoxCenter: anchor.boundingBox.center,
                         rawBoundingBoxExtent: anchor.boundingBox.extent,
-                        isCurrentlyDetected: anchor.isTracked)))
+                        isCurrentlyDetected: anchor.isTracked)), delivery)
                 }
             }
             guard let self, self.session === current, !Task.isCancelled else { return }

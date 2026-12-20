@@ -54,11 +54,15 @@ import Testing
         #expect(asset.children.count == 1)
         let replay = PreparedReplay(try TrackingScenario.steadyOrbit.makeTake())
         let field = try #require(renderer.rootEntity.findEntity(named: "Dipole lines"))
+        let pin = try #require(renderer.rootEntity.findEntity(named: "Probe A"))
+        let probe = try #require(FieldProbe([0.4, 0.6, 0]))
+        let options = StageOptions(probes: [probe])
         for analytic in [false, true, false] {
-            renderer.update(state: replay.sample(at: 1).state, debugOptions: DebugOptions(), options: StageOptions(),
+            renderer.update(state: replay.sample(at: 1).state, debugOptions: DebugOptions(), options: options,
                             isSynthetic: true, lossDuration: 0.75, analytic: analytic, now: 1)
             #expect(asset.isEnabledInHierarchy != analytic)
             #expect(field.isEnabledInHierarchy == analytic)
+            #expect(pin.isEnabledInHierarchy == analytic)
         }
         renderer.unmount()
         #expect(asset.children.isEmpty)

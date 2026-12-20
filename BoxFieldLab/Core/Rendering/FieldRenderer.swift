@@ -54,6 +54,7 @@ final class FieldRenderer {
     private var lastOpacity: Float?
     private var lastLayout: Layout?
     private var lastTime: Double?
+    private var lastFallbackTime: Double?
 
     private struct Layout: Equatable {
         let center: SIMD3<Float>
@@ -91,6 +92,7 @@ final class FieldRenderer {
         lastReference = nil
         lastOpacity = nil
         lastTime = nil
+        lastFallbackTime = nil
         lastLayout = nil
         rawTrail.clear()
         displayTrail.clear()
@@ -218,14 +220,15 @@ final class FieldRenderer {
         mountMarker.show(debug.showFieldMountMarker)
         dipole.show(options.showField && analytic)
         externalField.show(options.showField && !analytic && (externalLoaded || fallbackLoaded))
-        if layout.elevatedFallback && options.showField {
+        if layout.elevatedFallback && options.showField && lastFallbackTime != now {
+            lastFallbackTime = now
             // Absolute time prevents spin while paused and drift after a seek.
             externalField.orientation = simd_quatf(angle: Float((now * 0.35).truncatingRemainder(dividingBy: 2 * .pi)),
                                                   axis: [0, 1, 0])
         }
         section.show(options.showSection && tracked)
         for (index, pin) in probes.enumerated() {
-            let exists = options.probes.indices.contains(index)
+            let exists = analytic && options.probes.indices.contains(index)
             pin.show(exists)
             if exists && pin.position != options.probes[index].local {
                 pin.position = options.probes[index].local

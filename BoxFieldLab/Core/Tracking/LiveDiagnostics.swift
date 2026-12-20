@@ -42,6 +42,11 @@ struct LiveDiagnostics: Sendable {
     private var publishedAt = -Double.infinity
     private var published = Snapshot()
 
+    var canSleep: Bool {
+        (lifecycle == .notSeen || lifecycle == .lost) &&
+            events.isEmpty && measurements.isEmpty && transitions.isEmpty
+    }
+
     /// Bound storage even if sensor input continues while display ticks stall.
     /// Normal 120 Hz streams need only 960 entries for the eight-second window.
     private static func append<T>(_ item: T, to history: inout [T]) {
@@ -62,7 +67,7 @@ struct LiveDiagnostics: Sendable {
         let state = frame.state
         guard now.isFinite, now > lastSample else { return nil }
         let changed = state.trackingState != lifecycle
-        guard changed || state.hasPose || !events.isEmpty || !measurements.isEmpty || !transitions.isEmpty else {
+        guard changed || state.hasPose || !canSleep else {
             return nil
         }
         lastSample = now

@@ -2,7 +2,7 @@ import SwiftUI
 
 struct TransportView: View {
     @Bindable var studio: AppModel
-    @State private var compareHold = false
+    @State private var compareHold: Bool?
     @State private var choice: ReplayAnalysis.Metric?
     @State private var scrubbing = false
     @State private var resume = false
@@ -14,7 +14,7 @@ struct TransportView: View {
     }
 
     var body: some View {
-        let paired = compareHold && metric.requiresReference
+        let paired = (compareHold ?? (studio.replay.take.timing == .simulated)) && metric.requiresReference
         let limit = metric.limit(for: studio.analysis, compareHold: paired)
         VStack(spacing: 12) {
             HStack(spacing: 12) {
@@ -35,7 +35,7 @@ struct TransportView: View {
                 .accessibilityValue(metric.rawValue)
                 Spacer()
                 if metric.requiresReference {
-                    Button { compareHold.toggle() } label: {
+                    Button { compareHold = !paired } label: {
                         HStack(spacing: 6) {
                             Image(systemName: "minus")
                             Text("Hold")
@@ -116,7 +116,10 @@ struct TransportView: View {
             .lineLimit(1)
         }
         .padding(18).studioPanel()
-        .onChange(of: studio.scenario) { _, _ in choice = nil }
+        .onChange(of: studio.scenario) { _, _ in
+            choice = nil
+            compareHold = nil
+        }
     }
 
     private func rateLabel(_ rate: Double) -> String { String(format: "%.2g×", rate) }

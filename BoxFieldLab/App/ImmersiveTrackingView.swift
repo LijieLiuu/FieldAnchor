@@ -10,7 +10,7 @@ struct ImmersiveTrackingView: View {
     var body: some View {
         let renderer = studio.renderer
         let owner = id
-        let needsAsset = studio.space == .open && !studio.analytic && !studio.options.showSection
+        let needsAsset = studio.space == .open && studio.options.showField && !studio.analytic && !studio.options.showSection
         RealityView { [weak studio] content in
             guard let studio, !Task.isCancelled, studio.space == .opening || studio.space == .open else { return }
             updates?.cancel()

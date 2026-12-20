@@ -1,4 +1,5 @@
 import SwiftUI
+import simd
 
 struct InspectorView: View {
     @Bindable var studio: AppModel
@@ -149,15 +150,13 @@ struct InspectorView: View {
             Text("Object tracking requires a physical Vision Pro. Use Replay or Manual here.")
                 .foregroundStyle(StudioTheme.amber)
         } else {
-            Picker("Reference", selection: $studio.reference) {
+            Picker("Reference", selection: Binding(get: { studio.reference }, set: studio.chooseReference)) {
                 Text("Any object").tag(TrackedObjectKind?.none)
                 ForEach(TrackedObjectKind.allCases) { kind in Text(kind.label).tag(Optional(kind)) }
             }
-            .onChange(of: studio.reference) { _, _ in studio.restartInput() }
             .disabled(studio.live.recordingActive)
             if TrackingCoordinator.highRateAvailable && studio.reference != nil {
-                Toggle("Moving object", isOn: $studio.highRate)
-                    .onChange(of: studio.highRate) { _, _ in studio.restartInput() }
+                Toggle("Moving object", isOn: Binding(get: { studio.highRate }, set: studio.useHighRate))
                     .disabled(studio.live.recordingActive)
                 Text("Higher update rates use more power and may remove a lost anchor immediately.")
                     .font(StudioTheme.small).foregroundStyle(StudioTheme.muted)
@@ -205,7 +204,11 @@ private struct Telemetry: View {
             HStack {
                 if frame.reference != nil {
                     metric("Position error", frame.positionErrorMM, "mm", color: StudioTheme.cyan)
-                    metric("Angle error", frame.angularErrorDegrees, "°")
+                    if studio.replay.take.timing == .simulated, let reference = frame.reference {
+                        let last = studio.replay.take.frames[frame.index].observation
+                        let error = last.map { simd_distance($0.matrix.translation, reference.translation) * 1000 }
+                        metric("Hold error", error, "mm")
+                    } else { metric("Angle error", frame.angularErrorDegrees, "°") }
                 } else {
                     metric("Correction", state.correctionMM, "mm", color: StudioTheme.cyan)
                     metric("Angle correction", state.angleCorrectionDegrees, "°")
@@ -214,7 +217,12 @@ private struct Telemetry: View {
             HStack {
                 metric("Pose age", frame.age.map { Float($0 * 1000) }, "ms",
                        color: state.trackingState == .tracked ? .white : StudioTheme.amber)
-                metric("Visibility", state.opacity(lossDuration: studio.parameters.temporaryLossDuration) * 100, "%")
+                if studio.isReplay, let timing = studio.replay.take.timing {
+                    let offset = studio.replay.take.frames[frame.index].deliveryOffsetUs
+                    metric(timing == .aligned ? "Aligned offset" : "Update to app", offset.map { Float($0) / 1000 }, "ms")
+                } else {
+                    metric("Visibility", state.opacity(lossDuration: studio.parameters.temporaryLossDuration) * 100, "%")
+                }
             }
         }
     }

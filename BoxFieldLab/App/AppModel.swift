@@ -49,8 +49,22 @@ final class AppModel {
     var space = Presentation.closed
     let renderer = FieldRenderer()
     let provider = TrackingCoordinator()
-    var reference: TrackedObjectKind?
-    var highRate = false
+    private(set) var reference: TrackedObjectKind?
+    private(set) var highRate = false
+
+    func chooseReference(_ kind: TrackedObjectKind?) {
+        guard kind != reference, isHardware, canChangeSource() else { return }
+        reference = kind
+        if kind == nil { highRate = false }
+        restartInput()
+    }
+
+    func useHighRate(_ enabled: Bool) {
+        guard enabled != highRate, isHardware, canChangeSource(), reference != nil,
+              TrackingCoordinator.highRateAvailable else { return }
+        highRate = enabled
+        restartInput()
+    }
     var analytic = true
     var assetStatus = "Load the immersive scene to inspect the asset."
     @ObservationIgnored private var sceneInstalled = false
@@ -302,8 +316,14 @@ final class AppModel {
             StageCamera(focus: SpatialTake.stageOrigin + SIMD3(0, 0.06, 0), distance: 1.04)
     }
 
-    var probeReplacementHint: String {
-        nextPin == 0 ? "Tap to move A · Clear to start over" : "Tap to move B · Clear to start over"
+    var probeInstructions: String {
+        guard frame.state.trackingState == .tracked else { return "Probes need a tracked pose" }
+        if let probeHint { return probeHint }
+        switch options.probes.count {
+        case 0: return "Tap the violet section to place probe A"
+        case 1: return "Choose another point for probe B"
+        default: return nextPin == 0 ? "Tap to move A · Clear to start over" : "Tap to move B · Clear to start over"
+        }
     }
 
     func pin(_ candidate: FieldProbe?) {
@@ -369,22 +389,24 @@ final class AppModel {
         #if os(visionOS)
         provider.stop()
         if isHardware && sceneInstalled && !suspended {
-            provider.start(kind: reference, highRate: highRate, receive: { [weak self] event in
-                self?.receive(event)
+            provider.start(kind: reference, highRate: highRate, receive: { [weak self] event, delivery in
+                guard let self else { return }
+                self.receive(event, receivedAt: delivery, mappedClock: self.provider.mappedClock)
             }, onInterrupt: { [weak self] in
                 self?.clearLive()
                 self?.resetRendering()
             })
         }
         #endif
-        display?.paused = suspended
+        display?.paused = suspended || isHardware
         tick(at: CACurrentMediaTime(), force: true)
     }
 
-    private func receive(_ event: SensorEvent) {
+    private func receive(_ event: SensorEvent, receivedAt: Double? = nil, mappedClock: Bool = false) {
         let prior = live.count
-        live.consume(event)
+        live.consume(event, receivedAt: receivedAt, mappedClock: mappedClock)
         guard prior != live.count else { return }
+        if isHardware && !suspended { display?.paused = false }
         let timestamp = switch event {
         case .update(let observation): observation.timestamp
         case .removed(_, let time): time
@@ -403,6 +425,7 @@ final class AppModel {
         metrics = .init()
         live.clearSource(at: CACurrentMediaTime(), parameters: parameters)
         lastIdentity = nil
+        if isHardware { display?.paused = true }
         if !isReplay {
             clearProbes()
             frame = live.sample(at: CACurrentMediaTime(), relative: isHardware)
@@ -442,6 +465,11 @@ final class AppModel {
             if !force && idle && live.count == frame.index && now - frame.time < 0.1 { return }
             frame = live.sample(at: now, relative: isHardware)
             if let published = diagnostics.sample(frame) { metrics = published }
+            // Provider notifications wake the window. Never poll for the first
+            // detection, or keep the link alive after the last metrics expire.
+            if isHardware && !live.recordingActive && diagnostics.canSleep {
+                display?.paused = true
+            }
         }
     }
 

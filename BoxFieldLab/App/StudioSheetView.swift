@@ -225,6 +225,27 @@ struct StudioSheetView: View {
         } else { Text("No usable display pose at this instant.") }
         Text("The window shows the replay stage or a relative preview of live object motion. Immersive live content uses the ARKit world pose.")
             .font(StudioTheme.small).foregroundStyle(StudioTheme.muted)
+        if studio.isReplay {
+            SectionTitle("Timing")
+            if let clock = studio.replay.take.timing {
+                let event = studio.replay.take.frames[studio.frame.index]
+                if let source = event.sensorTimeUs {
+                    Text(String(format: "Update  %+.6f s     Arrival  %.6f s", Double(source) / 1e6, event.seconds))
+                        .font(StudioTheme.mono)
+                }
+                Text("P95 update to app   \(number(studio.analysis.deliveryOffsetMS.p95)) ms     P95 visible age   \(number(studio.analysis.poseAgeMS.p95)) ms")
+                Group {
+                    switch clock {
+                    case .aligned: Text("The first session event aligned two clocks. Offsets are relative to that estimate.")
+                    case .simulated: Text("This synthetic test delays delivery. The dashed Hold trace uses the latest observation available at each instant.")
+                    case .provider: Text("Update to app includes scheduling until the ARKit handler ran. Display latency is unknown.")
+                    }
+                }.foregroundStyle(StudioTheme.muted).font(StudioTheme.small)
+            } else {
+                Text("This take uses update time only. P95 age across visible samples is \(number(studio.analysis.poseAgeMS.p95)) ms.")
+                    .foregroundStyle(StudioTheme.muted)
+            }
+        }
         Toggle("Show field", isOn: $studio.options.showField)
         #if os(visionOS)
         SectionTitle("Immersive diagnostics")
@@ -326,7 +347,9 @@ struct StudioSheetView: View {
             } else if !visible {
                 Text("Choose a time with a visible estimate.")
             } else {
-                Text(String(format: "%.3f s · No overlays or pose log.", studio.frame.time))
+                Text(studio.frame.state.trackingState == .temporarilyLost ?
+                     "The estimate is fading. Choose a tracked pose for more detail." :
+                     String(format: "%.3f s · No overlays or pose log.", studio.frame.time))
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
@@ -350,6 +373,8 @@ struct StudioSheetView: View {
         Text("Choose Hidden stop and pause at Blind interval. The gold outline is the known reference. The cyan box estimates where the object should be. Turn on Hold to compare with freezing the last observation, shown as a dashed white line.")
         Text("Switch to continued motion at the same instant. Both takes supplied exactly the same observations through 2.50 s. The estimator has to make the same prediction.")
         Text("Jump to Lost, then 120° return. The app hides a stale field and resets velocity and heading when tracking resumes.")
+        SectionTitle("Compare delivery delays")
+        Text("Choose Delivery delay. Use the 40 ms and 80 ms cues to compare position error with holding the latest report. Turn on Hold, then choose Pose age from the timeline menu.")
         SectionTitle("Follow a phone")
         Text("Choose Phone lift, then Bad pose. The red outline shows a false rotation. The angle correction plot shows how much of that rotation was rejected. Use the plot menu to compare with angle error.")
         SectionTitle("Inspect the scene")

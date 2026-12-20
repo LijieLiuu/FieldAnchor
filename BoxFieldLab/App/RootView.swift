@@ -322,9 +322,9 @@ private struct SpaceControls: View {
             }
             if studio.options.showSection {
                 HStack {
-                    if studio.options.probes.isEmpty {
-                        Text("Tap the object-local section to sample the modeled field.")
-                    }
+                    Text(studio.probeInstructions)
+                        .foregroundStyle(studio.probeHint == nil ? StudioTheme.muted : StudioTheme.amber)
+                        .minimumScaleFactor(0.78)
                     ForEach(studio.options.probes.indices, id: \.self) { index in
                         Text(String(format: "%@   %.3f", index == 0 ? "A" : "B",
                                     studio.options.probes[index].magnitude)).monospacedDigit()

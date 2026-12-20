@@ -94,7 +94,7 @@ struct StageView: View {
                     }
                     Spacer(minLength: 0)
                     if options.showSection {
-                        Text(studio.probeHint ?? instructions)
+                        Text(studio.probeInstructions)
                             .font(StudioTheme.small).padding(8).background(.black.opacity(0.5), in: .capsule)
                     }
                     HStack(spacing: 8) {
@@ -121,15 +121,6 @@ struct StageView: View {
         .frame(minHeight: 290)
         .clipShape(RoundedRectangle(cornerRadius: 22))
         .overlay(RoundedRectangle(cornerRadius: 22).strokeBorder(StudioTheme.stroke))
-    }
-
-    private var instructions: String {
-        guard studio.frame.state.trackingState == .tracked else { return "Probes need a tracked pose" }
-        switch studio.options.probes.count {
-        case 0: return "Tap the violet section to place probe A"
-        case 1: return "Choose another point for probe B"
-        default: return studio.probeReplacementHint
-        }
     }
 
     private var orbit: some Gesture {

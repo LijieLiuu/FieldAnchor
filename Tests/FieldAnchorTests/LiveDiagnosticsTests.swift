@@ -7,6 +7,7 @@ struct LiveDiagnosticsTests {
     @Test func silenceTransitionsEvenWithoutMoreSensorEvents() throws {
         var stats = LiveDiagnostics()
         var live = LiveTracking(parameters: .defaults)
+        #expect(stats.canSleep)
         for i in 0..<100 {
             #expect(stats.sample(live.sample(at: Double(i) / 100, relative: false)) == nil)
         }
@@ -14,14 +15,17 @@ struct LiveDiagnosticsTests {
         stats.record(live.decision, at: 1)
         let first = try snapshot(stats.sample(live.sample(at: 1, relative: false)))
         #expect(first.sampleCount == 1 && first.transitions.first?.from == .notSeen)
+        #expect(!stats.canSleep)
         let gap = try snapshot(stats.sample(live.sample(at: 1.12, relative: false)))
         #expect(gap.gapCount == 1 && gap.lossCount == 0 && gap.sampleCount == 2)
         let lost = try snapshot(stats.sample(live.sample(at: 1.9, relative: false)))
         #expect(lost.sampleCount == 2 && lost.sourceHz == nil)
         #expect(lost.transitions.map(\.to) == [.tracked, .temporarilyLost, .lost])
         #expect(lost.lossCount == 1)
+        #expect(!stats.canSleep)
         let expired = try snapshot(stats.sample(live.sample(at: 10, relative: false)))
         #expect(expired == LiveDiagnostics.Snapshot())
+        #expect(stats.canSleep)
         #expect(stats.sample(live.sample(at: 11, relative: false)) == nil)
     }
 
