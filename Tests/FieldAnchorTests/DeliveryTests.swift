@@ -26,8 +26,11 @@ struct DeliveryTests {
         let restored = try SpatialTake.decode(take.withParameters(.defaults).encode())
         #expect(restored == take)
         let rows = ReplayAnalysis.csv(replay).split(separator: "\n")
-        #expect(rows[1].hasSuffix(",-40000,40000,provider"))
-        #expect(rows[4].hasSuffix(",,,provider"))
+        #expect(rows[0].hasSuffix(",sensor_us,delivery_offset_us,clock,center_correction_mm,reference_center_error_mm"))
+        let first = rows[1].split(separator: ",", omittingEmptySubsequences: false)
+        #expect(first.count == 22 && first[17...19].elementsEqual(["-40000", "40000", "provider"]))
+        #expect(first[20] == "0.0" && first[21].isEmpty)
+        #expect(rows[4].hasSuffix(",,,provider,,"))
     }
 
     @Test func matchesLiveOnIrregularDeliveryIncludingSignedAgeAndLoss() throws {

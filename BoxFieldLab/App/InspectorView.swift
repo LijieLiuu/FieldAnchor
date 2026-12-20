@@ -206,9 +206,11 @@ extension ReplayAnalysis.Metric {
     func companions(hasReference: Bool) -> (second: Self, third: Self) {
         switch self {
         case .error: (.angleError, .age)
+        case .centerError: (.error, .angleError)
+        case .centerCorrection: (.correction, .angleCorrection)
         case .angleError: (.error, .age)
         case .correction: (hasReference ? .error : .angleCorrection, .age)
-        case .angleCorrection: (hasReference ? .angleError : .correction, .age)
+        case .angleCorrection: (hasReference ? .angleError : .correction, .centerCorrection)
         case .age: hasReference ? (.error, .angleError) : (.correction, .angleCorrection)
         }
     }

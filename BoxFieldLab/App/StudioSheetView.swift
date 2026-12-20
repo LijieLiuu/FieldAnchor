@@ -226,6 +226,9 @@ struct StudioSheetView: View {
                     .font(StudioTheme.small).foregroundStyle(StudioTheme.muted)
             }
         } else { Text("No usable display pose at this instant.") }
+        if let error = studio.frame.centerErrorMM {
+            Text("Center error    \(number(error)) mm from the synthetic reference")
+        }
         Text("The window shows the replay stage or a relative preview of live object motion. Immersive live content uses the ARKit world pose.")
             .font(StudioTheme.small).foregroundStyle(StudioTheme.muted)
         if studio.isReplay {
@@ -423,7 +426,8 @@ struct StudioSheetView: View {
         SectionTitle("Compare delivery delays")
         Text("Choose Delivery delay. Use the 40 ms and 80 ms cues to compare position error with holding the latest report. The dashed line shows Hold. Choose Pose age from the timeline menu to see when the delay changed.")
         SectionTitle("Follow a phone")
-        Text("Choose Phone lift, then Bad pose. The red outline shows a false rotation. The angle correction plot shows how much of that rotation was rejected. Use the plot menu to compare with angle error.")
+        Text("Choose Phone lift, then Bad pose. The red outline shows a false rotation. The angle correction plot shows how much of that rotation was rejected. Choose Center error and enable Hold to see what that turn would do to the field.")
+        Text("Position measures the anchor origin. Center measures the local box center where the analytic field is attached. Correction compares the display with the raw pose. Error compares it with the known synthetic pose.")
         SectionTitle("Inspect the scene")
         Text("Drag to orbit, pinch to zoom and use the viewfinder to reset. Select Probe, then choose two points on the violet plane. The pins stay in the local XY plane, in units of the object's longest side.")
         Text("The model is an ideal dipole along local +X. Example pair compares two points at the same radius. The axial magnitude is twice the equatorial magnitude. Particle speed is illustrative.")

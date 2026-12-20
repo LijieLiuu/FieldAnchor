@@ -43,6 +43,8 @@ struct AnalysisTests {
         let recorded = PreparedReplay(try recorder.finish())
         let measured = ReplayAnalysis.Point(recorded.sample(at: 0.05), comparingWith: recorded)
         #expect(measured.error == nil && measured.heldError == nil)
+        #expect(measured.centerError == nil && measured.heldCenterError == nil)
+        #expect(measured.centerCorrection != nil)
         #expect(measured.angleError == nil && measured.heldAngle == nil)
         for metric in Metric.allCases where !metric.requiresReference {
             let other = metric.companions(hasReference: false)
@@ -64,7 +66,8 @@ struct AnalysisTests {
         let lines = ReplayAnalysis.csv(replay).split(separator: "\n")
         #expect(lines.count == 4)
         let removed = lines[3].split(separator: ",", omittingEmptySubsequences: false)
-        #expect(removed.count == 17)
+        #expect(removed.count == 19)
+        #expect(lines[0].hasSuffix(",center_correction_mm,reference_center_error_mm"))
         #expect(removed[4] == "lost")
         #expect(removed[6...].allSatisfy { $0.isEmpty })
         #expect(replay.sample(at: 0.2).state.opacity(lossDuration: 0.75) >
@@ -165,12 +168,31 @@ struct AnalysisTests {
         #expect(abs(try #require(Float(rows[2][14])) - 57.29578) < 0.01)
         for i in [3, 4] {
             #expect(rows[i][12...14].allSatisfy { $0.isEmpty })
+            #expect(rows[i].suffix(2).allSatisfy { $0.isEmpty })
             #expect(!rows[i][9].isEmpty)
         }
         let rejected = replay.sample(at: 0.03).state
         #expect(rejected.lastSeenTimestamp == 0)
         #expect(rejected.displayWorldTransform.translation.x == 0)
         #expect(rejected.rawWorldTransform.translation.x == 0.12)
+    }
+
+    @Test func rotationCanMoveTheFieldDespiteASmallOriginError() throws {
+        typealias Metric = ReplayAnalysis.Metric
+        let replay = PreparedReplay(try TrackingScenario.phoneLift.makeTake())
+        let frame = replay.sample(at: 3.5)
+        let point = ReplayAnalysis.Point(frame, comparingWith: replay)
+        let held = try #require(Metric.centerError.held(point))
+        let aligned = try #require(Metric.centerError.value(point))
+        let moved = try #require(Metric.centerCorrection.value(point))
+        #expect(held > 80 && aligned < 1 && moved > 80)
+        #expect((point.correction ?? 1) < 1)
+        #expect(Metric.centerError.limit(for: ReplayAnalysis(replay), compareHold: true) >= held)
+        #expect(Metric.centerCorrection.limit(for: ReplayAnalysis(replay), compareHold: false) >= moved)
+        let csv = ReplayAnalysis.csv(replay).split(separator: "\n")
+        let row = csv[1 + frame.index].split(separator: ",", omittingEmptySubsequences: false)
+        #expect(row.count == 19)
+        #expect(Float(row[17]) == moved && Float(row[18]) == aligned)
     }
 
     @Test func statisticsAreReproducible() throws {
