@@ -27,7 +27,12 @@ final class AppModel {
     static let immersiveSpaceID = "FieldAnchor.Space"
     private(set) var mode: TrackingInputMode = .replayScenario
     private(set) var scenario: TrackingScenario? = .hiddenStop
-    private(set) var replay: PreparedReplay
+    // Framing scans every event. Cache only the two fits for this exact
+    // reconstruction and keep the user's interactive camera independent.
+    @ObservationIgnored private var fittedCameras: [Bool: StageCamera] = [:]
+    private(set) var replay: PreparedReplay {
+        didSet { fittedCameras.removeAll(keepingCapacity: true) }
+    }
     private(set) var replayPlacement: ReplayPlacement
     private(set) var analysis: ReplayAnalysis
     private var comparison: ReplayAnalysis?
@@ -112,6 +117,7 @@ final class AppModel {
         frame = initial.sample(at: 0)
         camera = StageCamera(preview: initial)
         live = LiveTracking(parameters: .defaults)
+        fittedCameras[false] = camera
         updateComparison()
     }
 
@@ -218,6 +224,7 @@ final class AppModel {
         guard mode != input else { return }
         pause()
         mode = input
+        if isReplay { refreshReplayIfNeeded() }
         clearProbes()
         restartInput()
     }
@@ -338,12 +345,18 @@ final class AppModel {
         guard updated.isValid, updated != parameters else { return }
         guard !live.recordingActive else { issue = "Stop recording before changing the filter."; return }
         parameters = updated
-        replay = PreparedReplay(replay.take, parameters: updated)
-        analysis = ReplayAnalysis(replay)
-        updateComparison()
-        if !isReplay { clearLive() }
+        if isReplay { refreshReplayIfNeeded() } else { clearLive() }
         resetRendering()
         tick(at: CACurrentMediaTime(), force: true)
+    }
+
+    private func refreshReplayIfNeeded() {
+        // Tuning a live object never needs the hidden replay. Rebuild once
+        // on return, only if the filter still differs from its checkpoints.
+        guard replay.parameters != parameters else { return }
+        replay = PreparedReplay(replay.take, parameters: parameters)
+        analysis = ReplayAnalysis(replay)
+        updateComparison()
     }
 
     func play() {
@@ -393,9 +406,17 @@ final class AppModel {
         transport.loops.toggle()
     }
 
+    private func fittedCamera() -> StageCamera {
+        let section = options.showSection
+        if let fit = fittedCameras[section] { return fit }
+        let fit = StageCamera(preview: replay, section: section)
+        fittedCameras[section] = fit
+        return fit
+    }
+
     func resetView() {
         if isReplay {
-            camera = StageCamera(preview: replay, section: options.showSection)
+            camera = fittedCamera()
         } else if isHardware && frame.state.hasPose {
             let state = frame.state
             let center = state.displayWorldTransform.transformPoint(state.rawBoundingBoxCenter)
@@ -408,7 +429,7 @@ final class AppModel {
     func toggleSection() {
         // Widen an untouched viewport for the outer ring. Keep a manually
         // chosen angle or zoom, which is often intentional for a precise tap.
-        let automatic = isReplay && camera == StageCamera(preview: replay, section: options.showSection)
+        let automatic = isReplay && camera == fittedCamera()
         options.showSection.toggle()
         if automatic { resetView() }
     }

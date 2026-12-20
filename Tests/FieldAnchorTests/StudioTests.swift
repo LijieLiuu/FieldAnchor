@@ -142,6 +142,40 @@ import Testing
         #expect(!model.playing && model.frame.time == 4.4)
     }
 
+    @Test func liveTuningDefersHiddenWorkAndReusesUnchangedReplay() {
+        let studio = AppModel()
+        studio.startDemo(.delay)
+        let previous = studio.analysis.id
+        studio.select(.manualScripted)
+        studio.apply(StabilizerPreset.smooth.parameters)
+        #expect(studio.analysis.id == previous && studio.live.filter.parameters == StabilizerPreset.smooth.parameters)
+        studio.apply(.defaults)
+        studio.select(.replayScenario)
+        #expect(studio.analysis.id == previous && studio.frame.time == 4.5)
+        studio.select(.manualScripted)
+        studio.apply(StabilizerPreset.responsive.parameters)
+        studio.select(.replayScenario)
+        #expect(studio.analysis.id != previous && studio.replay.parameters == StabilizerPreset.responsive.parameters)
+        #expect(studio.frame.time == 4.5 && !studio.playing)
+        #expect(studio.frame.state.displayWorldTransform == studio.replay.sample(at: 4.5).state.displayWorldTransform)
+    }
+
+    @Test func fittedCamerasFollowTheLatestReconstructionAndRespectManualZoom() {
+        let studio = AppModel()
+        for demo in [StudioDemo.blind, .rotation, .delay] {
+            studio.startDemo(demo)
+            #expect(studio.camera == StageCamera(preview: studio.replay))
+            studio.toggleSection()
+            #expect(studio.camera == StageCamera(preview: studio.replay, section: true))
+            studio.camera.zoom = 1.4
+            studio.toggleSection()
+            #expect(studio.camera.zoom == 1.4)
+            studio.apply(StabilizerPreset.smooth.parameters)
+            studio.resetView()
+            #expect(studio.camera == StageCamera(preview: studio.replay))
+        }
+    }
+
     @Test func evaluationPublishesWithoutTakingOverPlayback() async throws {
         let model = AppModel()
         model.seek(4.7)
