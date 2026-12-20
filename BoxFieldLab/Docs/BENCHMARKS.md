@@ -17,9 +17,12 @@ bash Tools/benchmark.sh > "$out/base.csv"
 bash Tools/benchmark.sh --ablation > "$out/ablation.csv"
 for seed in 71 517 9041 20021 34019 74131; do
     bash Tools/motion-stress.sh "$seed" > "$out/dense-$seed.csv"
+    bash Tools/motion-stress.sh "$seed" --attachment > "$out/center-$seed.csv"
 done
 awk 'FNR == 1 && NR > 1 { next } { print }' "$out"/dense-{71,517,9041,20021,34019,74131}.csv > "$out/dense.csv"
+awk 'FNR == 1 && NR > 1 { next } { print }' "$out"/center-{71,517,9041,20021,34019,74131}.csv > "$out/attachment-dense.csv"
 bash Tools/motion-stress.sh 29 --sparse > "$out/sparse.csv"
+bash Tools/motion-stress.sh 29 --sparse --attachment > "$out/attachment-sparse.csv"
 bash Tools/renderer-benchmark.sh > "$out/renderer.csv"
 xcrun swift -swift-version 6 -O Tools/ReferenceStudy.swift > "$out/reference.csv"
 bash Tools/preview-benchmark.sh > "$out/preview.csv"
@@ -96,6 +99,22 @@ Pool CSV rows as `sqrt(sum(scored × rms²) / sum(scored))`. Per-row P95 uses ne
 **Where it loses.** Against Hold, gated and plain Kalman, Balanced won 67, 57 and 56 of 68 dense motion/rate combinations. Sparse wins were 30, 23 and only 15 of 33. At 15 Hz on `fastPickup` Balanced measured 39.19 mm versus 37.59 for Hold. At 5 Hz on `pauseEcho` it measured 79.40 mm versus 58.29 for Hold. A plausible return after a pause and a delayed echo can look identical. The gated Kalman reference can also reject legitimate starts for too long.
 
 **Rotation and attachment.** Dense angular RMS fell from 11.167° held to 2.583° displayed. Two spike cases accounted for 89.84% of held angular squared error. Excluding deliberate spikes gives 3.919° versus 2.842°. Sparse rotation changed from 4.642° to 4.213°, with only two rotating paths. Measuring only the origin can hide a misregistered attachment. Use **⌘3** for the effect on an offset center.
+
+### Where is the field center?
+
+A correct anchor position can still put an overlay in the wrong place. The `--attachment` experiment evaluates `translation + rotation × local center` for each estimator at exactly the same instants. The local center is 60 mm along +Y for the synthetic box and 81 mm along +Y for the synthetic phone. The five dense tilt motions use the phone geometry from `Phone lift`. The other trials use the box. Yaw alone cannot move a point on the +Y axis. Tilt can.
+
+**RMS / maximum center error in mm** · [Dense trials](Measurements/attachment-dense.csv) · [Sparse trials](Measurements/attachment-sparse.csv)
+
+| Samples | Hold | Balanced | Smooth | Responsive |
+|---|---:|---:|---:|---:|
+| Dense, 3,525,051 | 20.612 / 263.090 | 13.004 / 273.001 | 13.730 / 273.501 | **12.602** / 272.406 |
+| Phone subset, 1,036,800 | 14.267 / 174.068 | **5.792** / 242.866 | 5.978 / 243.294 | 5.868 / 239.318 |
+| Sparse, 978,254 | 40.529 / 273.014 | 33.892 / 299.224 | 34.797 / 290.451 | **33.447** / 308.087 |
+
+Only shared visible instants count. A preset contributes when tracked or temporarily lost. `union` counts instants visible to at least one preset, `paired` requires all three, and `total` includes periods when all have lost the object. Hold retains the last detected pose and has no say in the mask. Responsive was absent at 69 of the 3,525,120 dense instants and 1,846 of the 980,100 sparse ones. Each excluded instant dropped out for every method. This accounts for the different sample counts from the origin experiment. Pool row RMS with `paired` as weight. Take the maximum of the peak columns. Row P95 values describe their own motion, rate and seed block.
+
+Responsive had the best pooled RMS, but the largest sparse error (308.087 mm on a 5 Hz reversal). All three presets had a larger worst error than Hold in each group. On the phone subset the worst moments occurred during a 15 Hz carry. The independent check transformed each center using the second column of a rotation matrix instead of a quaternion action. It matched all 5,292 rounded metrics across 441 rows. This tests the synthetic attachment calculation. A headset still needs a separate physical reference.
 
 ### Exploratory checks during development
 

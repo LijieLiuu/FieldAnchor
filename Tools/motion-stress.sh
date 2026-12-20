@@ -7,6 +7,6 @@ trap 'rm -rf "$scratch"' EXIT
 swiftc -swift-version 6 -O -whole-module-optimization \
     -module-cache-path "$scratch/modules" \
     BoxFieldLab/Core/Utilities/TransformMath.swift \
-    BoxFieldLab/Core/Tracking/{TrackedObjectModels,TrackingStabilizer}.swift \
+    BoxFieldLab/Core/Tracking/{TrackedObjectModels,TrackingStabilizer,SpatialTake,Simulation}.swift \
     Tools/MotionStress.swift -o "$scratch/stress"
 "$scratch/stress" "$@"

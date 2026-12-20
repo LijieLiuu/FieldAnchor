@@ -180,7 +180,7 @@ private enum Motion: String {
         }
     }
 
-    func stream(hz: Int, seed: UInt64, duration: Int, sparse: Bool) -> [Packet] {
+    func stream(hz: Int, seed: UInt64, duration: Int, sparse: Bool, geometry: SpatialTake? = nil) -> [Packet] {
         let id = UUID(uuidString: "CB8BD206-F631-4227-857D-7EC15D2578A6")!
         let sigma: Float = self == .noisyStill ? 0.005 : 0.002
         var noise = Noise(seed: seed)
@@ -188,7 +188,8 @@ private enum Motion: String {
         func observation(at t: Double, position: Vector, rotation: simd_quatf, missing: Bool) -> RawTrackedObservation {
             RawTrackedObservation(kind: sixDOF ? .phone : .box, observationID: id, timestamp: t,
                 rawWorldTransform: simd_float4x4(rotation).replacingTranslation(position),
-                rawBoundingBoxCenter: [0, 0.06, 0], rawBoundingBoxExtent: [0.18, 0.12, 0.18],
+                rawBoundingBoxCenter: geometry?.center ?? [0, 0.06, 0],
+                rawBoundingBoxExtent: geometry?.extent ?? [0.18, 0.12, 0.18],
                 isCurrentlyDetected: !missing)
         }
         var t = 0.0
@@ -283,21 +284,91 @@ private struct Score {
 
 @main
 private enum MotionStress {
-    static func main() {
-        var args = CommandLine.arguments.dropFirst()
-        let sparse = args.last == "--sparse"
-        if sparse { args = args.dropLast() }
+    static let presets = StabilizerPreset.allCases
+
+    static func main() throws {
+        let args = CommandLine.arguments.dropFirst()
+        let sparse = args.contains("--sparse")
+        let attachment = args.contains("--attachment")
+        let values = args.filter { $0 != "--attachment" && $0 != "--sparse" }
         let trials: UInt64 = sparse ? 30 : 12
-        guard args.count <= 1, let seed = UInt64(args.first ?? "1"), seed <= UInt64.max - trials else {
-            FileHandle.standardError.write(Data("Usage: bash Tools/motion-stress.sh [first-seed] [--sparse]\n".utf8))
+        guard Set(args).count == args.count, values.count <= 1,
+              let seed = UInt64(values.first ?? "1"), seed <= UInt64.max - trials else {
+            FileHandle.standardError.write(Data("Usage: bash Tools/motion-stress.sh [first-seed] [--sparse] [--attachment]\n".utf8))
             exit(2)
         }
-        print("motion,hz,scored,held_rms_mm,held_p95_mm,held_peak_mm,kalman_rms_mm,kalman_p95_mm,kalman_peak_mm,display_rms_mm,display_p95_mm,display_peak_mm,held_angle_rms_deg,display_angle_rms_deg,temporary,lost,stale,first_seed,ungated_rms_mm,ungated_p95_mm,ungated_peak_mm")
+        let seeds = seed..<(seed + trials)
+        if attachment {
+            let names = presets.map(\.rawValue)
+            let coverage = names.map { "\($0)_visible" }
+            let errors = (["held"] + names).map { "\($0)_rms_mm,\($0)_p95_mm,\($0)_peak_mm" }
+            print("motion,hz,first_seed,trials,target,center_y_mm,total,paired,union," +
+                  (coverage + errors).joined(separator: ","))
+        } else {
+            print("motion,hz,scored,held_rms_mm,held_p95_mm,held_peak_mm,kalman_rms_mm,kalman_p95_mm,kalman_peak_mm,display_rms_mm,display_p95_mm,display_peak_mm,held_angle_rms_deg,display_angle_rms_deg,temporary,lost,stale,first_seed,ungated_rms_mm,ungated_p95_mm,ungated_peak_mm")
+        }
         for motion in sparse ? Motion.sparse : Motion.standard {
             for hz in sparse ? [5, 8, 15] : [15, 30, 60, 90] {
-                run(motion, hz: hz, seeds: seed..<(seed + trials), sparse: sparse)
+                if attachment { try centers(motion, hz: hz, seeds: seeds, sparse: sparse) }
+                else { run(motion, hz: hz, seeds: seeds, sparse: sparse) }
             }
         }
+    }
+
+    /// Use the studio's actual geometry. Box yaw leaves its +Y center fixed,
+    /// while a phone's pitch and roll move its field even at a fixed origin.
+    static func centers(_ motion: Motion, hz: Int, seeds: Range<UInt64>, sparse: Bool) throws {
+        let shape = try (motion.sixDOF ? TrackingScenario.phoneLift : .steadyOrbit).makeTake(hz: 1)
+        let duration = sparse ? 12 : 9
+        var held = Score()
+        var scores = presets.map { _ in Score() }
+        var visible = Array(repeating: 0, count: presets.count)
+        var union = 0
+        for seed in seeds {
+            let events = motion.stream(hz: hz, seed: seed, duration: duration, sparse: sparse, geometry: shape)
+            var filters = presets.map { TrackingStabilizer(parameters: $0.parameters) }
+            var centers = Array(repeating: Vector.zero, count: filters.count)
+            var cursor = 0
+            var latestTime = -Double.infinity
+            var latest: Vector?
+            for i in 0..<(90 * duration) {
+                let t = Double(i) / 90
+                while cursor < events.count && events[cursor].received <= t {
+                    let packet = events[cursor]
+                    let observation = packet.observation
+                    cursor += 1
+                    for j in filters.indices { filters[j].ingest(observation, receivedAt: packet.received) }
+                    guard observation.timestamp > latestTime else { continue }
+                    latestTime = observation.timestamp
+                    if observation.isCurrentlyDetected {
+                        latest = observation.rawWorldTransform.transformPoint(shape.center)
+                    }
+                }
+                guard i >= 90 else { continue }
+                // Count visibility independently, including temporary loss.
+                // Hold never expires and must not inflate the union.
+                var shown = 0
+                for j in filters.indices {
+                    let state = filters[j].sample(at: t)
+                    guard state.trackingState == .tracked || state.trackingState == .temporarilyLost else { continue }
+                    visible[j] += 1
+                    shown += 1
+                    centers[j] = state.displayWorldTransform.transformPoint(shape.center)
+                }
+                if shown > 0 { union += 1 }
+                guard shown == filters.count, let latest else { continue }
+                let truth = motion.truth(t) + motion.orientation(t).act(shape.center)
+                held.add(latest - truth)
+                for j in filters.indices { scores[j].add(centers[j] - truth) }
+            }
+        }
+        let total = seeds.count * (duration - 1) * 90
+        let paired = held.errors.count
+        precondition(paired > 0 && union <= total && visible.allSatisfy { (paired...union).contains($0) })
+        let coverage = visible.map(String.init).joined(separator: ",")
+        let errors = ([held] + scores).map(\.summary).joined(separator: ",")
+        print("\(motion.rawValue),\(hz),\(seeds.lowerBound),\(seeds.count),\(shape.kind.rawValue),"
+            + "\(Int((shape.center.y * 1000).rounded())),\(total),\(paired),\(union),\(coverage),\(errors)")
     }
 
     static func run(_ motion: Motion, hz: Int, seeds: Range<UInt64>, sparse: Bool) {
