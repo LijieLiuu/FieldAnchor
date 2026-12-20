@@ -380,7 +380,7 @@ struct StudioSheetView: View {
         }
         SectionTitle("QuickTime")
         if #available(macOS 26.0, visionOS 26.0, *) {
-            Text("Render 1280 × 720 at 30 fps. Open the exported .mov here to replay the embedded take against the encoded frames.")
+            Text("Render 1280 × 720 at 30 fps. Standard includes comparison overlays. Spatial shows just the field and object. Reopen either movie here to inspect the embedded poses.")
                 .foregroundStyle(StudioTheme.muted).fixedSize(horizontal: false, vertical: true)
             HStack {
                 Button("Standard · H.264") { files.movie(replay, format: .standard); dismiss() }

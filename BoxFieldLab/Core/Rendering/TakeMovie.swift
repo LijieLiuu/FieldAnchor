@@ -212,11 +212,16 @@ struct TakeMovie: Sendable {
             else { throw MovieProblem.pixels }
             context.translateBy(x: 0, y: CGFloat(height))
             context.scaleBy(x: 1, y: -1)
+            // A center marker or a hidden edge drawn over a nearer box face
+            // creates conflicting occlusion and disparity. Match spatial photos
+            // and retain all comparison overlays in the standard movie.
+            let annotated = format == .standard
             let renderer = StagePainter(context, size: CGSize(width: width, height: height),
-                                        camera: camera, eye: eye, frame: frame, parameters: replay.parameters)
+                                        camera: camera, eye: eye, frame: frame, parameters: replay.parameters,
+                                        options: .init(showReference: annotated, showRaw: annotated))
             renderer.draw(backdrop: backdrop)
             // Keep stereo footage free of flat HUD graphics at infinity.
-            if format == .standard { renderer.drawCaptions(take: replay.take) }
+            if annotated { renderer.drawCaptions(take: replay.take) }
         }
         return CVReadOnlyPixelBuffer(buffer)
     }

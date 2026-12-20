@@ -86,7 +86,8 @@ struct MovieQualityTests {
         let camera = StageCamera(movie: replay, fps: 30, captions: format == .standard)
         let painter = StagePainter(expected, size: size, camera: camera,
                                    eye: format == .standard ? .center : .left,
-                                   frame: replay.sample(at: 0), parameters: replay.parameters)
+                                   frame: replay.sample(at: 0), parameters: replay.parameters,
+                                   options: .init(showReference: format == .standard, showRaw: format == .standard))
         painter.draw()
         if format == .standard { painter.drawCaptions(take: replay.take) }
 
