@@ -96,7 +96,23 @@ struct PreparedReplay: Sendable {
 
     func sample(at time: TimeInterval) -> ReplayFrame {
         let t = time.isFinite ? min(duration, max(time, 0)) : 0
-        let i = index(at: t)
+        return sample(at: t, deliveredIndex: index(at: t))
+    }
+
+    /// Chart and CSV timestamps advance in order. Scan the deliveries once
+    /// and retain the same right-inclusive boundary as a random seek.
+    func sample(at time: TimeInterval, cursor: inout Int) -> ReplayFrame {
+        let t = time.isFinite ? min(duration, max(time, 0)) : 0
+        if !take.frames.indices.contains(cursor) || take.frames[cursor].seconds > t {
+            cursor = index(at: t)
+        }
+        while cursor + 1 < take.frames.count, take.frames[cursor + 1].seconds <= t {
+            cursor += 1
+        }
+        return sample(at: t, deliveredIndex: cursor)
+    }
+
+    private func sample(at t: TimeInterval, deliveredIndex i: Int) -> ReplayFrame {
         let checkpoint = checkpoints[i]
         // Only delivered events may affect the pose. If a provider has
         // stamped one just ahead of host time, mirror live zero-lead sampling.

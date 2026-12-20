@@ -5,6 +5,22 @@ import simd
 
 @Suite("Recorded event stream")
 struct ReplayTests {
+    @Test(arguments: TrackingScenario.allCases)
+    func orderedScanMatchesSeeksAtEveryDeliveryIncludingReusedAndInvalidCursors(scenario: TrackingScenario) throws {
+        let replay = PreparedReplay(try scenario.makeTake())
+        var cursor = Int.max
+        var times = replay.take.frames.flatMap { [$0.seconds.nextDown, $0.seconds, $0.seconds.nextUp] }
+        times += [0.52, 0.51, 0, .nan, .infinity, -1, replay.duration + 1]
+        for time in times {
+            let indexed = replay.sample(at: time)
+            let scan = replay.sample(at: time, cursor: &cursor)
+            #expect(scan.index == indexed.index && cursor == indexed.index)
+            #expect(scan.time == indexed.time && scan.decision == indexed.decision)
+            #expect(scan.reference == indexed.reference)
+            #expect(scan.state.displayWorldTransform == indexed.state.displayWorldTransform)
+        }
+    }
+
     @Test func twoPossibleWorldsCannotChangeThePrediction() throws {
         let stop = PreparedReplay(try TrackingScenario.hiddenStop.makeTake())
         let move = PreparedReplay(try TrackingScenario.hiddenMotion.makeTake())

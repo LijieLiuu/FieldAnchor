@@ -138,10 +138,10 @@ struct ReplayAnalysis: Sendable {
         }
     }
 
-    struct Marker: Identifiable, Sendable {
+    struct Marker: Identifiable, Hashable, Sendable {
         let time: Double
         let title: String
-        var id: String { "\(time)-\(title)" }
+        var id: Self { self }
     }
 
     let id = UUID()
@@ -179,6 +179,11 @@ struct ReplayAnalysis: Sendable {
         var gaps = 0
         var losses = 0
         let steps = Int(ceil(replay.duration * Self.frequency))
+        var cursor = 0
+        points.reserveCapacity(steps + 1)
+        if replay.take.source == .synthetic { angles.reserveCapacity(steps + 1) }
+        corrections.reserveCapacity(steps + 1)
+        yaw.reserveCapacity(steps + 1)
         for i in 0...steps {
             // Match the event format's microsecond precision at shared sampling instants.
             let time = min(replay.duration, (Double(i) * 1_000_000 / Self.frequency).rounded() / 1_000_000)
@@ -188,7 +193,7 @@ struct ReplayAnalysis: Sendable {
                 guard time > last.time else { break }
                 if last.state == .lost { lost += time - last.time }
             }
-            let frame = replay.sample(at: time)
+            let frame = replay.sample(at: time, cursor: &cursor)
             let state = frame.state.trackingState
             if previous != state {
                 if state == .temporarilyLost { gaps += 1 }
@@ -253,8 +258,9 @@ struct ReplayAnalysis: Sendable {
             guard let point else { return ["", "", ""] }
             return [String(point.x), String(point.y), String(point.z)]
         }
+        var cursor = 0
         for event in replay.take.frames {
-            let frame = replay.sample(at: event.seconds)
+            let frame = replay.sample(at: event.seconds, cursor: &cursor)
             let state = frame.state
             var row = [String(event.timeUs), replay.take.source.rawValue, event.event.rawValue,
                        frame.decision.rawValue, state.trackingState.rawValue, csvValue(frame.age)]
