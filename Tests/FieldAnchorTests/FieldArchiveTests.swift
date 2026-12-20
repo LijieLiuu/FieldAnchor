@@ -32,8 +32,10 @@ struct FieldArchiveTests {
                 let range: [Double]
                 let box: Box
             }
+            struct Label: Decodable { let text: String; let position: SIMD3<Double> }
             let parts: [Part]
             let fields: [Field]
+            let labels: [Label]?
         }
         let models: [Model]
         let attachments: [String]
@@ -60,7 +62,8 @@ struct FieldArchiveTests {
     }
 
     /// Exercise a separate reader against output from our encoder only.
-    private func inspect(_ data: Data, body: (Manifest, Timeline, SpatialTake, (String) throws -> Data) throws -> Void) throws {
+    private func inspect(_ data: Data, probes: Bool = false,
+                         body: (Manifest, Timeline, SpatialTake, (String) throws -> Data) throws -> Void) throws {
         let fm = FileManager.default
         let folder = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try fm.createDirectory(at: folder, withIntermediateDirectories: false)
@@ -80,8 +83,11 @@ struct FieldArchiveTests {
         let source = try read("attachments/Take.json")
         let digest = SHA256.hash(data: source).map { String(format: "%02x", $0) }.joined()
         #expect(timeline.version == 1 && timeline.takeSHA256 == digest)
-        #expect(manifest.attachments == ["attachments/Take.json", "attachments/Display.json"])
+        var expected = ["attachments/Take.json", "attachments/Display.json"]
+        if probes { expected.append("attachments/Probes.csv") }
+        #expect(manifest.attachments == expected)
         try #require(manifest.models.count == 1)
+        #expect((manifest.models[0].labels != nil) == probes)
         try #require(manifest.models[0].parts.count == 1 && manifest.models[0].fields.count == 1)
         let times = timeline.frames.map { Double($0.timeUs) / 1_000_000 }
         #expect(manifest.models[0].parts[0].times == times && manifest.models[0].fields[0].times == times)
@@ -145,6 +151,98 @@ struct FieldArchiveTests {
             }
             #expect(largestError < 0.0251)
             #expect(missing > 0 && grid.contains(255))
+        }
+    }
+
+    private func probeRows(_ data: Data) throws -> [[Substring]] {
+        let lines = String(decoding: data, as: UTF8.self).split(separator: "\n")
+        let header = "step,time_us,state,probe,selected_time_s,local_x,local_y,local_z," +
+            "selected_x_m,selected_y_m,selected_z_m,cell_x,cell_y,cell_z," +
+            "cell_center_x_m,cell_center_y_m,cell_center_z_m,same_cell,byte,magnitude_relative"
+        #expect(lines.first.map(String.init) == header)
+        let rows = lines.dropFirst().map { $0.split(separator: ",", omittingEmptySubsequences: false) }
+        try #require(rows.allSatisfy { $0.count == 20 })
+        return rows
+    }
+
+    @Test func probesFreezeAtTheExactPoseAndReadTheExportedBytes() async throws {
+        let replay = PreparedReplay(try TrackingScenario.phoneLift.makeTake())
+        let a = try #require(FieldProbe([0.8, 0, 0]))
+        let b = try #require(FieldProbe([0, 0.8, 0]))
+        let time = 2.163481
+        let state = replay.sample(at: time).state
+        let data = try await FieldArchive.encode(replay, probes: .init(time: time, a: a.local, b: b.local))
+        try inspect(data, probes: true) { manifest, timeline, _, read in
+            let model = manifest.models[0]
+            let field = model.fields[0]
+            let labels = try #require(model.labels)
+            try #require(labels.map(\.text) == ["A · fixed grid cell", "B · fixed grid cell"])
+            let rows = try probeRows(read("attachments/Probes.csv"))
+            try #require(rows.count == 2 * timeline.frames.count)
+            for (j, pin) in [a, b].enumerated() {
+                let row = rows[j]
+                let point = pin.position(in: state) - SpatialTake.stageOrigin
+                let coordinates = row[8...10].compactMap { Float($0) }
+                try #require(coordinates.count == 3)
+                let position = SIMD3<Float>(coordinates)
+                #expect(simd_distance(position, point) < 1e-6)
+                #expect(row[3] == (j == 0 ? "A" : "B") && Double(row[4]) == time)
+                #expect(row[5...7].compactMap { Float($0) } == [pin.local.x, pin.local.y, pin.local.z])
+                let cell = (point - field.box.origin) / field.box.size * 32
+                let x = Int(cell.x), y = Int(cell.y), z = Int(cell.z)
+                #expect(row[11...13].compactMap { Int($0) } == [x, y, z])
+                let center = SIMD3<Double>(field.box.origin) + SIMD3<Double>(field.box.size) *
+                    ((SIMD3(Double(x), Double(y), Double(z)) + 0.5) / 32)
+                #expect(simd_distance(center, labels[j].position) < 1e-12)
+                #expect(row[14...16].compactMap { Double($0) } == [center.x, center.y, center.z])
+                #expect(row[17] == "0")
+                var seen = Set<UInt8>()
+                for (i, frame) in timeline.frames.enumerated() {
+                    let step = String(format: "%04d", i + 1)
+                    let brick = try read(field.path + "/\(step).bin")
+                    let value = brick[x + 32 * (y + 32 * z)]
+                    let current = rows[2 * i + j]
+                    #expect(Int(current[0]) == i + 1 && Int(current[1]) == frame.timeUs)
+                    #expect(current[2] == frame.state && current[3...17] == row[3...17])
+                    #expect(UInt8(current[18]) == value)
+                    if value == 0 { #expect(current[19].isEmpty) }
+                    else { #expect(Double(current[19]) == Double(value - 1) / 20) }
+                    seen.insert(value)
+                }
+                #expect(seen.contains(0) && seen.count > 2)
+            }
+        }
+    }
+
+    @Test func probeCellsAreHalfOpenAndSharedLabelsDoNotHideRows() async throws {
+        let pose = SpatialTake.Pose(position: .zero, rotation: [0, 0, 0, 1])
+        let take = try SpatialTake(source: .arkit, kind: .box, center: .zero, extent: [1, 1, 1],
+            parameters: .defaults, frames: [
+                .init(timeUs: 0, event: .pose, observation: pose, reference: nil),
+                .init(timeUs: 123_456, event: .removed, observation: nil, reference: nil)
+            ])
+        let replay = PreparedReplay(take)
+        let pair = FieldArchive.ProbeSelection(time: 0, a: [-1.25, 0, 0], b: [-1.24, 0, 0])
+        let data = try await FieldArchive.encode(replay, probes: pair)
+        try inspect(data, probes: true) { manifest, _, _, read in
+            #expect(manifest.models[0].labels?.map(\.text) == ["A + B · fixed grid cell"])
+            let rows = try probeRows(read("attachments/Probes.csv"))
+            try #require(rows.count == 6)
+            #expect(rows.allSatisfy { $0[11] == "0" && $0[12] == "16" && $0[13] == "16" && $0[17] == "1" })
+            #expect(rows[4][1] == "123456" && rows[4][18] == "0" && rows[4][19].isEmpty)
+        }
+        for x: Float in [-1.25001, 1.25] {
+            await #expect(throws: FieldArchive.ProbeProblem.outside) {
+                try await FieldArchive.encode(replay, probes: .init(time: 0, a: nil, b: [x, 0, 0]))
+            }
+        }
+        for pin: SIMD3<Float>? in [nil, .zero, [.nan, 0, 0], [0, 1.46, 0]] {
+            await #expect(throws: FieldArchive.ProbeProblem.invalid) {
+                try await FieldArchive.encode(replay, probes: .init(time: 0, a: pin, b: nil))
+            }
+        }
+        await #expect(throws: FieldArchive.ProbeProblem.untracked) {
+            try await FieldArchive.encode(replay, probes: .init(time: take.duration, a: pair.a, b: nil))
         }
     }
 

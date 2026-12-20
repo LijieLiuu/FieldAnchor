@@ -4,8 +4,23 @@ import Foundation
 import simd
 
 /// Offline exchange. The viewer can inspect the baked GLBs and scalar bricks
-/// without running Swift. The two attachments retain the exact inputs and poses.
+/// without running Swift. The JSON attachments retain the exact inputs and poses.
 enum FieldArchive {
+    /// On export, freeze object-local pin positions at this exact replay time.
+    /// The selected instant need not coincide with a volume sample.
+    struct ProbeSelection: Sendable {
+        let time: Double
+        let a: SIMD3<Float>?
+        let b: SIMD3<Float>?
+    }
+
+    enum ProbeProblem: String, LocalizedError {
+        case invalid = "Choose at least one valid probe and a time in the take."
+        case untracked = "Choose a tracked pose to place fixed grid probes."
+        case outside = "A probe falls outside the volume. Move it closer to the object or export without probes."
+        var errorDescription: String? { rawValue }
+    }
+
     private struct Frame: Encodable {
         let timeUs: Int
         let state: String
@@ -38,8 +53,9 @@ enum FieldArchive {
     private static let fieldPath = "fields/dipole"
     private static let takePath = "attachments/Take.json"
     private static let displayPath = "attachments/Display.json"
+    private static let probePath = "attachments/Probes.csv"
 
-    static func encode(_ replay: PreparedReplay) async throws -> Data {
+    static func encode(_ replay: PreparedReplay, probes: ProbeSelection? = nil) async throws -> Data {
         try Task.checkCancellation()
         let take = try replay.take.withParameters(replay.parameters)
         let source = try take.encode()
@@ -55,6 +71,7 @@ enum FieldArchive {
         let frames = ticks.map { Frame(timeUs: $0, replay: replay) }
         let timeline = Timeline(takeSHA256: digest, frames: frames)
         let grid = Grid(take: take, frames: frames)
+        var report = try probes.map { try ProbeReport($0, replay: replay, grid: grid) }
 
         let files = FileManager.default
         let folder = files.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
@@ -74,16 +91,21 @@ enum FieldArchive {
 
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys]
-        try write(try grid.manifest(take: take, times: ticks.map { Double($0) / 1_000_000 }), to: "meta.json")
-        try write(Data(notes.utf8), to: "notes.txt")
+        let manifest = try grid.manifest(take: take, times: ticks.map { Double($0) / 1_000_000 }, report: report)
+        try write(manifest, to: "meta.json")
+        let legend = report == nil ? notes : notes + "\n" + ProbeReport.notes
+        try write(Data(legend.utf8), to: "notes.txt")
         try write(source, to: takePath)
         try write(try encoder.encode(timeline), to: displayPath)
         for (index, frame) in frames.enumerated() {
             try Task.checkCancellation()
             let step = String(format: "%04d", index + 1)
             try write(try mesh(frame, grid: grid, take: take), to: "\(geometryPath)/\(step).glb")
-            try write(grid.brick(frame, take: take), to: "\(fieldPath)/\(step).bin")
+            let brick = grid.brick(frame, take: take)
+            report?.append(step: index + 1, frame: frame, brick: brick)
+            try write(brick, to: "\(fieldPath)/\(step).bin")
         }
+        if let report { try write(Data(report.csv.utf8), to: probePath) }
         try await compress(paths, in: folder)
         try Task.checkCancellation()
         return try Data(contentsOf: folder.appendingPathComponent("FieldAnchor.zip"))
@@ -122,6 +144,75 @@ enum FieldArchive {
         }
     }
 
+    private struct ProbeReport {
+        static let notes = """
+        Probes.csv tracks fixed cells in the replay grid. Labels mark their centers as the object moves.
+        Selected positions and cell centers use stage-relative meters. Local offsets use object lengths from its center.
+        Steps start at 1. Cell indices start at 0. A shared cell has one label and a row for each pin.
+        Byte 0 has no magnitude, including the excluded core. Byte 1 represents zero. Byte 255 is the top bin.
+        """
+
+        private struct Cell {
+            let name: String
+            let index: SIMD3<Int>
+            let center: SIMD3<Double>
+            let csvFields: String
+        }
+
+        private let cells: [Cell]
+        private var sameCell: Bool { cells.count == 2 && cells[0].index == cells[1].index }
+        private(set) var csv = "step,time_us,state,probe,selected_time_s,local_x,local_y,local_z," +
+            "selected_x_m,selected_y_m,selected_z_m,cell_x,cell_y,cell_z," +
+            "cell_center_x_m,cell_center_y_m,cell_center_z_m,same_cell,byte,magnitude_relative\n"
+
+        init(_ selection: ProbeSelection, replay: PreparedReplay, grid: Grid) throws {
+            guard (0...replay.duration).contains(selection.time) else { throw ProbeProblem.invalid }
+            let state = replay.sample(at: selection.time).state
+            guard state.trackingState == .tracked else { throw ProbeProblem.untracked }
+            let pose = SpatialTake.Pose(transform: state.displayWorldTransform, origin: SpatialTake.stageOrigin)
+            let q = simd_quatd(vector: SIMD4<Double>(pose.rotation)).normalized
+            let origin = SIMD3<Double>(grid.origin)
+            let pitch = SIMD3<Double>(grid.size) / Double(Grid.count)
+            var selected: [Cell] = []
+            for (name, pin) in [("A", selection.a), ("B", selection.b)] {
+                guard let pin else { continue }
+                guard FieldProbe(pin) != nil else { throw ProbeProblem.invalid }
+                let offset = SIMD3<Double>(replay.take.center) + SIMD3<Double>(pin) * Double(replay.take.extent.max())
+                let point = SIMD3<Double>(pose.position) + q.act(offset)
+                // Half-open cells. Reject out-of-grid pins before truncating
+                // small negative coordinates to zero. Never snap to an edge.
+                let c = (point - origin) / pitch
+                guard c.min() >= 0 && c.max() < Double(Grid.count) else { throw ProbeProblem.outside }
+                let i = SIMD3(Int(c.x), Int(c.y), Int(c.z))
+                let center = origin + (SIMD3<Double>(i) + 0.5) * pitch
+                let fields = "\(name),\(selection.time),\(pin.x),\(pin.y),\(pin.z)," +
+                    "\(point.x),\(point.y),\(point.z),\(i.x),\(i.y),\(i.z),\(center.x),\(center.y),\(center.z)"
+                selected.append(Cell(name: name, index: i, center: center, csvFields: fields))
+            }
+            guard !selected.isEmpty else { throw ProbeProblem.invalid }
+            cells = selected
+        }
+
+        var labels: [[String: Any]] {
+            cells.prefix(sameCell ? 1 : cells.count).map { cell in
+                let name = sameCell ? "A + B" : cell.name
+                let p = cell.center
+                return ["text": "\(name) · fixed grid cell", "position": [p.x, p.y, p.z]]
+            }
+        }
+
+        mutating func append(step: Int, frame: Frame, brick: Data) {
+            // Read exactly the bytes a consumer will open, including missing
+            // data and saturation. A moving analytic pin has a different value.
+            for cell in cells {
+                let i = cell.index
+                let byte = brick[i.x + Grid.count * (i.y + Grid.count * i.z)]
+                let value = byte == 0 ? "" : String(Double(byte - 1) / 20)
+                csv += "\(step),\(frame.timeUs),\(frame.state),\(cell.csvFields),\(sameCell ? 1 : 0),\(byte),\(value)\n"
+            }
+        }
+    }
+
     private struct Grid {
         static let count = 32
         let origin: SIMD3<Float>
@@ -150,9 +241,9 @@ enum FieldArchive {
             size = high - low + 2 * pad
         }
 
-        func manifest(take: SpatialTake, times: [Double]) throws -> Data {
+        func manifest(take: SpatialTake, times: [Double], report: ProbeReport?) throws -> Data {
             let label = take.source == .synthetic ? "Synthetic" : "Recorded"
-            let model: [String: Any] = [
+            var model: [String: Any] = [
                 "name": "\(label) \(take.kind.label)",
                 "parts": [["name": "Poses", "path": geometryPath, "times": times]],
                 "fields": [[
@@ -162,8 +253,13 @@ enum FieldArchive {
                 ]],
                 "field": "Dipole"
             ]
+            var paths = [takePath, displayPath]
+            if let report {
+                model["labels"] = report.labels
+                paths.append(probePath)
+            }
             return try json(["title": "FieldAnchor", "models": [model], "notes": "notes.txt",
-                             "attachments": [takePath, displayPath]])
+                             "attachments": paths])
         }
 
         func brick(_ frame: Frame, take: SpatialTake) -> Data {
