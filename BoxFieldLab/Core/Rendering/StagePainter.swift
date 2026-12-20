@@ -6,6 +6,7 @@ import simd
 
 struct StageOptions: Sendable {
     var showField = true
+    var showParticles = true
     var showReference = true
     var showRaw = true
     var showSection = false
@@ -239,6 +240,7 @@ struct StagePainter {
                 } else { segment(a, b) }
             }
             flush()
+            guard options.showParticles else { continue }
             // Interpolate in 3D so both eyes see the same particle.
             let phase = (Float(frame.time.truncatingRemainder(dividingBy: 3)) / 3 + path.phase)
                 .truncatingRemainder(dividingBy: 1)

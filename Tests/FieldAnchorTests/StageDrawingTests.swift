@@ -64,6 +64,25 @@ struct StageDrawingTests {
         }
     }
 
+    @Test func reducedMotionRemovesTimeVaryingDotsWhilePreservingTheField() throws {
+        let replay = PreparedReplay(try TrackingScenario.hiddenStop.makeTake())
+        let camera = StageCamera(take: replay.take)
+        let pose = replay.sample(at: 1.6)
+        func pixels(at time: Double, particles: Bool, field: Bool = true) throws -> Data {
+            let frame = ReplayFrame(index: pose.index, time: time, state: pose.state,
+                                    decision: pose.decision, reference: pose.reference)
+            let context = try surface(scale: 1, flipped: false)
+            StagePainter(context, size: size, camera: camera, frame: frame, parameters: replay.parameters,
+                         options: StageOptions(showField: field, showParticles: particles)).draw()
+            context.flush()
+            return Data(bytes: context.data!, count: context.bytesPerRow * context.height)
+        }
+        let quiet = try pixels(at: 1.6, particles: false)
+        #expect(try quiet == pixels(at: 2.1, particles: false))
+        #expect(try quiet != pixels(at: 1.6, particles: false, field: false))
+        #expect(try pixels(at: 1.6, particles: true) != pixels(at: 2.1, particles: true))
+    }
+
     @Test func invalidatesOnProjectionAndScaleChanges() throws {
         let replay = PreparedReplay(try TrackingScenario.hiddenStop.makeTake())
         var camera = StageCamera(take: replay.take)

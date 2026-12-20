@@ -3,6 +3,7 @@ import SwiftUI
 
 struct StageView: View {
     @Bindable var studio: AppModel
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var initial: StageCamera?
     @State private var magnification: Float?
 
@@ -44,7 +45,10 @@ struct StageView: View {
         let frame = studio.frame
         let camera = studio.camera
         let parameters = studio.parameters
-        let options = studio.options
+        // Apply the accessibility preference to the viewport only. Saved
+        // media stays reproducible regardless of the viewing device.
+        var options = studio.options
+        options.showParticles = !reduceMotion
         return GeometryReader { proxy in
             ZStack {
                 ReconstructionCanvas(camera: camera, frame: frame, parameters: parameters, options: options)
