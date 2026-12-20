@@ -118,6 +118,20 @@ struct StageCamera: Sendable, Equatable {
         }
     }
 
+    /// A single, fixed view for paused inspection. Include the entire probe
+    /// section, the raw pose and any reference. Reuse the overview's orbit,
+    /// but compute the fit at unity zoom even if the overview was magnified.
+    init(closeUp frame: ReplayFrame, orbit: StageCamera) {
+        let state = frame.state
+        let center = state.rawBoundingBoxCenter
+        let target = (frame.reference ?? state.displayWorldTransform).transformPoint(center)
+        self.init(focus: target, distance: Self.minimumDistance)
+        azimuth = orbit.azimuth
+        elevation = orbit.elevation
+        let fit = Framing(self, width: state.rawBoundingBoxExtent.max(), section: true)
+        distance = max(distance, fit.distance(state, reference: frame.reference, center: center))
+    }
+
     /// Fit every encoded instant in both eyes before locking stereo metadata.
     /// This is presentation-only and never feeds the estimator.
     init(movie replay: PreparedReplay, captions: Bool = false, including instant: Double? = nil) {
@@ -289,8 +303,29 @@ struct FieldProbe: Sendable, Equatable {
         self.init([intersection.x, intersection.y, 0])
     }
 
+    private func objectPoint(_ state: StabilizedTrackedState) -> SIMD3<Float> {
+        state.rawBoundingBoxCenter + local * state.rawBoundingBoxExtent.max()
+    }
+
     func position(in state: StabilizedTrackedState) -> SIMD3<Float> {
-        state.displayWorldTransform.transformPoint(state.rawBoundingBoxCenter + local * state.rawBoundingBoxExtent.max())
+        state.displayWorldTransform.transformPoint(objectPoint(state))
+    }
+
+    /// Measure a rigidly attached point. Comparing magnitudes would miss
+    /// registration errors because the field moves with the object.
+    func errorMM(in frame: ReplayFrame, for pose: simd_float4x4) -> Float? {
+        guard let reference = frame.reference, frame.state.hasPose else { return nil }
+        let point = objectPoint(frame.state)
+        return simd_distance(pose.transformPoint(point), reference.transformPoint(point)) * 1_000
+    }
+
+    /// Raw and display are in the same frame. Their difference is observable
+    /// even without independent ground truth.
+    func correctionMM(in state: StabilizedTrackedState) -> Float? {
+        guard state.hasPose else { return nil }
+        let point = objectPoint(state)
+        return simd_distance(state.rawWorldTransform.transformPoint(point),
+                             state.displayWorldTransform.transformPoint(point)) * 1_000
     }
 }
 

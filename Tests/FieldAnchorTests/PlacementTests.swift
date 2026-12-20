@@ -109,6 +109,146 @@ struct PlacementTests {
         }
     }
 
+    @Test @MainActor func closeUpRestoresAnEditedOverviewAndKeepsTheTakeAtItsOriginalScale() throws {
+        let replay = try longReplay()
+        let studio = AppModel()
+        studio.install(replay, name: "Travel", time: 3.8)
+        studio.camera.azimuth = 0.87
+        studio.camera.elevation = -0.28
+        studio.camera.zoom = 1.43
+        let overview = studio.camera
+        let placement = studio.replayPlacement
+        let movie = StageCamera(movie: replay)
+        let before = studio.frame
+        #expect(studio.canInspectPose)
+        studio.toggleCloseUp()
+        let close = studio.previewCamera
+        #expect(studio.inspectingPose && !studio.playing)
+        #expect(close.azimuth == overview.azimuth && close.elevation == overview.elevation)
+        #expect(close.zoom == 1 && close.distance * 2 < overview.distance)
+        let center = before.state.displayWorldTransform.transformPoint(before.state.rawBoundingBoxCenter)
+        #expect(simd_distance(close.focus, center) < 1e-6)
+        #expect(studio.frame.time == before.time && studio.replayPlacement == placement)
+        #expect(movie == StageCamera(movie: studio.replay))
+        studio.previewCamera.azimuth -= 0.5
+        studio.previewCamera.zoom = 1.25
+        let edited = studio.previewCamera
+        #expect(edited != close && studio.camera == overview)
+        studio.toggleSection()
+        studio.placeExampleProbes()
+        studio.toggleSection()
+        studio.clearProbes()
+        studio.apply(StabilizerPreset.smooth.parameters)
+        #expect(studio.previewCamera == edited)
+        studio.toggleCloseUp()
+        #expect(!studio.inspectingPose && studio.previewCamera == overview)
+    }
+
+    @Test @MainActor func closeUpFramesBothPosesAndAllProbesFromTheSelectedOrbit() throws {
+        let studio = AppModel()
+        studio.startDemo(.rotation)
+        studio.camera.azimuth = -0.81
+        studio.camera.elevation = 0.54
+        let frame = studio.frame
+        let reference = try #require(frame.reference)
+        studio.toggleCloseUp()
+        let close = studio.previewCamera
+        let view = close.projection(in: CGSize(width: 1280, height: 720))
+        let state = frame.state
+        let center = state.rawBoundingBoxCenter
+        let target = reference.transformPoint(center)
+        #expect(simd_distance(close.focus, target) < 1e-6)
+        let rect = CGRect(x: 0, y: 0, width: 1280, height: 720)
+        for pose in [state.displayWorldTransform, state.rawWorldTransform, reference] {
+            for step in 0..<24 {
+                let angle = Float(step) * Float.pi / 12
+                let rim = SIMD3<Float>(cos(angle), sin(angle), 0) * (1.45 * state.rawBoundingBoxExtent.max())
+                let location = pose.transformPoint(center + rim)
+                #expect(view.depth(location) > 0 && rect.contains(view.point(location)))
+            }
+        }
+        let probe = try #require(FieldProbe([0.55, -0.28, 0]))
+        let recovered = try #require(FieldProbe(point: view.point(probe.position(in: state)), projection: view, state: state))
+        #expect(simd_distance(recovered.local, probe.local) < 0.00001)
+        var turns = studio.parameters
+        turns.turnModel = .sustained
+        studio.apply(turns)
+        #expect(studio.previewCamera == close)
+        studio.toggleSection()
+        #expect(studio.previewCamera == close)
+        studio.toggleCloseUp()
+        #expect(studio.previewCamera == studio.camera)
+    }
+
+    @Test @MainActor func closeUpExitsOnTimeChangesAndDoesNotReviveScrubsOrExpiredPoses() throws {
+        let studio = AppModel()
+        studio.startDemo(.delay)
+        studio.play()
+        let scrub = try #require(studio.beginScrub(in: studio.takeID))
+        studio.toggleCloseUp()
+        studio.finishScrub(scrub, at: 5.2)
+        #expect(!studio.playing && studio.inspectingPose)
+        studio.step(1)
+        #expect(!studio.inspectingPose)
+        studio.toggleCloseUp()
+        studio.play()
+        #expect(!studio.inspectingPose)
+        studio.toggleCloseUp()
+        #expect(!studio.playing && studio.inspectingPose)
+        studio.resetView()
+        #expect(!studio.inspectingPose)
+        studio.toggleCloseUp()
+        studio.startDemo(.blind)
+        #expect(!studio.inspectingPose)
+        studio.toggleCloseUp()
+        #expect(studio.inspectingPose)
+        studio.seek(4.5)
+        #expect(!studio.inspectingPose && !studio.canInspectPose)
+        studio.toggleCloseUp()
+        #expect(!studio.inspectingPose)
+        studio.seek(1.5)
+        studio.toggleCloseUp()
+        studio.select(.manualScripted)
+        #expect(!studio.inspectingPose && !studio.canInspectPose)
+        studio.disappear()
+    }
+
+    @Test @MainActor func interruptedOrbitCannotKeepOwnershipOfTheNextCamera() {
+        let studio = AppModel()
+        studio.startDemo(.rotation)
+        let overview = studio.previewOwner
+        studio.toggleCloseUp()
+        let first = studio.previewOwner
+        #expect(first != overview)
+        studio.previewCamera.azimuth += 0.25
+        studio.previewCamera.zoom = 1.1
+        #expect(studio.previewOwner == first)
+        studio.toggleCloseUp()
+        studio.toggleCloseUp()
+        let replacement = studio.previewOwner
+        #expect(replacement != first)
+        studio.step(1)
+        let restored = studio.previewOwner
+        #expect(restored != replacement && restored != overview)
+        studio.resetView()
+        #expect(studio.previewOwner != restored)
+    }
+
+    @Test @MainActor func invisiblePredictionDisablesEntryButDoesNotTrapTheCamera() {
+        let studio = AppModel()
+        studio.startDemo(.rotation)
+        studio.seek(5.066667)
+        #expect(studio.canInspectPose)
+        studio.toggleCloseUp()
+        var short = studio.parameters
+        short.temporaryLossDuration = 0.1
+        studio.apply(short)
+        #expect(studio.frame.state.opacity(lossDuration: short.temporaryLossDuration) == 0)
+        #expect(!studio.canInspectPose && studio.inspectingPose)
+        studio.toggleCloseUp()
+        #expect(!studio.inspectingPose && !studio.canInspectPose)
+    }
+
     @Test @MainActor func tuningCannotResizeOrRecenterTheSameRecording() throws {
         var recorder = try TakeRecorder(first: observation(0), parameters: .defaults)
         let pose = simd_float4x4.worldUp(position: [0, 1, -0.89], yaw: 0)

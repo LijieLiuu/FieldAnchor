@@ -60,10 +60,28 @@ final class AppModel {
     private(set) var results: [ValidationResult] = []
     private(set) var evaluating = false
     var camera: StageCamera
+    // Invalidate interrupted gestures on a camera switch or reset. Keep the
+    // close-up independent so retuning can refit the overview without moving it.
+    @ObservationIgnored private(set) var previewOwner = UUID()
+    private var closeUp: StageCamera? {
+        didSet {
+            if (oldValue == nil) != (closeUp == nil) { previewOwner = UUID() }
+        }
+    }
+    var inspectingPose: Bool { closeUp != nil }
+    var previewCamera: StageCamera {
+        get { closeUp ?? camera }
+        set {
+            if inspectingPose { closeUp = newValue }
+            else { camera = newValue }
+        }
+    }
     var options = StageOptions()
     var debug = DebugOptions()
     var showVideo = true
-    var originalVideo = false
+    var originalVideo = false {
+        didSet { if originalVideo { closeUp = nil } }
+    }
     var manualVisible = true {
         didSet {
             if manualVisible && mode == .manualScripted && !suspended { display?.paused = false }
@@ -408,6 +426,7 @@ final class AppModel {
     func play() {
         guard isReplay, !suspended else { return }
         timelineDrag = nil
+        closeUp = nil
         if let movie { movie.play() } else { transport.play(at: CACurrentMediaTime()) }
         display?.paused = false
     }
@@ -508,7 +527,26 @@ final class AppModel {
         frame.state.displayWorldTransform.transformPoint(frame.state.rawBoundingBoxCenter)
     }
 
+    var canInspectPose: Bool {
+        isReplay && !suspended && !originalVideo && movie?.target == nil &&
+            frame.state.opacity(lossDuration: parameters.temporaryLossDuration) > 0
+    }
+
+    func toggleCloseUp() {
+        if inspectingPose {
+            closeUp = nil
+            return
+        }
+        guard canInspectPose else { return }
+        pause()
+        // Pausing a running clock can cross a loss or removal boundary.
+        guard canInspectPose else { return }
+        closeUp = StageCamera(closeUp: frame, orbit: camera)
+    }
+
     func resetView() {
+        if inspectingPose { closeUp = nil }
+        else { previewOwner = UUID() }
         if isReplay {
             camera = fittedCamera()
         } else if isHardware && frame.state.hasPose {
@@ -539,7 +577,7 @@ final class AppModel {
         // chosen angle or zoom, which is often intentional for a precise tap.
         let automatic = isReplay && camera == fittedCamera()
         options.showSection.toggle()
-        if automatic { resetView() }
+        if automatic { camera = fittedCamera() }
     }
 
     var probeInstructions: String {
@@ -582,7 +620,7 @@ final class AppModel {
         options.probes = []
         nextPin = 0
         probeHint = nil
-        if refit { resetView() }
+        if refit { camera = fittedCamera() }
     }
 
     func dismissNotice() { live.dismissNotice() }
@@ -712,6 +750,7 @@ final class AppModel {
                 transport.pause(at: now)
             }
             if force || frame.time != time || previousTime == nil {
+                if inspectingPose && time != frame.time { closeUp = nil }
                 if let previousTime, time < previousTime { resetRendering() }
                 previousTime = time
                 frame = replay.sample(at: time)

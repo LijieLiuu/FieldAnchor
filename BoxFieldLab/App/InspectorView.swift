@@ -435,9 +435,51 @@ private struct Probes: View {
                 ProbeEditor(studio: studio)
                     .id(studio.isReplay ? studio.takeID : studio.live.filter.activeID)
             }
+            if !samples.isEmpty { registration(samples) }
         }
     }
+
+    /// The field value is local and constant. The position can still drift.
+    /// Keep the comparison at the exact playhead, including between chart ticks.
+    private func registration(_ samples: [FieldProbe]) -> some View {
+        let frame = studio.frame
+        let reference = studio.isReplay && frame.reference != nil
+        let held = reference ? studio.replay.heldObservation(for: frame) : nil
+        return Grid(alignment: .leading, horizontalSpacing: 13, verticalSpacing: 4) {
+            GridRow {
+                Text(reference ? "Pin error (mm)" : "Pin shift (mm)")
+                if reference { Text("Hold") }
+                Text(reference ? "Display" : "Raw to display")
+            }.font(StudioTheme.small).foregroundStyle(StudioTheme.muted)
+            ForEach(samples.indices, id: \.self) { index in
+                let name = index == 0 ? "A" : "B"
+                let probe = samples[index]
+                let baseline = held.flatMap { probe.errorMM(in: frame, for: $0) }
+                let value = reference ? probe.errorMM(in: frame, for: frame.state.displayWorldTransform)
+                                      : probe.correctionMM(in: frame.state)
+                GridRow {
+                    Text(name)
+                    if reference { Text(reading(baseline)) }
+                    Text(reading(value)).foregroundStyle(StudioTheme.cyan)
+                }
+                .font(StudioTheme.mono)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(reference ? "Probe \(name) position error" : "Probe \(name) shift from raw to display")
+                .accessibilityValue(reference
+                    ? "Hold \(spokenMeasurement(baseline, unit: "mm")), display \(spokenMeasurement(value, unit: "mm"))"
+                    : spokenMeasurement(value, unit: "mm"))
+            }
+        }
+        .lineLimit(1).minimumScaleFactor(0.8)
+        .help(reference ? "Distance from the same point on the reference pose." :
+                "Distance between the reported and displayed pin positions. The true position is unknown.")
+    }
+
+    private func reading(_ value: Float?) -> String {
+        value.map { String(format: "%.1f", $0) } ?? "—"
+    }
 }
+
 /// Numeric placement complements ray casting when a section is edge-on,
 /// and lets a keyboard or VoiceOver user reproduce the same measurement.
 private struct ProbeEditor: View {

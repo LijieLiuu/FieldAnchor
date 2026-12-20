@@ -96,12 +96,21 @@ struct MediaIntegrationTests {
             #expect(actual.value == Int64(expected))
             #expect(studio.frame.time == desired && studio.frame.index == expected)
         }
+        let overview = studio.camera
+        studio.toggleCloseUp()
+        #expect(studio.inspectingPose && !movie.playing && studio.frame.time == 0.1)
+        studio.originalVideo = true
+        #expect(!studio.inspectingPose && !studio.canInspectPose && studio.previewCamera == overview)
+        studio.originalVideo = false
+
         // A system pause or another window wins over the original drag,
         // including while AVPlayer is still chasing its first seek.
         studio.play()
         let interrupted = try #require(studio.beginScrub(in: studio.takeID))
         studio.scrub(to: 0.043210, owner: interrupted)
         #expect(movie.target == 0.043210)
+        studio.toggleCloseUp()
+        #expect(!studio.inspectingPose && !studio.canInspectPose)
         studio.pause()
         studio.scrub(to: 0.092, owner: interrupted)
         studio.finishScrub(interrupted, at: 0.096)

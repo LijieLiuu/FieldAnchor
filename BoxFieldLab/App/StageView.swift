@@ -4,8 +4,9 @@ import SwiftUI
 struct StageView: View {
     @Bindable var studio: AppModel
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var initial: StageCamera?
-    @State private var magnification: Float?
+    // SwiftUI resets these on cancellation as well as a normal release.
+    @GestureState private var orbitStart: (owner: UUID, camera: StageCamera)?
+    @GestureState private var zoomStart: (owner: UUID, zoom: Float)?
 
     var body: some View {
         if studio.originalVideo, studio.isReplay, let movie = studio.movie {
@@ -45,7 +46,7 @@ struct StageView: View {
 
     private var preview: some View {
         let frame = studio.frame
-        let camera = studio.camera
+        let camera = studio.previewCamera
         let parameters = studio.parameters
         // Apply the accessibility preference to the viewport only. Saved
         // media stays reproducible regardless of the viewing device.
@@ -65,12 +66,12 @@ struct StageView: View {
                     .accessibilityLabel("Tracking preview")
                     .accessibilityValue("\(frame.state.trackingState.label), \(studio.targetLabel)")
                     .accessibilityHint("Drag to rotate. Pinch to zoom.")
-                    .accessibilityAction(named: "Rotate left") { studio.camera.azimuth -= .pi / 12 }
-                    .accessibilityAction(named: "Rotate right") { studio.camera.azimuth += .pi / 12 }
-                    .accessibilityAction(named: "Tilt up") { studio.camera.elevation = min(1.35, camera.elevation + 0.2) }
-                    .accessibilityAction(named: "Tilt down") { studio.camera.elevation = max(-1.2, camera.elevation - 0.2) }
-                    .accessibilityAction(named: "Zoom in") { studio.camera.zoom = min(1.85, camera.zoom * 1.2) }
-                    .accessibilityAction(named: "Zoom out") { studio.camera.zoom = max(0.5, camera.zoom / 1.2) }
+                    .accessibilityAction(named: "Rotate left") { studio.previewCamera.azimuth -= .pi / 12 }
+                    .accessibilityAction(named: "Rotate right") { studio.previewCamera.azimuth += .pi / 12 }
+                    .accessibilityAction(named: "Tilt up") { studio.previewCamera.elevation = min(1.35, camera.elevation + 0.2) }
+                    .accessibilityAction(named: "Tilt down") { studio.previewCamera.elevation = max(-1.2, camera.elevation - 0.2) }
+                    .accessibilityAction(named: "Zoom in") { studio.previewCamera.zoom = min(1.85, camera.zoom * 1.2) }
+                    .accessibilityAction(named: "Zoom out") { studio.previewCamera.zoom = max(0.5, camera.zoom / 1.2) }
                     .accessibilityAction(named: "Reset camera") { studio.resetView() }
                 if frame.state.trackingState == .notSeen {
                     ContentUnavailableView(studio.isReplay ? "No pose yet" : studio.isHardware ? "Waiting for an object" : "Object hidden",
@@ -125,6 +126,20 @@ struct StageView: View {
                             Label("Probe", systemImage: "scope")
                         }.buttonStyle(StudioButton(selected: options.showSection, compact: true))
                             .accessibilityValue(options.showSection ? "On" : "Off")
+                        if studio.isReplay {
+                            let close = studio.inspectingPose
+                            Button { studio.toggleCloseUp() } label: {
+                                let symbol = close ? "minus.magnifyingglass" : "plus.magnifyingglass"
+                                if proxy.size.width >= 700 {
+                                    Label(close ? "Overview" : "Close-up", systemImage: symbol)
+                                } else { Image(systemName: symbol) }
+                            }
+                            .buttonStyle(StudioButton(selected: close, compact: true))
+                            .disabled(!close && !studio.canInspectPose)
+                            .accessibilityLabel(close ? "Return to overview" : "Close-up")
+                            .accessibilityHint(close ? "Restore the previous view" : "Pause and frame this pose until the playhead moves")
+                            .help(close ? "Restore the previous view" : "Pause and frame this pose until the playhead moves")
+                        }
                         Button { studio.resetView() } label: { Image(systemName: "viewfinder") }
                             .accessibilityLabel("Reset camera").buttonStyle(StudioButton(compact: true))
                     }
@@ -151,22 +166,25 @@ struct StageView: View {
 
     private var orbit: some Gesture {
         DragGesture(minimumDistance: 6)
-            .onChanged { value in
-                if initial == nil { initial = studio.camera }
-                guard let initial else { return }
-                studio.camera.azimuth = initial.azimuth - Float(value.translation.width) * 0.008
-                studio.camera.elevation = max(-1.2, min(1.35, initial.elevation + Float(value.translation.height) * 0.006))
+            .updating($orbitStart) { _, start, _ in
+                if start == nil { start = (studio.previewOwner, studio.previewCamera) }
             }
-            .onEnded { _ in initial = nil }
+            .onChanged { value in
+                guard let start = orbitStart, start.owner == studio.previewOwner else { return }
+                studio.previewCamera.azimuth = start.camera.azimuth - Float(value.translation.width) * 0.008
+                studio.previewCamera.elevation = max(-1.2, min(1.35, start.camera.elevation + Float(value.translation.height) * 0.006))
+            }
     }
 
     private var magnify: some Gesture {
         MagnifyGesture()
-            .onChanged { value in
-                if magnification == nil { magnification = studio.camera.zoom }
-                studio.camera.zoom = min(1.85, max(0.5, (magnification ?? 1) * Float(value.magnification)))
+            .updating($zoomStart) { _, start, _ in
+                if start == nil { start = (studio.previewOwner, studio.previewCamera.zoom) }
             }
-            .onEnded { _ in magnification = nil }
+            .onChanged { value in
+                guard let start = zoomStart, start.owner == studio.previewOwner else { return }
+                studio.previewCamera.zoom = min(1.85, max(0.5, start.zoom * Float(value.magnification)))
+            }
     }
 
     private func legend(_ title: String, color: Color, enabled: Binding<Bool>) -> some View {
