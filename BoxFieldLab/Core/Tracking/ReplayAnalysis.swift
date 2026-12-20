@@ -1,5 +1,6 @@
 import Foundation
 import simd
+import Synchronization
 
 extension StabilizedTrackedState {
     var hasPose: Bool { trackingState == .tracked || trackingState == .temporarilyLost }
@@ -72,6 +73,22 @@ struct Statistics: Sendable {
         p95 = values[Int(ceil(0.95 * Double(count))) - 1]
         peak = values.last
     }
+}
+
+/// Each group reads immutable samples. Concurrent preparation is optional.
+/// Small takes evaluate the same closures inline when their results are read.
+private final class SummaryGroup<Result: Sendable>: Sendable {
+    private let compute: @Sendable () -> Result
+    private let prepared = Mutex<Result?>(nil)
+
+    init(_ compute: @escaping @Sendable () -> Result) { self.compute = compute }
+
+    func prepare() {
+        let result = compute()
+        prepared.withLock { $0 = result }
+    }
+
+    var result: Result { prepared.withLock { $0 } ?? compute() }
 }
 
 struct ReplayAnalysis: Sendable {
@@ -279,12 +296,33 @@ struct ReplayAnalysis: Sendable {
         self.yawRejects = rejects
         self.outliers = outliers
         self.lostSeconds = lost
-        self.observedError = Statistics(points.compactMap { $0.state == .tracked ? $0.error : nil })
-        self.gapError = Statistics(points.compactMap { $0.state == .temporarilyLost ? $0.error : nil })
-        self.angularError = Statistics(angles)
-        self.heldTracked = Statistics(points.compactMap { $0.state == .tracked ? $0.heldError : nil })
-        self.heldGap = Statistics(points.compactMap { $0.state == .temporarilyLost ? $0.heldError : nil })
-        self.heldAngle = Statistics(points.compactMap(\.heldAngle))
+        let observed = SummaryGroup { [points] in
+            (Statistics(points.compactMap { $0.state == .tracked ? $0.error : nil }),
+             Statistics(points.compactMap { $0.state == .temporarilyLost ? $0.error : nil }),
+             Statistics(points.compactMap(\.correction)))
+        }
+        let held = SummaryGroup { [points, corrections] in
+            (Statistics(points.compactMap { $0.state == .tracked ? $0.heldError : nil }),
+             Statistics(points.compactMap { $0.state == .temporarilyLost ? $0.heldError : nil }),
+             Statistics(corrections))
+        }
+        let orientation = SummaryGroup { [angles, points, offsets] in
+            (Statistics(angles),
+             Statistics(points.compactMap(\.heldAngle)),
+             Statistics(offsets))
+        }
+        let timing = SummaryGroup { [points, yaw] in
+            (Statistics(points.compactMap(\.poseAgeMS)),
+             Statistics(yaw))
+        }
+        if points.count >= 2_048 {
+            let groups: [@Sendable () -> Void] = [observed.prepare, held.prepare, orientation.prepare, timing.prepare]
+            DispatchQueue.concurrentPerform(iterations: groups.count) { groups[$0]() }
+        }
+        (self.observedError, self.gapError, self.correction) = observed.result
+        (self.heldTracked, self.heldGap, self.angleCorrection) = held.result
+        (self.angularError, self.heldAngle, self.deliveryOffsetMS) = orientation.result
+        (self.poseAgeMS, self.yawCorrection) = timing.result
         let waveform = merged ?? points
         self.waveform = waveform
         self.waveformPeaks = Dictionary(uniqueKeysWithValues: Metric.allCases.map { metric in
@@ -292,11 +330,6 @@ struct ReplayAnalysis: Sendable {
             let held = metric.requiresReference ? waveform.lazy.compactMap(metric.held).max() ?? 0 : 0
             return (metric, (value, held))
         })
-        self.poseAgeMS = Statistics(points.compactMap(\.poseAgeMS))
-        self.deliveryOffsetMS = Statistics(offsets)
-        self.correction = Statistics(points.compactMap(\.correction))
-        self.angleCorrection = Statistics(corrections)
-        self.yawCorrection = Statistics(yaw)
     }
 
     /// CSV never represents an absent measurement or unavailable reference as zero.
