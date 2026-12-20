@@ -56,10 +56,20 @@ struct StageDrawingTests {
                 }
                 draw(direct, nil)
                 draw(reused, cache)
-                let match = withExtendedLifetime((direct, reused)) {
-                    memcmp(direct.data!, reused.data!, direct.bytesPerRow * direct.height) == 0
+                withExtendedLifetime((direct, reused)) {
+                    let bytes = direct.bytesPerRow * direct.height
+                    guard memcmp(direct.data!, reused.data!, bytes) != 0 else { return }
+                    let a = direct.data!.assumingMemoryBound(to: UInt8.self)
+                    let b = reused.data!.assumingMemoryBound(to: UInt8.self)
+                    var count = 0, peak = 0, location = 0
+                    for i in 0..<bytes where a[i] != b[i] {
+                        count += 1
+                        let delta = abs(Int(a[i]) - Int(b[i]))
+                        if delta > peak { peak = delta; location = i }
+                    }
+                    let x = (location % direct.bytesPerRow) / 4, y = location / direct.bytesPerRow
+                    Issue.record("Different pixels for \(eye) at \(t) s. \(count) bytes differ, peak \(peak) at (\(x), \(y)), channel \(location % 4).")
                 }
-                #expect(match, "Different pixels for \(eye) at \(t) s")
             }
         }
     }

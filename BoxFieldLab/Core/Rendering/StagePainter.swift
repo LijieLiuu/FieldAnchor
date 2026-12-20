@@ -360,9 +360,9 @@ struct StagePainter {
         polygon(border, fill: ink(0xA199FF, 0.07), outline: ink(0xC3C7FF, 0.65))
     }
 
-    // Concurrent stroke/fill calls on separate bitmap contexts produced
-    // inconsistent edge pixels in the preview/export stress test. Serialize
-    // only path rasterization, leaving projection and image work independent.
+    // Concurrent draws on separate bitmap contexts occasionally picked up
+    // another context's color. Serialize path fills and strokes, including
+    // ellipse fills. Projection and image work can still overlap.
     private static let pathRasterizer = Mutex(())
 
     private func stroke(_ points: [CGPoint], _ color: CGColor, _ width: CGFloat) {
@@ -386,7 +386,9 @@ struct StagePainter {
     private func dot(_ point: CGPoint, radius: CGFloat, color: CGColor) {
         let r = radius * unit
         context.setFillColor(color)
-        context.fillEllipse(in: .init(x: point.x - r, y: point.y - r, width: r * 2, height: r * 2))
+        Self.pathRasterizer.withLock { _ in
+            context.fillEllipse(in: .init(x: point.x - r, y: point.y - r, width: r * 2, height: r * 2))
+        }
     }
 
     private func text(_ value: String, at point: CGPoint, size: CGFloat, color: CGColor, bold: Bool = false) {
