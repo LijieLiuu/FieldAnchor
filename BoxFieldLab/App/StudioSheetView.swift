@@ -9,6 +9,7 @@ struct StudioSheetView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var draft = StabilizerParameters.defaults
     @State private var evaluatedScenario: TrackingScenario = .hiddenStop
+    @State private var sharedOnly = true
 
     @State private var photo: PhotoFrame?
 
@@ -149,8 +150,13 @@ struct StudioSheetView: View {
                 Button(row.scenario.label + " · " + row.preset.label) { evaluatedScenario = row.scenario }
             }
         }
-        Picker("Scenario", selection: $evaluatedScenario) {
-            ForEach(TrackingScenario.allCases) { item in Text(item.label).tag(item) }
+        HStack(spacing: 16) {
+            Picker("Scenario", selection: $evaluatedScenario) {
+                ForEach(TrackingScenario.allCases) { item in Text(item.label).tag(item) }
+            }
+            Toggle("Shared samples", isOn: $sharedOnly)
+                .toggleStyle(.switch).fixedSize()
+                .accessibilityHint("Compare only instants when all presets share a visible tracking state.")
         }
         let rows = results.filter { $0.scenario == evaluatedScenario }
         Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 14) {
@@ -164,7 +170,7 @@ struct StudioSheetView: View {
                 Text("Checks")
             }.font(StudioTheme.small).foregroundStyle(StudioTheme.muted)
             ForEach(rows) { row in
-                let a = row.analysis
+                let scores = row.scores(sharedOnly: sharedOnly)
                 GridRow {
                     Button(row.preset.label) {
                         studio.select(row.scenario)
@@ -173,24 +179,26 @@ struct StudioSheetView: View {
                         studio.seek(row.scenario.cues.first?.time ?? 0)
                         dismiss()
                     }.buttonStyle(StudioButton(compact: true))
-                    Text(number(a.observedError.rms))
-                    Text(number(a.observedError.p95))
-                    Text(number(a.gapError.rms))
-                    Text(String(format: "%.2f s", a.lostSeconds))
-                    Text(number(a.angularError.rms) + "°")
+                    Text(number(scores.tracked.rms))
+                    Text(number(scores.tracked.p95))
+                    Text(number(scores.gap.rms))
+                    Text(String(format: "%.2f s", row.analysis.lostSeconds))
+                    Text(number(scores.angle.rms) + "°")
                     Text(row.issues.isEmpty ? "Pass" : "Review")
                         .foregroundStyle(row.issues.isEmpty ? StudioTheme.cyan : StudioTheme.amber)
                 }.font(StudioTheme.mono)
             }
         }
-        if let matched = rows.first(where: { $0.preset == .balanced })?.analysis {
-            let held = number(matched.heldTracked.rms)
-            let filtered = number(matched.observedError.rms)
-            Text("Holding the last observation gives \(held) mm tracked RMS. Balanced gives \(filtered) mm on the same samples.")
+        if let balanced = rows.first(where: { $0.preset == .balanced }) {
+            let scores = balanced.scores(sharedOnly: sharedOnly)
+            if sharedOnly {
+                Text("All presets show \(scores.tracked.count) shared tracked samples and \(scores.gap.count) shared gap samples. Lost time and checks use each full run.")
+            } else {
+                let counts = rows.map { String($0.analysis.gapError.count) }.joined(separator: " / ")
+                Text("Each preset uses its own visible poses. Gap sample counts in table order are \(counts). Hiding early can lower the error.")
+            }
+            Text("Tracked position RMS is \(number(scores.held.rms)) mm for Hold and \(number(scores.tracked.rms)) mm for Balanced. Balanced peaks at \(number(scores.tracked.peak)) mm.")
                 .fixedSize(horizontal: false, vertical: true)
-        }
-        if let lowest = rows.min(by: { ($0.analysis.observedError.rms ?? .infinity) < ($1.analysis.observedError.rms ?? .infinity) }) {
-            Text("\(lowest.preset.label) has the lowest tracked RMS on this take. Compare gap error and time without a pose before choosing a preset.")
         }
         ForEach(rows.filter { !$0.issues.isEmpty }) { row in
             Text("\(row.preset.label) · \(row.issues.joined(separator: ", "))").foregroundStyle(StudioTheme.amber)
@@ -200,14 +208,14 @@ struct StudioSheetView: View {
         if !results.isEmpty {
             Divider()
             SectionTitle("All scenarios · pooled by display sample")
-            Text(ValidationResult.report(results)).textSelection(.enabled)
+            Text(ValidationResult.report(results, sharedOnly: sharedOnly)).textSelection(.enabled)
                 .font(StudioTheme.mono).fixedSize(horizontal: false, vertical: true)
         }
         if studio.isReplay {
             Divider()
-            SectionTitle("Current take · \(studio.title)")
+            SectionTitle("Current take · 90 Hz samples · \(studio.title)")
             Text("\(studio.analysis.gaps) gaps    \(studio.analysis.lostCount) losses    \(studio.analysis.outliers) jumps rejected    \(studio.analysis.yawRejects) flips rejected")
-            Text("Mean correction \(number(studio.analysis.correction.mean)) mm   ·   Peak \(number(studio.analysis.correction.peak)) mm   ·   Peak yaw \(number(studio.analysis.yawCorrection.peak))°")
+            Text("Sampled mean correction \(number(studio.analysis.correction.mean)) mm   ·   Peak \(number(studio.analysis.correction.peak)) mm   ·   Peak yaw \(number(studio.analysis.yawCorrection.peak))°")
         }
     }
 

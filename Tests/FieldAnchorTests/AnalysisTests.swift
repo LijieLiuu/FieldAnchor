@@ -26,6 +26,47 @@ struct AnalysisTests {
         #expect(replay.sample(at: 0.8).state.opacity(lossDuration: 0.75) == 0)
     }
 
+    @Test func roundedEndpointIsNeverScoredTwice() throws {
+        var recorder = try TakeRecorder(first: observation(0), parameters: .defaults)
+        try recorder.append(observation(0.066667, x: 0.15))
+        let analysis = ReplayAnalysis(PreparedReplay(try recorder.finish()))
+        let times = analysis.points.map(\.time)
+        #expect(times.count == 7 && times.last == 0.066667)
+        #expect(zip(times, times.dropFirst()).allSatisfy { $0 < $1 })
+        let rms = try #require(analysis.correction.rms)
+        #expect(abs(rms - 150 / sqrt(7)) < 0.001)
+    }
+
+    @Test func matchedCoverageDoesNotRewardEarlierExpiry() async throws {
+        let rows = try await ValidationResult.runAll()
+        let pair = rows.filter { $0.scenario == .hiddenStop }
+        let balanced = try #require(pair.first { $0.preset == .balanced })
+        let smooth = try #require(pair.first { $0.preset == .smooth })
+        let responsive = try #require(pair.first { $0.preset == .responsive })
+        #expect(smooth.analysis.lostSeconds < responsive.analysis.lostSeconds)
+        #expect(smooth.analysis.gapError.count > responsive.analysis.gapError.count)
+        let common = try #require(smooth.shared)
+        #expect(common.gap.count == responsive.shared?.gap.count)
+        #expect(common.gap.count == balanced.shared?.gap.count)
+        let reference = zip(smooth.analysis.points, responsive.analysis.points).compactMap {
+            a, b -> Float? in
+            guard a.time == b.time, a.state == .temporarilyLost, b.state == .temporarilyLost else { return nil }
+            return a.error
+        }
+        #expect(common.gap.rms == Statistics(reference).rms)
+        #expect(common.gap.count == reference.count)
+        let all = try #require(ValidationResult.Summary(.smooth, results: rows))
+        let shared = try #require(ValidationResult.Summary(.smooth, results: rows, sharedOnly: true))
+        #expect(all.lostSeconds == shared.lostSeconds && all.angleDegrees != shared.angleDegrees)
+        let csv = ValidationResult.csv(rows).split(separator: "\n").map {
+            $0.split(separator: ",", omittingEmptySubsequences: false)
+        }
+        #expect(csv.allSatisfy { $0.count == csv[0].count })
+        let key = try #require(csv[0].firstIndex(of: "shared_gap_samples"))
+        let values = csv.filter { $0[0] == "hiddenStop" }.map { $0[key] }
+        #expect(Set(values) == [Substring(String(reference.count))])
+    }
+
     @Test func validationIncludesEveryPairAndSeparatesCosts() async throws {
         let suite = try await ValidationResult.runAll()
         #expect(Set(suite.map(\.id)).count == ValidationResult.pairCount)

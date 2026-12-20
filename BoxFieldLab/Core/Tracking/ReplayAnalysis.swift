@@ -161,6 +161,12 @@ struct ReplayAnalysis: Sendable {
         for i in 0...steps {
             // Match the event format's microsecond precision at shared sampling instants.
             let time = min(replay.duration, (Double(i) * 1_000_000 / Self.frequency).rounded() / 1_000_000)
+            // A final grid tick can round up to the exact endpoint (for
+            // example 66,667 µs). Count that sample and its error only once.
+            if let last = points.last {
+                guard time > last.time else { break }
+                if last.state == .lost { lost += time - last.time }
+            }
             let frame = replay.sample(at: time)
             let state = frame.state.trackingState
             if previous != state {
@@ -169,7 +175,6 @@ struct ReplayAnalysis: Sendable {
                 markers.append(.init(time: time, title: state.label))
                 previous = state
             }
-            if state == .lost { lost += min(1 / Self.frequency, replay.duration - time) }
             // Zero-order hold is an independent baseline. It sees all reports,
             // including rejected spikes, and is scored at the same visible
             // instants as the estimator. Never infer truth on a recording.
@@ -201,7 +206,7 @@ struct ReplayAnalysis: Sendable {
                 case .yawRejected: "Flip rejected"
                 case .turnConfirmed: "Turn confirmed"
                 case .outlier: "Jump rejected"
-                case .reacquired: "Pose reset"
+                case .reacquired: "Reacquired"
                 case .removed: "Anchor removed"
                 default: nil
                 }
@@ -302,7 +307,7 @@ struct ValidationResult: Identifiable, Sendable {
         case .temporaryLoss:
             if report.gaps != 1 || report.lostCount != 0 { problems.append("Short gap handling") }
         case .hardLoss:
-            if report.lostCount != 1 { problems.append("Silent loss handling") }
+            if report.lostCount != 1 { problems.append("Long gap handling") }
         case .reacquireOffset:
             if (replay.sample(at: 4.1).positionErrorMM ?? .infinity) > 5 { problems.append("Offset reset") }
         case .hiddenStop, .hiddenMotion:
@@ -318,21 +323,56 @@ struct ValidationResult: Identifiable, Sendable {
         issues = problems
     }
 
+    /// Compare like-for-like samples without giving credit for hiding an
+    /// uncertain pose early. Lost time and validation always use the real run.
+    struct Scores: Sendable {
+        let tracked: Statistics
+        let held: Statistics
+        let gap: Statistics
+        let angle: Statistics
+    }
+    private(set) var shared: Scores?
+
+    func scores(sharedOnly: Bool) -> Scores {
+        if sharedOnly, let shared { return shared }
+        return Scores(tracked: analysis.observedError, held: analysis.heldTracked,
+                      gap: analysis.gapError, angle: analysis.angularError)
+    }
+
     static var pairCount: Int { TrackingScenario.allCases.count * StabilizerPreset.allCases.count }
 
     static func runAll() async throws -> [Self] {
         var results: [Self] = []
         for scenario in TrackingScenario.allCases {
+            var group: [Self] = []
             for preset in StabilizerPreset.allCases {
                 try Task.checkCancellation()
-                results.append(try Self(scenario, preset))
+                group.append(try Self(scenario, preset))
+            }
+            // All presets run the same 90 Hz grid on the same input.
+            guard let points = group.first?.analysis.points else { continue }
+            let common = points.indices.filter { i in
+                let p = points[i]
+                return p.error != nil && group.allSatisfy { row in
+                    let other = row.analysis.points[i]
+                    return p.time == other.time && p.state == other.state && other.error != nil
+                }
+            }
+            for var row in group {
+                let samples = common.map { row.analysis.points[$0] }
+                let tracked = samples.filter { $0.state == .tracked }
+                row.shared = Scores(tracked: Statistics(tracked.compactMap(\.error)),
+                                    held: Statistics(tracked.compactMap(\.heldError)),
+                                    gap: Statistics(samples.compactMap { $0.state == .temporarilyLost ? $0.error : nil }),
+                                    angle: Statistics(samples.compactMap(\.angleError)))
+                results.append(row)
             }
         }
         return results
     }
 
     static func csv(_ results: [Self]) -> String {
-        var text = "scenario,preset,tracked_rms_mm,tracked_p95_mm,gap_rms_mm,held_tracked_rms_mm,held_gap_rms_mm,angle_rms_deg,held_angle_rms_deg,peak_angle_deg,loss_s,yaw_rejects,jump_rejects,gaps,losses,issues\n"
+        var text = "scenario,preset,tracked_rms_mm,tracked_p95_mm,gap_rms_mm,held_tracked_rms_mm,held_gap_rms_mm,angle_rms_deg,held_angle_rms_deg,peak_angle_deg,loss_s,yaw_rejects,jump_rejects,gaps,losses,issues,tracked_samples,gap_samples,lost_samples,tracked_peak_mm,shared_tracked_samples,shared_gap_samples,shared_tracked_rms_mm,shared_gap_rms_mm,shared_angle_rms_deg\n"
         for row in results {
             let a = row.analysis
             let fields = [row.scenario.rawValue, row.preset.rawValue, csvValue(a.observedError.rms),
@@ -341,7 +381,11 @@ struct ValidationResult: Identifiable, Sendable {
                           csvValue(a.angularError.rms), csvValue(a.heldAngle.rms), csvValue(a.angularError.peak),
                           String(a.lostSeconds), String(a.yawRejects), String(a.outliers), String(a.gaps), String(a.lostCount),
                           row.issues.joined(separator: " / ")]
-            text += fields.joined(separator: ",") + "\n"
+            let coverage = [String(a.observedError.count), String(a.gapError.count),
+                            String(a.points.filter { $0.state == .lost }.count), csvValue(a.observedError.peak)]
+            let common = [csvValue(row.shared?.tracked.count), csvValue(row.shared?.gap.count),
+                          csvValue(row.shared?.tracked.rms), csvValue(row.shared?.gap.rms), csvValue(row.shared?.angle.rms)]
+            text += (fields + coverage + common).joined(separator: ",") + "\n"
         }
         return text
     }
@@ -359,14 +403,14 @@ extension ValidationResult {
         let total: Int
         var id: StabilizerPreset { preset }
 
-        init?(_ preset: StabilizerPreset, results: [ValidationResult]) {
+        init?(_ preset: StabilizerPreset, results: [ValidationResult], sharedOnly: Bool = false) {
             let rows = results.filter { $0.preset == preset }
             guard !rows.isEmpty else { return nil }
-            func pool(_ metric: KeyPath<ReplayAnalysis, Statistics>) -> Float? {
+            func pool(_ metric: KeyPath<Scores, Statistics>) -> Float? {
                 var squares = 0.0
                 var count = 0
                 for row in rows {
-                    let values = row.analysis[keyPath: metric]
+                    let values = row.scores(sharedOnly: sharedOnly)[keyPath: metric]
                     guard let rms = values.rms else { continue }
                     squares += Double(values.count) * Double(rms) * Double(rms)
                     count += values.count
@@ -374,23 +418,24 @@ extension ValidationResult {
                 return count > 0 ? Float(sqrt(squares / Double(count))) : nil
             }
             self.preset = preset
-            trackedMM = pool(\.observedError)
-            gapMM = pool(\.gapError)
-            angleDegrees = pool(\.angularError)
+            trackedMM = pool(\.tracked)
+            gapMM = pool(\.gap)
+            angleDegrees = pool(\.angle)
             lostSeconds = rows.reduce(0) { $0 + $1.analysis.lostSeconds }
             passed = rows.filter { $0.issues.isEmpty }.count
             total = rows.count
         }
     }
 
-    static func report(_ results: [Self]) -> String {
+    static func report(_ results: [Self], sharedOnly: Bool = false) -> String {
         func number(_ value: Float?) -> String { value.map { String(format: "%.2f", $0) } ?? "—" }
         var lines = [
-            "FieldAnchor synthetic evaluation   •   30 Hz source, 90 Hz sampling",
+            "FieldAnchor synthetic evaluation   •   30 Hz input, 90 Hz sampling",
+            sharedOnly ? "Error on shared samples only. Lost time per preset." : "Error on each preset’s visible samples.",
             "Position RMS in mm / gap RMS in mm / angle RMS in degrees / lost seconds"
         ]
         for preset in StabilizerPreset.allCases {
-            guard let summary = Summary(preset, results: results) else { continue }
+            guard let summary = Summary(preset, results: results, sharedOnly: sharedOnly) else { continue }
             lines.append("\(preset.label)   \(summary.passed)/\(summary.total) passed   \(number(summary.trackedMM)) / \(number(summary.gapMM)) / \(number(summary.angleDegrees)) / \(number(Float(summary.lostSeconds)))")
         }
         for row in results where !row.issues.isEmpty {
