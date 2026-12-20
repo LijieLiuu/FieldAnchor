@@ -152,7 +152,7 @@ struct InspectorView: View {
     @ViewBuilder private func movieTiming(_ movie: MoviePlayback) -> some View {
         let t = MovieFrameTime(at: studio.frame.time, duration: movie.duration)
         let saved = studio.replay.take.parameters
-        let original = StabilizerPreset.allCases.first { $0.parameters == saved }?.label ?? "Custom"
+        let original = StabilizerPreset.matching(saved)?.label ?? "Custom"
         let codec = movie.format == .spatial ? "MV-HEVC" : "H.264"
         VStack(alignment: .leading, spacing: 5) {
             Text("\(codec)  ·  30 fps  ·  \(original)")

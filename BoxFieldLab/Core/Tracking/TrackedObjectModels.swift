@@ -203,6 +203,10 @@ enum StabilizerPreset: String, CaseIterable, Identifiable, Sendable {
         }
     }
 
+    static func matching(_ parameters: StabilizerParameters) -> Self? {
+        allCases.first { $0.response(for: parameters) == parameters }
+    }
+
     /// A response preset controls motion gains and timing. Changing it
     /// shouldn't silently rotate a tilted reference back to world up.
     func response(for current: StabilizerParameters) -> StabilizerParameters {

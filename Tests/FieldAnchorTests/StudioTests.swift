@@ -208,6 +208,10 @@ import simd
         for preset in StabilizerPreset.allCases {
             studio.apply(preset.response(for: studio.parameters))
             #expect(studio.preset == preset && studio.parameters.fullOrientation)
+            #expect(StabilizerPreset.matching(studio.parameters) == preset)
+            var custom = studio.parameters
+            custom.predictionLeadTime = 0.012345
+            #expect(StabilizerPreset.matching(custom) == nil)
             #expect(studio.ignoredTiltDegrees == nil && studio.orientationLabel == "Full 3D")
             let correction = try #require(studio.frame.state.centerCorrectionMM)
             #expect(correction < 0.001)

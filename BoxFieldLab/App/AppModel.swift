@@ -141,7 +141,7 @@ final class AppModel {
         comparison = ReplayAnalysis(PreparedReplay(take))
     }
 
-    var preset: StabilizerPreset? { StabilizerPreset.allCases.first { $0.response(for: parameters) == parameters } }
+    var preset: StabilizerPreset? { .matching(parameters) }
     var playing: Bool { mode == .replayScenario && (movie?.playing ?? transport.playing) }
     var rate: Double { movie?.rate ?? transport.rate }
     var isReplay: Bool { mode == .replayScenario }
