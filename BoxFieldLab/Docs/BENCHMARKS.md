@@ -4,7 +4,7 @@
 
 A useful estimator should reduce jitter while preserving registration as reports arrive late. It also needs to fail predictably. On a synthetic moving target, stale input was often the largest source of error. During a long occlusion the biggest uncertainty was whether the target had stopped. Try **⌘2** and **⌘1** to see both cases.
 
-These measurements use an Apple M2 Pro Mac, macOS 26.7.3, Xcode 27.3 and Swift 6.4.4. Motion inputs are synthetic. The [CSV snapshots](Measurements) for tracking and rendering use the estimator and rendering code at `44ef3eb`. The photo and studio comparisons use `b898d1a`. The mesh study uses the shipped reference geometry and the tool at `d1fa164`. The movie and stress checks below also ran at `1e8e198`. Re-run for the exact revision and machine you care about. Physical registration, motion-to-photon latency, frame rate, power and comfort need [separate device measurements](HARDWARE_VALIDATION_CHECKLIST.md).
+These measurements use an Apple M2 Pro Mac, macOS 26.7.3, Xcode 27.3 and Swift 6.4.4. The tracking stress cases on this page are synthetic. A [separate optical motion study](MOTION.md) uses measured TUM trajectories and simulated delivery. The [CSV snapshots](Measurements) for tracking and rendering use the estimator and rendering code at `44ef3eb`. The photo and studio comparisons use `b898d1a`. The mesh study uses the shipped reference geometry and the tool at `d1fa164`. The movie and stress checks below also ran at `1e8e198`. Re-run for the exact revision and machine you care about. Physical registration, motion-to-photon latency, frame rate, power and comfort need [separate device measurements](HARDWARE_VALIDATION_CHECKLIST.md).
 
 ## Reproduce
 
@@ -138,6 +138,10 @@ Two histories explain the same measurements. Either the object continued and the
 | Real stop, false second report (62,390 samples) | 48.90 | 335.60 | 58.10 |
 
 The last variant required speed ≤0.55 m/s and a step ≤min(0.20 m, 2.5 m/s × Δt). It still produced a 200 mm excursion after a real stop from 0.45 m/s at 5 Hz. We kept the original rejection rule and added `falseContinuationAfterAStopIsNotEvidenceOfMotion` for three speeds. The remaining cost is slow recovery when the first report really was stale. These deliberately ambiguous trials test a failure mode. Their frequency in real tracking is unknown.
+
+### Slow turns on captured trajectories
+
+[Six camera trajectories](MOTION.md) test the same estimator with measured positions and rotations. For Balanced with every observation delayed four recorded samples, the optional turn policy reduced angular RMS from 2.090° to 1.483°. On the same motion, two-sample velocity alone achieved 0.799°. With added noise, those values became 2.119°, 1.715° and 2.908°. The [per-condition CSV](Measurements/mocap.csv) also reports tails, the attached point and coverage.
 
 ## What should occlude the field?
 

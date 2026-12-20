@@ -36,6 +36,12 @@ Use at least five passes per condition. Keep source, target selection and filter
 
 On supported SDK and OS versions, the **Moving object** toggle is available for one selected reference. Compare normal and high-rate modes with the same motion. Record update frequency, anchor removals, thermal state and energy. A higher provider rate can increase power use and change removal behavior. See [Apple's reference tracking configuration](https://developer.apple.com/documentation/visionos/using-a-reference-object-with-arkit-in-visionos).
 
+### Follow sustained turns
+
+- [ ] With a rigid phone or tilted reference and full 3D orientation, capture a slow turn, stop, rest and reversal. Record the same sequence with an independent orientation reference if reporting accuracy. Replay one captured take with the option off and on. Check rest jitter, drift during the turn, overshoot at reversal, worst error and recovery. Real takes without external truth should have no error label.
+- [ ] While live, confirm a filter change clears probes and history. Recording must prevent a change. With two control windows, open **Tune** in one and change the filter or take in the other. The old draft should close without overriding the new state.
+- [ ] Save a take or movie with the option on. Reopen it, verify the original selection and filter, then turn it off and export a separate file. Check that the original is intact.
+
 ## Depth and inspection
 
 - [ ] Start with **Reference occlusion** off and a single trained object. With the analytic field visible, turn it on. Check the reported status and inspect the near and far arcs from the front, side and back. Record loading time, steady frame intervals and memory before and after. Repeat with each available reference and the particle asset. A matching bounding box alone cannot prove an accurate scan.

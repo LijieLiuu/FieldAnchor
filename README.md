@@ -34,6 +34,10 @@ Open **?** on either platform, or use the Mac **Demo** menu. Each shortcut repla
 
 **Space** toggles playback. **Left** and **Right** step by event in a replay. Select the clock or use **⌘G** to go to a specific time in seconds with up to six decimal places. Drag to orbit, pinch to zoom and reset with the viewfinder. **Evaluate** runs ten synthetic scenarios across three presets. **Shared samples** compares presets at the same visible instants in the same tracking state. A hard interval hidden by one filter can drop out for all three. Check sample counts and lost time alongside RMS.
 
+## Replay measured camera motion
+
+[Drive a virtual phone with six optical trajectories](BoxFieldLab/Docs/MOTION.md) from the TUM RGB-D benchmark. The example takes use measured poses and simulated delivery. In `plant`, pause at **20.792300** and switch **Follow sustained turns** on and off. Compare angle and center errors at the same instant. The [measurements](BoxFieldLab/Docs/Measurements/mocap.csv) include clean and noisy inputs, a two-sample predictor and cases where a better average hides larger peaks.
+
 ## Inspect an original movie
 
 1. Start **Hidden stop** with **⌘1**. Choose **Export** and save a **Spatial** QuickTime movie, or choose **Standard** for annotated H.264.
@@ -56,11 +60,12 @@ Use [a macOS version that runs your selected Xcode](https://developer.apple.com/
 swift test
 bash Tools/verify.sh
 bash Tools/verify.sh --stress
+bash Tools/verify.sh --turns
 ```
 
 The verification script runs release tests, renders temporary media, checks color and timing, compares the embedded take with the sidecar and decodes every available eye. Stress mode adds concurrent exports and a 60-second take with 8,192 events. The [fixed-probe demo](BoxFieldLab/Docs/MEDIA.md#what-moves-with-the-object) compares a moving pair with cells anchored to the exported grid. With a standalone Godot 4 executable in `PATH` or `GODOT_BIN` it also checks the macOS volume archive in an isolated project. Without Godot it reports that step as skipped.
 
-To keep the generated files for inspection, run `bash Tools/demo.sh FieldAnchorSample hiddenStop` from the repository root with a new output folder. Other examples include `delayedSlide`, `phoneLift`, `hiddenMotion` and `--stress`.
+To keep the generated files for inspection, run `bash Tools/demo.sh FieldAnchorSample hiddenStop` from the repository root with a new output folder. Other examples include `delayedSlide`, `phoneLift`, `hiddenMotion` and `--stress`. Use `--turns` in place of the scenario for a version 3 phone take with sustained turns enabled.
 
 ## Technical notes
 
@@ -68,4 +73,4 @@ To keep the generated files for inspection, run `bash Tools/demo.sh FieldAnchorS
 - [Media and data formats](BoxFieldLab/Docs/MEDIA.md) covers the stereo rig, screen-space checks, file limits and Godot handoff.
 - [Experiments and tradeoffs](BoxFieldLab/Docs/BENCHMARKS.md) includes commands, workloads and failure cases.
 - [Hardware validation](BoxFieldLab/Docs/HARDWARE_VALIDATION_CHECKLIST.md) separates the simulator and Mac evidence from headset checks.
-- [Third-party notices](BoxFieldLab/Docs/THIRD_PARTY_NOTICES.md) includes the upstream box reference license.
+- [Third-party notices](BoxFieldLab/Docs/THIRD_PARTY_NOTICES.md) covers the upstream box reference license and benchmark credits.

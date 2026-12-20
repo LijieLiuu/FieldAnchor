@@ -20,7 +20,7 @@ If the destination refuses a completed export, **Save Again** offers the same by
 | Spatial HEIC | Two clean rendered views and camera metadata at one selected instant | Inspect matches before saving or reopen the saved file in a read-only viewer. |
 | Godot ZIP on macOS | GLBs, volume bricks, take, display timeline and optional fixed probe readings | Inspect the offline scalar field or run the independent Godot check. |
 
-The app records no passthrough video, microphone input, people, device anchor UUIDs or absolute translation. The first captured position becomes the translation origin. Orientations retain their axes. Motion, timing, dimensions and orientation may still be sensitive. Only export a real recording when appropriate. A spatial photo contains no take, event log, annotations or sensor imagery. Export does not upload a file.
+The app records no passthrough video, microphone input, people, device anchor UUIDs or absolute translation. The first captured position becomes the translation origin. Orientations retain their axes. Motion, timing, dimensions and orientation may still be sensitive. Only export a real recording when appropriate. A spatial photo contains no take, event log, annotations or sensor imagery. Export does not upload a file. When sharing derivatives of the [optical motion examples](MOTION.md), keep their separate `SOURCE.txt` alongside the export.
 
 ## One take, two clocks
 
@@ -28,6 +28,7 @@ The app records no passthrough video, microphone input, people, device anchor UU
 
 - **v1** uses `timeUs` for both the measurement and its delivery.
 - **v2** adds `timing` and a per-report `sensorTimeUs` relative to the first delivery. The sensor timestamp can be negative. The validator accepts offsets from 2 seconds before delivery through 150 ms after delivery. `provider` denotes a compatible clock, `aligned` a mapped epoch and `simulated` a known delay.
+- **v3** includes `parameters.turnModel` set to `sustained`. It uses the v1 clock layout when `timing` is absent and the v2 layout when present. The model applies only to full 3D orientation. Readers reject an inconsistent version, model or timing layout. Older readers cannot reproduce this response. Turn **Follow sustained turns** off to export a new reconstruction in the previous format.
 - Delivery times are strictly increasing integers, starting at zero with a pose. Equal source times are allowed for a loss transition. An `end` marker has no measurement. It preserves a silent tail.
 - A take has 2–8,192 events, up to 60 seconds and at most 4 MiB. Position length is bounded to 5 m. Invalid poses, incompatible timing modes, unordered reports, mismatched references and unsupported versions are rejected before installation. Real captures have no synthetic truth.
 
@@ -35,7 +36,7 @@ The [replay implementation](../Core/Tracking/Replay.swift) uses the most recent 
 
 ## QuickTime
 
-[TakeMovie](../Core/Rendering/TakeMovie.swift) writes one video track with a 60,000 Hz timebase. The export controls produce 1280 × 720 at 30 images/s per view, with no audio. A reverse-DNS metadata key `com.fieldanchor.spatial-take.v1` or `.v2` carries exactly one UTF-8 encoded take. The original file can be inspected independently of any subsequent estimator changes.
+[TakeMovie](../Core/Rendering/TakeMovie.swift) writes one video track with a 60,000 Hz timebase. The export controls produce 1280 × 720 at 30 images/s per view, with no audio. A reverse-DNS metadata key (`com.fieldanchor.spatial-take.v1`, `.v2` or `.v3`) carries exactly one UTF-8 encoded take. The suffix must match its version. The original file can be inspected independently of any subsequent estimator changes.
 
 The writer tags its sRGB pixel buffers and requests BT.709 primaries, transfer function and matrix in the output. It requests 6 Mb/s H.264 or 10 Mb/s MV-HEVC. These are encoder targets. Scene complexity and hardware affect actual size. The stereo writer pairs layer 0 with the left eye and 1 with the right. See Apple's [multiview sample](https://developer.apple.com/documentation/avfoundation/converting-side-by-side-3d-video-to-multiview-hevc-and-spatial-video) and [color tagging guidance](https://developer.apple.com/documentation/avfoundation/tagging-media-with-video-color-information).
 
