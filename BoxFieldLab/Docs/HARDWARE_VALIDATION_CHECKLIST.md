@@ -36,6 +36,12 @@ Use at least five passes per condition. Keep source, target selection and filter
 
 On supported SDK and OS versions, the **Moving object** toggle is available for one selected reference. Compare normal and high-rate modes with the same motion. Record update frequency, anchor removals, thermal state and energy. A higher provider rate can increase power use and change removal behavior. See [Apple's reference tracking configuration](https://developer.apple.com/documentation/visionos/using-a-reference-object-with-arkit-in-visionos).
 
+## Depth and inspection
+
+- [ ] Start with **Reference occlusion** off and a single trained object. With the analytic field visible, turn it on. Check the reported status and inspect the near and far arcs from the front, side and back. Record loading time, steady frame intervals and memory before and after. Repeat with each available reference and the particle asset. A matching bounding box alone cannot prove an accurate scan.
+- [ ] Tilt the box 10° and 30° in a stable fixture. Compare upright and full orientation. The mask should follow the physical tilt in both cases and remain independent of **Show raw observation**. Inspect edge flicker and lag under motion. Cover the object, reacquire it, change reference and close the space while a mesh is loading. Check for stale masks and memory growth.
+- [ ] Inspect the four contours and both pins. Confirm the depth mask pauses while inspecting, and resumes after closing the section and clearing visible pins. In particle mode the pins disappear when the section closes. Tap the same contour from straight ahead and at grazing angles, recording deviation in normalized coordinates and magnitude. Validate actual targeting before tuning collision thickness.
+
 ## Capture and scene lifecycle
 
 - [ ] Verify recording cannot begin before acquisition. Once tracked, press **Record** and immediately interrupt fresh readings. Expect a clean timeout if no acceptable pose arrives within two seconds and the anchor has not been removed. Try again with the object visible. Hold still for the first second, then move, cover, uncover and stop.
@@ -69,6 +75,7 @@ Profile the Release app with [RealityKit Trace](https://developer.apple.com/docu
 | Display callback | Window display link work. Forced refreshes and deferred drawing are separate. |
 | Draw reconstruction | Paint the SwiftUI canvas, including backdrop reuse. Does not include encoding. |
 | Update RealityKit scene | Sample the current pose and update the hierarchy on a scene tick. Compare with RealityKit Frames to identify missed deadlines. |
+| Load reference mask | Asynchronous USDZ loading, validation and attachment. This interval may include suspension. |
 | Prepare replay / Retune replay | Import and analyze a take, or update the filter and derived analysis for an existing one. |
 | Seek movie | One issued AVPlayer seek through its completion. A drag can coalesce multiple targets into one request. |
 | Export movie | Render, encode, verify and prepare the document, excluding time in the save panel. |

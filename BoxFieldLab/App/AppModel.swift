@@ -735,6 +735,10 @@ final class AppModel {
                         isSynthetic: !isHardware, lossDuration: parameters.temporaryLossDuration,
                         analytic: analytic || options.showSection, now: sample.time, reference: sample.reference,
                         placement: isReplay ? replayPlacement : .identity)
+        if isHardware && renderer.occlusion.enabled {
+            renderer.updateOcclusion(frame: sample, anchorID: live.filter.activeID,
+                                     options: options, analytic: analytic, source: provider.modelURL)
+        }
     }
     #endif
 }

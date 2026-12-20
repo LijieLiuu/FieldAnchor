@@ -13,6 +13,7 @@ private typealias FieldColor = UIColor
 final class FieldRenderer {
     let rootEntity = Entity()
     let section = Entity()
+    let occlusion = ReferenceOcclusion()
     private(set) var presentation: UUID?
     private(set) var fieldVisualSourceName = "Particle trace not loaded"
     private(set) var geometryError: String?
@@ -88,6 +89,7 @@ final class FieldRenderer {
     }
 
     func reset() {
+        occlusion.clear()
         rootEntity.isEnabled = false
         lastRaw = nil
         lastDisplay = nil
@@ -98,6 +100,15 @@ final class FieldRenderer {
         lastLayout = nil
         rawTrail.clear()
         displayTrail.clear()
+    }
+
+    func updateOcclusion(frame: ReplayFrame, anchorID: UUID?, options: StageOptions, analytic: Bool,
+                         source: (TrackedObjectKind) -> URL?) {
+        let inspectingField = options.showSection || (analytic && !options.probes.isEmpty)
+        let available = analytic ? !dipole.children.isEmpty : (externalLoaded || fallbackLoaded)
+        occlusion.update(owner: presentation, anchorID: anchorID, frame: frame,
+                         fieldVisible: available && options.showField && !inspectingField,
+                         under: rootEntity, source: source)
     }
 
     func loadPreferredFieldVisualIfNeeded(

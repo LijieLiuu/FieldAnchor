@@ -15,8 +15,8 @@ git show "$base:BoxFieldLab/Core/Rendering/FieldRenderer.swift" |
 ln -s "$PWD/BoxFieldLab/Resources/EffectAssets" "$scratch/EffectAssets"
 xcrun swiftc -swift-version 6 -target "$(uname -m)-apple-macos15.0" -O -whole-module-optimization \
     -module-cache-path "$scratch/modules" \
-    BoxFieldLab/Core/Utilities/TransformMath.swift \
+    BoxFieldLab/Core/Utilities/{TransformMath,FieldTrace}.swift \
     BoxFieldLab/Core/Tracking/{TrackedObjectModels,TrackingStabilizer,SpatialTake,Replay,ReplayAnalysis,Simulation}.swift \
-    BoxFieldLab/Core/Rendering/{MovieFrameTime,FieldGeometry,StagePainter,FieldRenderer}.swift \
+    BoxFieldLab/Core/Rendering/{MovieFrameTime,FieldGeometry,StagePainter,FieldRenderer,ReferenceOcclusion}.swift \
     "$scratch/Archived.swift" Tools/RendererBenchmark.swift -o "$scratch/compare"
 "$scratch/compare"

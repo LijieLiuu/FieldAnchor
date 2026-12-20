@@ -84,6 +84,10 @@ The world is right handed, +Y up. Coordinates are meters. The bounds center move
 
 RealityKit reuses meshes, updates parent transforms, keeps trail history bounded and supports the original USDZ effect with a procedural fallback. Replay can be fitted into the immersive scene. Live poses retain their physical scale. A placement transform is separate from estimation and export. Each display scene has an owner. Stale asset work cannot reattach after teardown, and the compact controls can reopen the studio.
 
+**Depth on a real object.** Turn on **Reference occlusion** in Vision Pro mode to try the [training mesh](https://developer.apple.com/documentation/visionos/using-a-reference-object-with-realitykit) as a depth mask. The option defaults to off. The app loads only the current reference’s embedded USDZ and checks the center and extents against ARKit, each to within 1 mm. A mismatch leaves occlusion off. A new scene, anchor or object invalidates pending work. The mesh keeps its authored local transform and uses a two-sided occlusion material. It has no gesture target.
+
+The mask and field deliberately have different parents. The mask follows the accepted ARKit transform, including tilt, even with the observation overlay hidden. The field follows the filtered display pose. Removing a 30° pitch from the box would move its off-axis center by about 85 mm. The mask turns off at gaps and rejected observations, when the field is hidden and during inspection of a section or visible pins. A loaded mesh waits for the next valid tick before it can draw. The pose can still be stale or noisy and a scan may have holes. Check the [geometry comparison](BENCHMARKS.md#what-should-occlude-the-field) and [device protocol](HARDWARE_VALIDATION_CHECKLIST.md#depth-and-inspection). This option affects only the live immersive scene.
+
 The flat painter clips field segments against the oriented box from each eye. It uses [parametric line clipping](https://www.sciencedirect.com/science/article/pii/0097849378900213) and a per-projection backdrop cache. Concurrent bitmap draws on the test Mac occasionally picked up an incorrect color. Path strokes, fills and particles therefore share a narrow lock. Projection, matching, encoding and image preparation can still overlap. The visual parity tests compare the actual raster bytes.
 
 ## Implementation map
@@ -93,6 +97,7 @@ The flat painter clips field segments against the oriented box from each eye. It
 | Menus, window state, input and controls | [RootView](../App/RootView.swift), [InspectorView](../App/InspectorView.swift), [TransportView](../App/TransportView.swift) |
 | Per-window import, export and save ownership | [StudioFiles](../App/StudioFiles.swift), [StudioSheetView](../App/StudioSheetView.swift) |
 | Vision Pro display and tracking | [ImmersiveTrackingView](../App/ImmersiveTrackingView.swift), [TrackingCoordinator](../Core/Tracking/TrackingCoordinator.swift) |
+| Physical depth alignment | [ReferenceOcclusion](../Core/Rendering/ReferenceOcclusion.swift), [mesh and lifecycle tests](../../Tests/FieldAnchorTests/ReferenceOcclusionTests.swift) |
 | Local probes, camera, clipping | [FieldGeometry](../Core/Rendering/FieldGeometry.swift), [StagePainter](../Core/Rendering/StagePainter.swift) |
 | Original movie and still inspection | [MovieFrame](../Core/Rendering/MovieFrame.swift), [StereoInspection](../Core/Rendering/StereoInspection.swift), [StereoView](../App/StereoView.swift) |
 | Validation | [Swift tests](../../Tests/FieldAnchorTests), [standalone tools](../../Tools) |

@@ -21,13 +21,14 @@ done
 awk 'FNR == 1 && NR > 1 { next } { print }' "$out"/dense-*.csv > "$out/dense.csv"
 bash Tools/motion-stress.sh 29 --sparse > "$out/sparse.csv"
 bash Tools/renderer-benchmark.sh > "$out/renderer.csv"
+xcrun swift -swift-version 6 -O Tools/ReferenceStudy.swift > "$out/reference.csv"
 bash Tools/preview-benchmark.sh > "$out/preview.csv"
 bash Tools/stereo-benchmark.sh > "$out/stereo.csv"
 bash Tools/demo.sh "$out/demo" hiddenStop
 bash Tools/verify.sh --stress
 ```
 
-The first seven CSVs are linked in the sections below. The demo also produces [Evaluation.csv](Measurements/evaluation.csv). Its ten scenarios × three presets are deterministic regression checks with expected behaviors. All 30 passed. They exercise scenarios the estimator was developed against. Use the larger trials below to test sensitivity. Extra blocks can be generated with `bash Tools/motion-stress.sh 174137` and the same command with `--sparse`.
+The CSVs are linked in the sections below. The demo also produces [Evaluation.csv](Measurements/evaluation.csv). Its ten scenarios × three presets are deterministic regression checks with expected behaviors. All 30 passed. They exercise scenarios the estimator was developed against. Use the larger trials below to test sensitivity. Extra blocks can be generated with `bash Tools/motion-stress.sh 174137` and the same command with `--sparse`.
 
 ## Delayed presentation
 
@@ -115,6 +116,18 @@ Two histories explain the same measurements. Either the object continued and the
 | Real stop, false second report (62,390 samples) | 48.90 | 335.60 | 58.10 |
 
 The last variant required speed ≤0.55 m/s and a step ≤min(0.20 m, 2.5 m/s × Δt). It still produced a 200 mm excursion after a real stop from 0.45 m/s at 5 Hz. We kept the original rejection rule and added `falseContinuationAfterAStopIsNotEvidenceOfMotion` for three speeds. The remaining cost is slow recovery when the first report really was stale. These deliberately ambiguous trials test a failure mode. Their frequency in real tracking is unknown.
+
+## What should occlude the field?
+
+An axis-aligned box in object space is inexpensive but hides pixels outside the actual silhouette. [ReferenceStudy.swift](../../Tools/ReferenceStudy.swift) projects the three shipped meshes and two box sizes into 50 pinhole views per object. Cameras lie on a Fibonacci sphere at three times the longest side, aimed at the bounding center. The rasterizer uses two-sided triangles, inverse depth interpolation, one sample per pixel, 1,024 × 1,024 images and a focal length of 2,252.8 px. The [pooled results](Measurements/reference.csv) count excess as a share of box pixels and misses as a share of mesh pixels. Depth is mean absolute axial error at shared pixels in mm.
+
+| Reference | Triangles | Box excess | Depth | 97% box excess | 97% box missed | 97% depth |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Box | 25,000 | 10.52% | 5.66 | 5.04% | 0.28% | 3.20 |
+| Keyboard | 66,965 | 5.79% | 3.13 | 2.56% | 2.77% | 3.02 |
+| Phone | 221,236 | 8.83% | 3.15 | 5.12% | 2.19% | 3.26 |
+
+The full boxes missed no mesh pixels here. Shrinking each dimension by 3% reduced overcoverage but introduced holes and slightly worsened phone depth. The live option therefore loads the trained mesh on demand. These comparisons take the supplied geometry as the reference. They do not establish alignment with a real object, power cost or performance on Apple Vision Pro. [Device checks](HARDWARE_VALIDATION_CHECKLIST.md#depth-and-inspection) cover those questions.
 
 ## How much work runs on the Mac?
 

@@ -268,7 +268,10 @@ private struct StudioHeader: View {
             // Opt-in rehearsal hooks for simctl. Never start a hardware provider.
             let args = CommandLine.arguments
             if studio.space != .closed { return }
-            if args.contains("--demo-space") || args.contains("--demo-asset") || args.contains("--demo-recovery") {
+            if args.contains("--demo-probes") {
+                studio.startDemo(.probes)
+                await toggleSpace()
+            } else if args.contains("--demo-space") || args.contains("--demo-asset") || args.contains("--demo-recovery") {
                 studio.pause()
                 studio.seek(1.5)
                 studio.analytic = !args.contains("--demo-asset")
@@ -378,14 +381,26 @@ private struct SpaceControls: View {
                 Text(placement + " · Measurements use the original size").font(StudioTheme.small)
                     .foregroundStyle(StudioTheme.amber)
             }
-            if studio.options.showSection {
-                HStack {
-                    Text(studio.probeInstructions)
-                        .foregroundStyle(studio.probeHint == nil ? StudioTheme.muted : StudioTheme.amber)
-                        .minimumScaleFactor(0.78)
+            if studio.options.showSection || (studio.analytic && !studio.options.probes.isEmpty) {
+                HStack(spacing: 16) {
+                    if studio.options.showSection {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(studio.probeInstructions)
+                                .foregroundStyle(studio.probeHint == nil ? StudioTheme.muted : StudioTheme.amber)
+                                .minimumScaleFactor(0.78)
+                            if studio.frame.state.trackingState == .tracked {
+                                Text("Outer to inner   1  ·  2  ·  4  ·  8")
+                                    .font(StudioTheme.small).foregroundStyle(StudioTheme.muted)
+                                    .accessibilityLabel("Contour levels from outside in, 1, 2, 4, and 8")
+                            }
+                        }
+                    } else {
+                        Text("Pinned values · relative units").foregroundStyle(StudioTheme.muted)
+                    }
                     ForEach(studio.options.probes.indices, id: \.self) { index in
                         Text(String(format: "%@   %.3f", index == 0 ? "A" : "B",
                                     studio.options.probes[index].magnitude)).monospacedDigit()
+                            .foregroundStyle(index == 0 ? StudioTheme.amber : Color(red: 0.79, green: 0.67, blue: 1))
                     }
                     if studio.options.probes.count == 2 {
                         Text(String(format: "B − A   %+.3f",

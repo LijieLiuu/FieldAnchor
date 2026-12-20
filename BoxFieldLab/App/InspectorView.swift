@@ -250,6 +250,20 @@ struct InspectorView: View {
                 Text("Higher update rates use more power and may remove a lost anchor immediately.")
                     .font(StudioTheme.small).foregroundStyle(StudioTheme.muted)
             }
+            @Bindable var occlusion = studio.renderer.occlusion
+            Toggle("Reference occlusion", isOn: $occlusion.enabled)
+                .accessibilityHint("Use the reference mesh to hide content behind the physical object.")
+            if occlusion.enabled {
+                Group {
+                    switch occlusion.status {
+                    case .idle: Text("Waiting for a tracked object with the field visible.")
+                    case .loading: Text("Loading reference geometry…")
+                    case .unavailable: Text("No matching reference mesh. Occlusion is off.")
+                        .foregroundStyle(StudioTheme.amber)
+                    case .ready: Text("Uses the accepted ARKit pose. Pauses on loss, rejected poses and visible probes.")
+                    }
+                }.font(StudioTheme.small).foregroundStyle(StudioTheme.muted)
+            }
             Text(studio.space == .open ? studio.provider.phase : "Enter the space to start tracking.")
             Text("World sensing · \(studio.provider.authorization)").foregroundStyle(StudioTheme.muted)
             if !studio.provider.assets.isEmpty { Text(studio.provider.assets) }

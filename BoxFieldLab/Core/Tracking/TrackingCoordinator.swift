@@ -24,6 +24,7 @@ final class TrackingCoordinator {
     private(set) var authorization = "Not requested"
     private(set) var error: String?
     private(set) var mappedClock = false
+    @ObservationIgnored private var references: [TrackedObjectKind: ReferenceObject] = [:]
     @ObservationIgnored private var clock = SensorClock()
     @ObservationIgnored private var session: ARKitSession?
     @ObservationIgnored private var startup: Task<Void, Never>?
@@ -32,6 +33,8 @@ final class TrackingCoordinator {
     typealias Receiver = (SensorEvent, Double, Float?) -> Void
     @ObservationIgnored private var route: Receiver?
     @ObservationIgnored private var interrupted: (() -> Void)?
+
+    func modelURL(for kind: TrackedObjectKind) -> URL? { references[kind]?.usdzFile }
 
     func start(kind: TrackedObjectKind?, highRate: Bool,
                receive: @escaping Receiver, onInterrupt: @escaping () -> Void) {
@@ -64,6 +67,7 @@ final class TrackingCoordinator {
                 }
                 self.authorization = "Allowed"
                 self.phase = "Starting"
+                self.references = loaded
                 let provider = ObjectTrackingProvider(referenceObjects: Array(loaded.values))
                 self.listen(to: current, provider: provider, kinds: Dictionary(
                     uniqueKeysWithValues: loaded.map { ($0.value.id, $0.key) }))
@@ -166,6 +170,7 @@ final class TrackingCoordinator {
         events = nil
         route = nil
         interrupted = nil
+        references.removeAll()
         current?.stop()
         phase = "Idle"
         assets = ""
