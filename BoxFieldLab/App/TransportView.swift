@@ -27,6 +27,7 @@ extension ReplayAnalysis.Metric {
 
 struct TransportView: View {
     @Bindable var studio: AppModel
+    @Environment(\.accessibilityDifferentiateWithoutColor) private var hatchLoss
     @State private var scrubbing = false
     @State private var resume = false
     #if os(visionOS)
@@ -74,14 +75,15 @@ struct TransportView: View {
                     .accessibilityValue(paired ? "On" : "Off")
                 }
                 KeyDot(title: "Gap", color: StudioTheme.amber)
-                KeyDot(title: "Lost", color: StudioTheme.coral)
+                KeyDot(title: "Lost", color: StudioTheme.coral, striped: hatchLoss)
                 Text(String(format: "0 – %.1f %@", limit, metric.unit)).font(StudioTheme.mono)
                     .foregroundStyle(StudioTheme.muted).frame(minWidth: 100, alignment: .trailing)
             }
             GeometryReader { proxy in
                 let x = max(0, min(1, studio.frame.time / studio.replay.duration)) * proxy.size.width
                 ZStack(alignment: .leading) {
-                    ProfilePlot(analysis: studio.analysis, limit: limit, duration: studio.replay.duration, metric: metric, compare: paired)
+                    ProfilePlot(analysis: studio.analysis, limit: limit, duration: studio.replay.duration,
+                                metric: metric, compare: paired, hatchLoss: hatchLoss)
                         .equatable()
                     Rectangle().fill(.white).frame(width: 1.8).offset(x: x - 0.9)
                     Circle().fill(.white).frame(width: 8, height: 8)
@@ -154,11 +156,32 @@ struct TransportView: View {
 private struct KeyDot: View {
     let title: String
     let color: Color
+    var striped = false
     var body: some View {
         HStack(spacing: 5) {
             RoundedRectangle(cornerRadius: 2).fill(color).frame(width: 10, height: 10)
+                .overlay {
+                    if striped { LossHatch(step: 4).stroke(StudioTheme.dark, lineWidth: 1.5) }
+                }
             Text(title).font(StudioTheme.small).foregroundStyle(StudioTheme.muted)
         }
+    }
+}
+
+/// Use the same diagonal motif in the key and on lost spans.
+/// Each segment ends at the bounds of its span.
+private struct LossHatch: Shape {
+    let step: CGFloat
+
+    func path(in rect: CGRect) -> Path {
+        var path = Path()
+        for x in stride(from: rect.minX + step / 2, to: rect.maxX + rect.height, by: step) {
+            let left = max(rect.minX, x - rect.height)
+            let right = min(rect.maxX, x)
+            path.move(to: CGPoint(x: left, y: rect.minY + (x - left)))
+            path.addLine(to: CGPoint(x: right, y: rect.minY + (x - right)))
+        }
+        return path
     }
 }
 
@@ -170,8 +193,10 @@ private struct ProfilePlot: View, Equatable {
     let duration: Double
     let metric: ReplayAnalysis.Metric
     let compare: Bool
+    let hatchLoss: Bool
     nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
-        lhs.analysis.id == rhs.analysis.id && lhs.duration == rhs.duration && lhs.limit == rhs.limit && lhs.metric == rhs.metric && lhs.compare == rhs.compare
+        lhs.analysis.id == rhs.analysis.id && lhs.duration == rhs.duration && lhs.limit == rhs.limit &&
+            lhs.metric == rhs.metric && lhs.compare == rhs.compare && lhs.hatchLoss == rhs.hatchLoss
     }
 
     var body: some View {
@@ -191,8 +216,12 @@ private struct ProfilePlot: View, Equatable {
             func band(until end: CGFloat) {
                 if lastState == .temporarilyLost || lastState == .lost {
                     let fill = lastState == .lost ? StudioTheme.coral : StudioTheme.amber
-                    cg.fill(Path(CGRect(x: start, y: 0, width: end - start, height: height)),
-                            with: .color(fill.opacity(0.22)))
+                    let bounds = CGRect(x: start, y: 0, width: end - start, height: height)
+                    cg.fill(Path(bounds), with: .color(fill.opacity(0.22)))
+                    if hatchLoss, lastState == .lost, !bounds.isEmpty {
+                        cg.stroke(LossHatch(step: 9).path(in: bounds),
+                                  with: .color(fill.opacity(0.76)), lineWidth: 1.5)
+                    }
                 }
             }
             for sample in analysis.waveform {
