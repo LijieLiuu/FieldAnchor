@@ -1,5 +1,6 @@
 #!/bin/bash
 set -euo pipefail
+unset CDPATH
 root=$(cd "$(dirname "$0")/.." && pwd)
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/field-anchor-demo.XXXXXXXX")
 trap 'rm -rf "$scratch"' EXIT

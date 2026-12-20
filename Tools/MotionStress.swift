@@ -5,20 +5,6 @@ import simd
 /// Truth is used only by the generator and scorer, never as filter input.
 private typealias Vector = SIMD3<Float>
 
-private struct Noise {
-    var seed: UInt64
-
-    mutating func uniform() -> Double {
-        seed = seed &* 6364136223846793005 &+ 1442695040888963407
-        return (Double(seed >> 32) + 0.5) / 4_294_967_296
-    }
-
-    mutating func normal() -> Float {
-        let radius = sqrt(-2 * log(uniform()))
-        return Float(radius * cos(2 * .pi * uniform()))
-    }
-}
-
 /// Independent nearly constant velocity Kalman reference with white acceleration.
 /// Axes have the same process and measurement variances, so share one 2×2 covariance.
 /// Särkkä, Example 7.1, https://users.aalto.fi/~ssarkka/course_s2014/sde_course_booklet.pdf#page=93
@@ -183,7 +169,7 @@ private enum Motion: String {
     func stream(hz: Int, seed: UInt64, duration: Int, sparse: Bool, geometry: SpatialTake? = nil) -> [Packet] {
         let id = UUID(uuidString: "CB8BD206-F631-4227-857D-7EC15D2578A6")!
         let sigma: Float = self == .noisyStill ? 0.005 : 0.002
-        var noise = Noise(seed: seed)
+        var noise = BenchmarkNoise(seed: seed)
         var events: [Packet] = []
         func observation(at t: Double, position: Vector, rotation: simd_quatf, missing: Bool) -> RawTrackedObservation {
             RawTrackedObservation(kind: sixDOF ? .phone : .box, observationID: id, timestamp: t,

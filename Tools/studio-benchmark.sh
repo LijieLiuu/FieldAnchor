@@ -1,6 +1,7 @@
 #!/bin/bash
 # Compare the same paused studio operations in two optimized macOS binaries.
 set -euo pipefail
+unset CDPATH
 cd "$(dirname "$0")/.."
 base=da1d4d5814a3bacc51153d33ada74840fe1b39b2
 archive=${base:0:7}

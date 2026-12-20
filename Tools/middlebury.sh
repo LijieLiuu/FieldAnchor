@@ -1,6 +1,7 @@
 #!/bin/bash
 # Local inputs only. See Tools/Middlebury.swift for the file list and source.
 set -euo pipefail
+unset CDPATH
 if [[ $# -ne 1 || ! -d "$1" ]]; then
     echo "Usage: bash Tools/middlebury.sh <directory containing sawtooth and venus>" >&2
     exit 64

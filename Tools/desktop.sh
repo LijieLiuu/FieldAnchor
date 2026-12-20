@@ -1,6 +1,7 @@
 #!/bin/bash
 # Assemble a local, ad hoc signed Mac app without launching or registering it.
 set -euo pipefail
+unset CDPATH
 root=$(cd "$(dirname "$0")/.." && pwd)
 destination=${1-"$root/.local/FieldAnchor.app"}
 if [[ $# -gt 1 || "$destination" != *.app || "$(basename "$destination")" == .app ]]; then

@@ -1,6 +1,7 @@
 #!/bin/bash
 # Compare both matchers in one optimized binary with identical in-memory inputs.
 set -euo pipefail
+unset CDPATH
 cd "$(dirname "$0")/.."
 base=a960b7fb01d76411d06102b86aca7fe38f9e69cc
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/field-anchor-matcher.XXXXXXXX")

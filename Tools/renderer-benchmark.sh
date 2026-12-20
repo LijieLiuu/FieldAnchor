@@ -1,6 +1,7 @@
 #!/bin/bash
 # CPU-only entity updates on a Metal-capable Mac. No scene or camera required.
 set -euo pipefail
+unset CDPATH
 cd "$(dirname "$0")/.."
 base=b50b556d32c99ab485a282a5cef1a252378887d3
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/field-anchor-renderer.XXXXXXXX")

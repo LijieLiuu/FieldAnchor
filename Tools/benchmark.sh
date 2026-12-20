@@ -2,6 +2,7 @@
 # Compare the actual archived source to this checkout with identical generated data.
 # With --ablation, run both implementations at both velocity correction gains.
 set -euo pipefail
+unset CDPATH
 if [[ $# -gt 1 || ( $# -eq 1 && "${1:-}" != --ablation ) ]]; then
     echo "Usage: bash Tools/benchmark.sh [--ablation]" >&2
     exit 64

@@ -1,6 +1,7 @@
 #!/bin/bash
 # Produce a CSV of decoded HEIC fidelity, stereo matches and calibration checks.
 set -euo pipefail
+unset CDPATH
 cd "$(dirname "$0")/.."
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/field-anchor-stereo.XXXXXXXX")
 trap 'rm -rf "$scratch"' EXIT

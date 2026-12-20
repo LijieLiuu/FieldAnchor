@@ -1,6 +1,7 @@
 #!/bin/bash
 # Run an isolated, headless Godot project against a local FieldAnchor export.
 set -euo pipefail
+unset CDPATH
 if [[ $# -ne 1 || ! -f "$1" ]]; then
     echo 'Usage: GODOT_BIN=/path/to/godot bash Tools/check-volume.sh /path/to/FieldAnchor.zip' >&2
     exit 64
