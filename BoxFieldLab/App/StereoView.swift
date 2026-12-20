@@ -117,9 +117,8 @@ struct StereoView: View {
         switch mode {
         case .matches, .left, .right:
             let eye = mode == .right ? pair.right : pair.left
-            Image(decorative: eye, scale: 1)
+            Image(eye, scale: 1, label: Text(mode == .right ? "Right eye, object and field" : "Left eye, object and field"))
                 .resizable().interpolation(.high)
-                .accessibilityLabel(mode == .right ? "Right image" : "Left image")
                 .overlay {
                     if mode == .matches {
                         markers(pair)
@@ -183,10 +182,12 @@ struct StereoView: View {
                         Text("Match \(selected + 1) of \(pair.matches.count)").monospacedDigit()
                         Spacer()
                         Text(String(format: "Δx  %.0f px", match.disparity))
+                            .accessibilityLabel(String(format: "Horizontal shift %.0f pixels", match.disparity))
                             .font(StudioTheme.mono).foregroundStyle(StudioTheme.cyan)
                     }.buttonStyle(StudioButton(compact: true))
                     HStack {
                         Text(String(format: "Δy  %.0f px", match.verticalOffset))
+                            .accessibilityLabel(String(format: "Vertical shift %.0f pixels", match.verticalOffset))
                         if let z = pair.estimatedDepth(for: match) {
                             Text(String(format: "Estimated render depth   %.2f m", z))
                         } else {
@@ -196,6 +197,7 @@ struct StereoView: View {
                         }
                     }.font(StudioTheme.mono)
                     Text(String(format: "Median Δx   %.1f px       P95 |Δy|   %.1f px", median, p95))
+                        .accessibilityLabel(String(format: "Median horizontal shift %.1f pixels. 95th percentile absolute vertical shift %.1f pixels.", median, p95))
                         .font(StudioTheme.mono).foregroundStyle(StudioTheme.muted)
                 }
             }
@@ -266,6 +268,8 @@ private struct PhotoPortal: View {
     var body: some View {
         GeometryReader3D { proxy in
             RealityView { content in
+                guard !Task.isCancelled else { return }
+                status = "Preparing presentation"
                 do {
                     guard let source = CGImageSourceCreateWithData(data as CFData, nil) else {
                         throw StereoInspection.Problem.decode
