@@ -9,6 +9,7 @@ import RealityKit
 enum StereoSource {
     case photo(replay: PreparedReplay, time: Double)
     case movie(StereoMovieFrame)
+    case imported(ImportedPhoto)
 }
 
 struct StereoView: View {
@@ -49,6 +50,11 @@ struct StereoView: View {
                     Button("Save HEIC") { if let data { save?(data) } }
                         .buttonStyle(StudioButton(prominent: true))
                         .disabled(data == nil || save == nil)
+                case .imported:
+                    Text("Saved stereo photo").font(.title2.bold())
+                    Text("Read only").font(StudioTheme.small).foregroundStyle(StudioTheme.muted)
+                    Spacer()
+                    Button("Done", action: back).keyboardShortcut(.cancelAction)
                 case let .movie(selection):
                     let t = selection.timing
                     Text("Frame \(t.index + 1) of \(t.count)").font(.title2.bold())
@@ -116,6 +122,9 @@ struct StereoView: View {
                     let bytes = try await SpatialPhoto.encode(replay, at: time)
                     pair = try await StereoInspection.analyze(bytes)
                     data = bytes
+                case let .imported(snapshot):
+                    pair = snapshot.inspection
+                    data = snapshot.data
                 case let .movie(selection):
                     guard #available(macOS 26, visionOS 26, *) else { throw StereoMovieFrame.Problem.decoder }
                     pair = try await selection.decode()
@@ -342,7 +351,7 @@ private struct PhotoPortal: View {
                 guard !Task.isCancelled else { return }
                 status = "Preparing presentation"
                 do {
-                    guard let source = CGImageSourceCreateWithData(data as CFData, nil) else {
+                    guard let source = SpatialPhoto.validatedSource(data)?.source else {
                         throw StereoInspection.Problem.decode
                     }
                     var photo = try await ImagePresentationComponent(imageSource: source)

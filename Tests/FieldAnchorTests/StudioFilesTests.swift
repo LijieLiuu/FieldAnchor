@@ -112,6 +112,27 @@ import UniformTypeIdentifiers
         #expect(owner.canOpen && owner.document == nil && !owner.exporting)
     }
 
+    @Test func finderOpenCannotConsumeAPhotoSaveOrInterruptItsWindow() throws {
+        let studio = AppModel()
+        let files = studio.files
+        files.openDemo(.stereo, in: studio)
+        files.presentingSheet = true
+        let id = studio.takeID
+        files.open(URL(fileURLWithPath: "/tmp/untouched-take.json"), in: studio)
+        #expect(!files.busy && files.problem != nil && studio.takeID == id)
+        let bytes = Data([12, 34, 56])
+        files.savePhotoData(bytes)
+        files.sheet = nil
+        files.sheetDismissed()
+        #expect(files.exporting && files.document?.data == bytes)
+        files.discardExport()
+        files.problem = nil
+        files.requestOpen()
+        files.open(try #require(URL(string: "file://example.invalid/open.mov")), in: studio)
+        #expect(files.importing && files.activity == nil && files.problem != nil)
+        files.closeWindow()
+    }
+
     @Test func newerWindowOrExplicitSelectionWins() async throws {
         let a = StudioFiles(), b = StudioFiles(), model = AppModel()
         let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".json")

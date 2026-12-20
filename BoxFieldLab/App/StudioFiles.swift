@@ -20,6 +20,18 @@ struct ExportSelection {
     #endif
 }
 
+/// A read-only inspector owns a finite snapshot. Never reload the path for
+/// spatial presentation or offer to redistribute an imported file's metadata.
+struct ImportedPhoto: Sendable {
+    let data: Data
+    let inspection: StereoInspection
+
+    nonisolated static func open(_ file: ScopedFile) async throws -> Self {
+        let data = try file.snapshot(limit: SpatialPhoto.maximumFileBytes)
+        return Self(data: data, inspection: try await StereoInspection.analyze(data))
+    }
+}
+
 struct StudioDocument: FileDocument {
     static let readableContentTypes: [UTType] = [.json, .commaSeparatedText, .quickTimeMovie, .heic, .zip]
     let data: Data
@@ -101,17 +113,32 @@ final class StudioFiles {
             problem = "Stop recording before opening a different take."
             return
         }
-        guard !preparingExport && document == nil else {
+        // Finder can deliver a URL even while this window owns a modal.
+        // Keep its pending selection and any synchronous photo save intact.
+        guard sheet == nil, !presentingSheet, !importing else {
+            problem = "Close the current dialog, then open the file again."
+            return
+        }
+        guard !preparingExport, !exporting, document == nil else {
             problem = "Finish or cancel the export before opening another file."
             return
         }
+        let ext = url.pathExtension.lowercased()
+        guard url.isLocalStudioFile, ["mov", "json", "heic"].contains(ext) else {
+            problem = "Choose a local FieldAnchor JSON take, MOV movie or stereo HEIC."
+            return
+        }
         cancel()
+        problem = nil
+        let file = ScopedFile(url)
+        if ext == "heic" {
+            openPhoto(file)
+            return
+        }
         studio.beginOpening(in: self)
         openingStudio = studio
-        problem = nil
         activity = "Opening take"
         studio.pause()
-        let file = ScopedFile(url)
         job = Task { [weak self, weak studio] in
             guard let self else { return }
             do {
@@ -124,6 +151,26 @@ final class StudioFiles {
             } catch {
                 // A cancelled job may share this owner with a newer request.
                 guard !Task.isCancelled else { return }
+                self.finishJob()
+                if !(error is CancellationError) { self.problem = error.localizedDescription }
+            }
+        }
+    }
+
+    /// Photos belong to their own window. Opening one leaves the shared
+    /// AVPlayer, replay selection and other windows' pending take jobs alone.
+    private func openPhoto(_ file: ScopedFile) {
+        activity = "Opening stereo photo"
+        job = Task { [weak self] in
+            do {
+                let photo = try await ImportedPhoto.open(file)
+                try Task.checkCancellation()
+                guard let self else { return }
+                self.finishJob()
+                guard self.canOpen else { return }
+                self.sheet = .importedPhoto(photo)
+            } catch {
+                guard !Task.isCancelled, let self else { return }
                 self.finishJob()
                 if !(error is CancellationError) { self.problem = error.localizedDescription }
             }

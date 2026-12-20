@@ -2,6 +2,16 @@ import AVFoundation
 import Foundation
 import VideoToolbox
 
+extension URL {
+    /// Limit app file reads to local file URLs. A Files provider can still
+    /// synchronize a user-selected local item through its own storage service.
+    var isLocalStudioFile: Bool {
+        guard isFileURL, user() == nil, password() == nil, port == nil, path().hasPrefix("/") else { return false }
+        let authority = host(percentEncoded: false)?.lowercased() ?? ""
+        return authority.isEmpty || authority == "localhost"
+    }
+}
+
 enum MovieProblem: String, LocalizedError {
     case unavailable = "This device has no stereo encoder. Choose a standard movie."
     case stalled = "The video encoder stopped accepting frames. Wait for other exports to finish and try again."
@@ -89,7 +99,7 @@ struct TakeMovie: Sendable {
     /// invalidate the embedded motion's time axis, even with intact metadata.
     static func inspect(_ url: URL, expectedAdjustment: Int32? = nil) async throws -> (take: SpatialTake, format: Format) {
         try Task.checkCancellation()
-        guard url.isFileURL, url.pathExtension.lowercased() == "mov" else { throw MovieProblem.unsupported }
+        guard url.isLocalStudioFile, url.pathExtension.lowercased() == "mov" else { throw MovieProblem.unsupported }
         return try await inspect(asset: Self.asset(url), expectedAdjustment: expectedAdjustment)
     }
 
@@ -98,7 +108,8 @@ struct TakeMovie: Sendable {
     static func inspect(asset: AVURLAsset, expectedAdjustment: Int32? = nil) async throws -> (take: SpatialTake, format: Format) {
         try Task.checkCancellation()
         let url = asset.url
-        guard url.isFileURL, url.pathExtension.lowercased() == "mov" else { throw MovieProblem.unsupported }
+        guard url.isLocalStudioFile, url.pathExtension.lowercased() == "mov",
+              asset.referenceRestrictions.contains(.forbidAll) else { throw MovieProblem.unsupported }
         let file = try url.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey])
         guard file.isRegularFile == true, let size = file.fileSize, size <= maximumFileBytes else {
             throw MovieProblem.unsupported
@@ -233,7 +244,7 @@ struct TakeMovie: Sendable {
     func write(to url: URL, progress: @Sendable (Double) async -> Void = { _ in }) async throws {
         try Task.checkCancellation()
         guard replay.duration >= 0.1 else { throw MovieProblem.minimum }
-        guard (320...1920).contains(width), width.isMultiple(of: 32), url.isFileURL,
+        guard (320...1920).contains(width), width.isMultiple(of: 32), url.isLocalStudioFile,
               !FileManager.default.fileExists(atPath: url.path) else { throw MovieProblem.writer }
         guard format == .standard || VTIsStereoMVHEVCEncodeSupported() else { throw MovieProblem.unavailable }
         let take = try replay.take.withParameters(replay.parameters)

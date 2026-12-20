@@ -1,7 +1,6 @@
 import CoreGraphics
 import Foundation
 import ImageIO
-import UniformTypeIdentifiers
 
 /// Sparse correspondence diagnostic for SpatialPhoto's rectified stereo pairs.
 /// Coordinates are pixel centers, measured right and down from the top left.
@@ -72,56 +71,28 @@ struct StereoInspection: Sendable {
     }
 
     enum Problem: String, LocalizedError {
-        case invalid = "This is not a supported FieldAnchor stereo photo."
+        case invalid = "Choose a compatible FieldAnchor stereo HEIC. Ordinary photos and other camera layouts are unsupported."
         case decode = "Image I/O could not decode both views of the photo."
         var errorDescription: String? { rawValue }
     }
 
     static func analyze(_ data: Data) async throws -> Self {
         try Task.checkCancellation()
-        typealias Properties = [CFString: Any]
-        guard data.count <= 16 * 1_024 * 1_024,
-              let source = CGImageSourceCreateWithData(data as CFData, nil),
-              CGImageSourceGetType(source) as String? == UTType.heic.identifier,
-              CGImageSourceGetCount(source) == 2,
-              let root = CGImageSourceCopyProperties(source, nil) as? Properties,
-              let groups = root[kCGImagePropertyGroups] as? [Properties], groups.count == 1,
-              let group = groups.first,
-              group[kCGImagePropertyGroupType] as? String == kCGImagePropertyGroupTypeStereoPair as String,
-              group[kCGImagePropertyGroupImageIndexLeft] as? Int == 0,
-              group[kCGImagePropertyGroupImageIndexRight] as? Int == 1,
-              let shift = group[kCGImagePropertyGroupImageDisparityAdjustment] as? Int,
-              (-10_000...10_000).contains(shift) else { throw Problem.invalid }
-
-        func eye(_ index: Int) throws -> (image: CGImage, focal: Double, x: Double) {
+        guard let (source, calibration) = SpatialPhoto.validatedSource(data) else { throw Problem.invalid }
+        func eye(_ index: Int) throws -> CGImage {
             try Task.checkCancellation()
-            guard let item = CGImageSourceCopyPropertiesAtIndex(source, index, nil) as? Properties,
-                  let width = item[kCGImagePropertyPixelWidth] as? Int,
-                  let height = item[kCGImagePropertyPixelHeight] as? Int,
-                  (320...1920).contains(width), width.isMultiple(of: 32), height == width * 9 / 16,
-                  (item[kCGImagePropertyOrientation] as? Int ?? 1) == 1,
-                  let heif = item[kCGImagePropertyHEIFDictionary] as? Properties,
-                  let camera = heif[kIIOMetadata_CameraModelKey] as? Properties,
-                  camera[kIIOCameraModel_ModelType] as? String == kIIOCameraModelType_SimplifiedPinhole as String,
-                  let k = camera[kIIOCameraModel_Intrinsics] as? [Double], k.count == 9,
-                  k[0].isFinite, k[0] > 0,
-                  k == [k[0], 0, Double(width / 2), 0, k[0], Double(height / 2), 0, 0, 1],
-                  let pose = heif[kIIOMetadata_CameraExtrinsicsKey] as? Properties,
-                  pose[kIIOCameraExtrinsics_Rotation] as? [Double] == [1, 0, 0, 0, 1, 0, 0, 0, 1],
-                  let t = pose[kIIOCameraExtrinsics_Position] as? [Double], t.count == 3,
-                  t[0].isFinite, t[1] == 0, t[2] == 0 else { throw Problem.invalid }
             let options = [kCGImageSourceShouldCacheImmediately: true] as CFDictionary
             guard let image = CGImageSourceCreateImageAtIndex(source, index, options),
                   CGImageSourceGetStatusAtIndex(source, index) == .statusComplete,
-                  image.width == width, image.height == height else { throw Problem.decode }
-            return (image, k[0], t[0])
+                  image.width == Int(calibration.size.width), image.height == Int(calibration.size.height)
+            else { throw Problem.decode }
+            return image
         }
 
         let l = try eye(0), r = try eye(1)
-        guard l.focal == r.focal, l.x == 0, r.x > 0 else { throw Problem.invalid }
-        let coverage = try matchCoverage(left: l.image, right: r.image)
-        return Self(left: l.image, right: r.image, coverage: coverage, focalPixels: l.focal,
-                    baselineMeters: r.x - l.x, adjustment: Double(shift) / 10_000)
+        let coverage = try matchCoverage(left: l, right: r)
+        return Self(left: l, right: r, coverage: coverage, focalPixels: calibration.focal,
+                    baselineMeters: calibration.baseline, adjustment: Double(calibration.adjustment) / 10_000)
     }
 
     private static func grayscale(_ image: CGImage) throws -> [UInt8] {

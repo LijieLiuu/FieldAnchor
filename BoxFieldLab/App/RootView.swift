@@ -66,6 +66,7 @@ struct SectionTitle: View {
 
 enum StudioSheet: Identifiable {
     case tuning, evaluation, diagnostics, export(ExportSelection), movieFrame(StereoMovieFrame), help
+    case importedPhoto(ImportedPhoto)
     case time(takeID: UUID, seconds: Double)
 
     var id: String { title }
@@ -76,6 +77,7 @@ enum StudioSheet: Identifiable {
         case .evaluation: "Evaluation"
         case .diagnostics: "Pose & events"
         case .export: "Export replay"
+        case .importedPhoto: "Saved stereo photo"
         case .movieFrame: "Original stereo frame"
         case .help: "A guide to FieldAnchor"
         }
@@ -175,7 +177,8 @@ struct RootView: View {
             StudioSheetView(studio: studio, section: section, owner: files)
                 .onAppear { files.presentingSheet = true }
         }
-        .fileImporter(isPresented: $files.importing, allowedContentTypes: [.json, .quickTimeMovie]) { result in
+        .fileImporter(isPresented: $files.importing, allowedContentTypes: [.json, .quickTimeMovie, .heic]) { result in
+            files.importing = false
             switch result {
             case .success(let url): files.open(url, in: studio)
             case .failure(let error): files.problem = error.localizedDescription
@@ -185,7 +188,8 @@ struct RootView: View {
                       defaultFilename: files.name, onCompletion: { files.finish($0) },
                       onCancellation: { files.discardExport() })
         .alert("FieldAnchor", isPresented: Binding(
-            get: { !files.presentingSheet && (studio.issue != nil || files.problem != nil) },
+            get: { files.sheet == nil && !files.presentingSheet && !files.importing &&
+                   !files.exporting && files.document == nil && (studio.issue != nil || files.problem != nil) },
             set: { if !$0 { studio.issue = nil; files.problem = nil } }
         )) {
             Button("OK", role: .cancel) {}
@@ -240,6 +244,7 @@ private struct StudioHeader: View {
             Spacer(minLength: 4)
             Button { files.requestOpen() } label: { Label("Open", systemImage: "folder") }
                 .disabled(studio.live.recordingActive || !files.canOpen)
+                .help("Open a FieldAnchor take, movie or compatible stereo HEIC")
             Button { sheet = .exporting(studio) } label: {
                 Label("Export", systemImage: "square.and.arrow.up")
             }.disabled(!studio.isReplay)
@@ -291,6 +296,8 @@ private struct StudioHeader: View {
                         sheet = .inspectingMovie(studio)
                     }
                 } catch { studio.issue = error.localizedDescription }
+            } else if args.contains("--demo-open-photo") {
+                files.open(URL.documentsDirectory.appendingPathComponent("FieldAnchorDemo.heic"), in: studio)
             } else if args.contains("--demo-stereo") || args.contains("--demo-matches") || args.contains("--demo-coverage") {
                 files.openDemo(.stereo, in: studio)
             } else if args.contains("--demo-evaluate") { sheet = .evaluation }

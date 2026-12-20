@@ -14,8 +14,9 @@ final class ScopedFile: Sendable {
 
     init(_ url: URL) {
         self.url = url
-        scoped = url.startAccessingSecurityScopedResource()
-        movieAsset = url.isFileURL && url.pathExtension.lowercased() == "mov" ? TakeMovie.asset(url) : nil
+        let local = url.isLocalStudioFile
+        scoped = local && url.startAccessingSecurityScopedResource()
+        movieAsset = local && url.pathExtension.lowercased() == "mov" ? TakeMovie.asset(url) : nil
     }
 
     deinit {
@@ -25,15 +26,23 @@ final class ScopedFile: Sendable {
     func take() async throws -> SpatialTake {
         try Task.checkCancellation()
         if let movieAsset { return try await TakeMovie.inspect(asset: movieAsset).take }
-        guard url.isFileURL, url.pathExtension.lowercased() == "json" else { throw MovieProblem.unsupported }
-        guard try url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true else {
-            throw MovieProblem.unsupported
+        guard url.isLocalStudioFile, url.pathExtension.lowercased() == "json" else { throw MovieProblem.unsupported }
+        return try SpatialTake.decode(try snapshot(limit: SpatialTake.maximumFileBytes))
+    }
+
+    /// Bound the actual read as well as the file properties. A provider may
+    /// replace the item after the check. The caller owns the returned bytes.
+    func snapshot(limit: Int) throws -> Data {
+        try Task.checkCancellation()
+        guard url.isLocalStudioFile, try url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true else {
+            throw CocoaError(.fileReadUnsupportedScheme)
         }
         let file = try FileHandle(forReadingFrom: url)
         defer { try? file.close() }
-        let data = try file.read(upToCount: SpatialTake.maximumFileBytes + 1) ?? Data()
+        let data = try file.read(upToCount: limit + 1) ?? Data()
         try Task.checkCancellation()
-        return try SpatialTake.decode(data)
+        guard data.count <= limit else { throw CocoaError(.fileReadTooLarge) }
+        return data
     }
 }
 

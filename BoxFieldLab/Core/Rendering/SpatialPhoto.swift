@@ -17,6 +17,8 @@ enum SpatialPhoto {
         var errorDescription: String? { rawValue }
     }
 
+    static let maximumFileBytes = 16 * 1_024 * 1_024
+
     static let isSupported = (CGImageDestinationCopyTypeIdentifiers() as? [String])?
         .contains(UTType.heic.identifier) == true
 
@@ -64,23 +66,26 @@ enum SpatialPhoto {
         try Task.checkCancellation()
         guard CGImageDestinationFinalize(destination) else { throw Problem.encoding }
         try Task.checkCancellation()
-        guard calibration.matches(data) else { throw Problem.calibration }
+        guard let checked = validatedSource(data as Data),
+              checked.calibration.size == calibration.size,
+              checked.calibration.adjustment == calibration.adjustment else { throw Problem.calibration }
         return data as Data
     }
 
-    private struct Calibration {
+    struct Calibration {
         let size: CGSize
         let focal: Double
         let adjustment: Int
+        var baseline = Double(StageCamera.baselineMeters)
 
-        private var intrinsics: [Double] {
+        fileprivate var intrinsics: [Double] {
             [focal, 0, size.width / 2, 0, focal, size.height / 2, 0, 0, 1]
         }
-        private let rotation: [Double] = [1, 0, 0, 0, 1, 0, 0, 0, 1]
+        fileprivate let rotation: [Double] = [1, 0, 0, 0, 1, 0, 0, 0, 1]
 
         // Image I/O uses meters in the left camera's coordinate system.
-        private func position(left: Bool) -> [Double] {
-            [left ? 0 : Double(StageCamera.baselineMeters), 0, 0]
+        fileprivate func position(left: Bool) -> [Double] {
+            [left ? 0 : baseline, 0, 0]
         }
 
         func properties(left: Bool) -> CFDictionary {
@@ -99,40 +104,58 @@ enum SpatialPhoto {
             return [kCGImagePropertyGroups: group, kCGImagePropertyHEIFDictionary: heif,
                     kCGImagePropertyHasAlpha: false, kCGImageDestinationLossyCompressionQuality: 0.95] as CFDictionary
         }
+    }
 
-        // An HEIC writer may succeed even if it drops spatial metadata.
-        // Verify its result before exposing a file as a spatial photo.
-        func matches(_ data: CFData) -> Bool {
-            typealias Properties = [CFString: Any]
-            guard let source = CGImageSourceCreateWithData(data, nil),
-                  CGImageSourceGetCount(source) == 2, CGImageSourceGetPrimaryImageIndex(source) == 0,
-                  let root = CGImageSourceCopyProperties(source, nil) as? Properties,
-                  let groups = root[kCGImagePropertyGroups] as? [Properties], groups.count == 1,
-                  let group = groups.first,
-                  group[kCGImagePropertyGroupType] as? String == kCGImagePropertyGroupTypeStereoPair as String,
-                  group[kCGImagePropertyGroupIndex] as? Int == 0,
-                  group[kCGImagePropertyGroupImageIndexLeft] as? Int == 0,
-                  group[kCGImagePropertyGroupImageIndexRight] as? Int == 1,
-                  group[kCGImagePropertyGroupImageDisparityAdjustment] as? Int == adjustment else { return false }
-
-            func near(_ value: Any?, _ expected: [Double], tolerance: Double) -> Bool {
-                guard let actual = value as? [Double], actual.count == expected.count else { return false }
-                return zip(actual, expected).allSatisfy { abs($0 - $1) < tolerance }
-            }
-
-            for index in 0...1 {
-                guard let properties = CGImageSourceCopyPropertiesAtIndex(source, index, nil) as? Properties,
-                      properties[kCGImagePropertyPixelWidth] as? Int == Int(size.width),
-                      properties[kCGImagePropertyPixelHeight] as? Int == Int(size.height),
-                      let heif = properties[kCGImagePropertyHEIFDictionary] as? Properties,
-                      let model = heif[kIIOMetadata_CameraModelKey] as? Properties,
-                      model[kIIOCameraModel_ModelType] as? String == kIIOCameraModelType_SimplifiedPinhole as String,
-                      near(model[kIIOCameraModel_Intrinsics], intrinsics, tolerance: 0.001),
-                      let external = heif[kIIOMetadata_CameraExtrinsicsKey] as? Properties,
-                      near(external[kIIOCameraExtrinsics_Position], position(left: index == 0), tolerance: 1e-6),
-                      near(external[kIIOCameraExtrinsics_Rotation], rotation, tolerance: 1e-6) else { return false }
-            }
-            return true
+    /// Preflight both views before decoding either. This profile lets the
+    /// inspector use the same projection assumptions for saved and new stills.
+    /// It describes compatible files, not provenance or every valid HEIC.
+    static func validatedSource(_ data: Data) -> (source: CGImageSource, calibration: Calibration)? {
+        typealias Properties = [CFString: Any]
+        guard !data.isEmpty, data.count <= maximumFileBytes else { return nil }
+        var options: Properties = [kCGImageSourceShouldCache: false]
+        #if compiler(>=6.4)
+        if #available(macOS 27.0, visionOS 27.0, *) {
+            options[kCGImageSourceAllowableTypes] = [UTType.heic.identifier]
         }
+        #endif
+        let closest = StageCamera(focus: .zero, distance: StageCamera.minimumDistance)
+        guard let source = CGImageSourceCreateWithData(data as CFData, options as CFDictionary),
+              CGImageSourceGetType(source) as String? == UTType.heic.identifier,
+              CGImageSourceGetStatus(source) == .statusComplete,
+              CGImageSourceGetCount(source) == 2, CGImageSourceGetPrimaryImageIndex(source) == 0,
+              let root = CGImageSourceCopyProperties(source, nil) as? Properties,
+              let groups = root[kCGImagePropertyGroups] as? [Properties], groups.count == 1,
+              let group = groups.first,
+              group[kCGImagePropertyGroupType] as? String == kCGImagePropertyGroupTypeStereoPair as String,
+              group[kCGImagePropertyGroupIndex] as? Int == 0,
+              group[kCGImagePropertyGroupImageIndexLeft] as? Int == 0,
+              group[kCGImagePropertyGroupImageIndexRight] as? Int == 1,
+              let shift = group[kCGImagePropertyGroupImageDisparityAdjustment] as? Int,
+              (1...Int(closest.disparityAdjustment)).contains(shift) else { return nil }
+
+        func near(_ actual: [Double], _ expected: [Double], _ tolerance: Double) -> Bool {
+            actual.count == expected.count && zip(actual, expected).allSatisfy { abs($0 - $1) < tolerance }
+        }
+        func eye(_ index: Int) -> (size: CGSize, focal: Double, x: Double)? {
+            guard let item = CGImageSourceCopyPropertiesAtIndex(source, index, nil) as? Properties,
+                  let width = item[kCGImagePropertyPixelWidth] as? Int,
+                  let height = item[kCGImagePropertyPixelHeight] as? Int,
+                  (320...1920).contains(width), width.isMultiple(of: 32), height == width * 9 / 16,
+                  (item[kCGImagePropertyOrientation] as? Int ?? 1) == 1,
+                  let heif = item[kCGImagePropertyHEIFDictionary] as? Properties,
+                  let model = heif[kIIOMetadata_CameraModelKey] as? Properties,
+                  model[kIIOCameraModel_ModelType] as? String == kIIOCameraModelType_SimplifiedPinhole as String,
+                  let k = model[kIIOCameraModel_Intrinsics] as? [Double],
+                  let pose = heif[kIIOMetadata_CameraExtrinsicsKey] as? Properties,
+                  let rotation = pose[kIIOCameraExtrinsics_Rotation] as? [Double],
+                  let translation = pose[kIIOCameraExtrinsics_Position] as? [Double] else { return nil }
+            let size = CGSize(width: width, height: height)
+            let rig = Calibration(size: size, focal: Double(closest.projection(in: size).focal), adjustment: shift)
+            guard near(k, rig.intrinsics, 0.001), near(rotation, rig.rotation, 1e-6),
+                  near(translation, rig.position(left: index == 0), 1e-6) else { return nil }
+            return (size, k[0], translation[0])
+        }
+        guard let l = eye(0), let r = eye(1), l.size == r.size, l.focal == r.focal else { return nil }
+        return (source, Calibration(size: l.size, focal: l.focal, adjustment: shift, baseline: r.x - l.x))
     }
 }

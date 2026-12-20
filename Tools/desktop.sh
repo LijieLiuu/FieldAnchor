@@ -57,6 +57,12 @@ cat > "$contents/Info.plist" <<'PLIST'
             <key>LSItemContentTypes</key><array><string>public.json</string></array>
         </dict>
         <dict>
+            <key>CFBundleTypeName</key><string>FieldAnchor Stereo Photo</string>
+            <key>CFBundleTypeRole</key><string>Viewer</string>
+            <key>LSHandlerRank</key><string>Alternate</string>
+            <key>LSItemContentTypes</key><array><string>public.heic</string></array>
+        </dict>
+        <dict>
             <key>CFBundleTypeName</key><string>FieldAnchor Movie</string>
             <key>CFBundleTypeRole</key><string>Viewer</string>
             <key>LSHandlerRank</key><string>Alternate</string>

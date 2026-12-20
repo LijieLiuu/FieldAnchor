@@ -12,6 +12,25 @@ struct MovieTests {
                          parameters: source.parameters, frames: Array(source.frames.prefix(15)))
     }
 
+    @Test func localFileAndReferencePoliciesPrecedeMediaReads() async throws {
+        let local = URL(fileURLWithPath: "/tmp/FieldAnchor-test.mov")
+        #expect(local.isLocalStudioFile)
+        #expect(try #require(URL(string: "file://localhost/tmp/FieldAnchor-test.mov")).isLocalStudioFile)
+        #expect(TakeMovie.asset(local).referenceRestrictions.contains(.forbidAll))
+        for text in ["file://example.invalid/demo.mov", "https://example.invalid/demo.mov",
+                     "file://example.invalid/demo.heic", "file:relative.json"] {
+            let url = try #require(URL(string: text))
+            #expect(!url.isLocalStudioFile)
+            let file = ScopedFile(url)
+            #expect(file.movieAsset == nil)
+            await #expect(throws: MovieProblem.unsupported) { try await file.take() }
+        }
+        let unrestricted = AVURLAsset(url: local, options: [
+            AVURLAssetReferenceRestrictionsKey: NSNumber(value: 0)
+        ])
+        await #expect(throws: MovieProblem.unsupported) { try await TakeMovie.inspect(asset: unrestricted) }
+    }
+
     @available(macOS 26.0, *)
     @Test(arguments: [TakeMovie.Format.standard, .spatial])
     func encodesAndReimportsSelectedFilter(_ format: TakeMovie.Format) async throws {
