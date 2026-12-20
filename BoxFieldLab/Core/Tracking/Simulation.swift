@@ -40,9 +40,15 @@ extension TrackingScenario {
 
     func makeTake(hz: Int = 30, parameters: StabilizerParameters = .defaults) throws -> SpatialTake {
         guard (1...120).contains(hz) else { throw SpatialTake.Problem.duration }
-        let count = Int((duration * Double(hz)).rounded())
+        let count = Int(ceil(duration * Double(hz)))
         let frames = (0...count).map { i -> SpatialTake.Frame in
             let t = Double(i) / Double(hz)
+            // A partial final interval closes the take without inventing a
+            // measurement or extending the scenario to the next sensor tick.
+            if t > duration {
+                return .init(timeUs: Int((duration * 1_000_000).rounded()), event: .end,
+                             observation: nil, reference: signal(at: duration).truth)
+            }
             if self == .delayedSlide {
                 // Space deliveries uniformly. Change the source offset while
                 // the object is stationary, keeping both clocks monotonic.

@@ -5,6 +5,19 @@ import simd
 
 @Suite("Recorded event stream")
 struct ReplayTests {
+    @Test(arguments: [1, 5, 30, 119, 120])
+    func syntheticTakesStopAtTheirDurationWithoutAddingAPose(hz: Int) throws {
+        for scenario in TrackingScenario.allCases {
+            let take = try scenario.makeTake(hz: hz)
+            #expect(take.duration == scenario.duration)
+            let end = try #require(take.frames.last)
+            let partial = (scenario.duration * Double(hz)).truncatingRemainder(dividingBy: 1) > 0
+            #expect(end.event == (partial ? .end : .pose))
+            #expect((end.observation == nil) == partial)
+            #expect(end.reference != nil)
+        }
+    }
+
     @Test(arguments: TrackingScenario.allCases)
     func orderedScanMatchesSeeksAtEveryDeliveryIncludingReusedAndInvalidCursors(scenario: TrackingScenario) throws {
         let replay = PreparedReplay(try scenario.makeTake())
