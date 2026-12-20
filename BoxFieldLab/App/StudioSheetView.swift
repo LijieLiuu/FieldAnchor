@@ -405,7 +405,11 @@ struct StudioSheetView: View {
                         Text("⌘\(index + 1)").font(StudioTheme.mono).foregroundStyle(StudioTheme.muted)
                         #endif
                     }
-                }.disabled(studio.live.recordingActive)
+                }
+                .disabled(studio.live.recordingActive)
+                #if os(macOS)
+                .keyboardShortcut(KeyEquivalent(Character(String(index + 1))), modifiers: [.command])
+                #endif
             }
         }
         SectionTitle("Try a controlled occlusion")

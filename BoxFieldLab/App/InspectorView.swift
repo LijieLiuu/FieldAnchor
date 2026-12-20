@@ -1,10 +1,14 @@
 import SwiftUI
-import simd
 
 struct InspectorView: View {
     @Bindable var studio: AppModel
     @Binding var sheet: StudioSheet?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    #if os(visionOS)
+    private let cueSpacing: CGFloat = 16
+    #else
+    private let cueSpacing: CGFloat = 7
+    #endif
 
     var body: some View {
         ScrollView {
@@ -76,10 +80,11 @@ struct InspectorView: View {
             }
             .tint(.white.opacity(0.13))
             .accessibilityLabel("Choose take")
+            .accessibilityValue(studio.title)
             if let scenario = studio.scenario {
                 Text(scenario.summary).font(StudioTheme.body).foregroundStyle(StudioTheme.muted)
                     .fixedSize(horizontal: false, vertical: true).lineSpacing(2)
-                LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 7) {
+                LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: cueSpacing) {
                     ForEach(scenario.cues, id: \.time) { cue in
                         let selected = abs(studio.frame.time - cue.time) < 0.018
                         Button {
@@ -195,11 +200,29 @@ struct InspectorView: View {
     #endif
 }
 
+extension ReplayAnalysis.Metric {
+    /// Keep the selected measurement first, with a related value beside
+    /// it. Pose age moves out of the lower row when it becomes the focus.
+    func companions(hasReference: Bool) -> (second: Self, third: Self) {
+        switch self {
+        case .error: (.angleError, .age)
+        case .angleError: (.error, .age)
+        case .correction: (hasReference ? .error : .angleCorrection, .age)
+        case .angleCorrection: (hasReference ? .angleError : .correction, .age)
+        case .age: hasReference ? (.error, .angleError) : (.correction, .angleCorrection)
+        }
+    }
+}
+
 private struct Telemetry: View {
     let studio: AppModel
     var body: some View {
         let frame = studio.frame
         let state = frame.state
+        let selected: ReplayAnalysis.Metric = studio.isReplay ? studio.plotMetric : .correction
+        let compare = studio.isReplay && studio.showingHold
+        let point = ReplayAnalysis.Point(frame, comparingWith: compare ? studio.replay : nil)
+        let other = selected.companions(hasReference: frame.reference != nil)
         VStack(alignment: .leading, spacing: 12) {
             HStack {
                 SectionTitle("At playhead")
@@ -208,33 +231,16 @@ private struct Telemetry: View {
                     .font(StudioTheme.mono).foregroundStyle(StudioTheme.muted)
             }
             HStack {
-                if let reference = frame.reference {
-                    if studio.plotMetric == .angleCorrection {
-                        metric("Angle correction", state.angleCorrectionDegrees, "°", color: StudioTheme.cyan)
-                        metric("Angle error", frame.angularErrorDegrees, "°")
-                    } else if studio.showingHold {
-                        let held = studio.replay.heldObservation(for: frame)
-                        if studio.plotMetric == .angleError {
-                            metric("Angle error", frame.angularErrorDegrees, "°", color: StudioTheme.cyan)
-                            let angle = held.map { radiansToDegrees(angularDistance(simd_quatf($0), simd_quatf(reference))) }
-                            metric("Hold error", angle, "°")
-                        } else {
-                            metric("Position error", frame.positionErrorMM, "mm", color: StudioTheme.cyan)
-                            let error = held.map { simd_distance($0.translation, reference.translation) * 1000 }
-                            metric("Hold error", error, "mm")
-                        }
-                    } else {
-                        metric("Position error", frame.positionErrorMM, "mm", color: StudioTheme.cyan)
-                        metric("Angle error", frame.angularErrorDegrees, "°")
-                    }
+                metric(selected.rawValue, selected.value(point), selected.unit, color: StudioTheme.cyan)
+                if compare {
+                    metric("Hold error", selected.held(point), selected.unit)
                 } else {
-                    metric("Correction", state.correctionMM, "mm", color: StudioTheme.cyan)
-                    metric("Angle correction", state.angleCorrectionDegrees, "°")
+                    metric(other.second.rawValue, other.second.value(point), other.second.unit)
                 }
             }
             HStack {
-                metric("Pose age", state.hasPose ? frame.age.map { Float($0 * 1000) } : nil, "ms",
-                       color: state.trackingState == .tracked ? .white : StudioTheme.amber)
+                metric(other.third.rawValue, other.third.value(point), other.third.unit,
+                       color: other.third == .age && state.trackingState != .tracked ? StudioTheme.amber : .white)
                 if studio.isReplay, let timing = studio.replay.take.timing {
                     let offset = studio.replay.take.frames[frame.index].deliveryOffsetUs
                     metric(timing == .aligned ? "Aligned offset" : "Update to app", offset.map { Float($0) / 1000 }, "ms")
@@ -256,7 +262,9 @@ private struct Telemetry: View {
         }
         .lineLimit(1).minimumScaleFactor(0.7)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .accessibilityElement(children: .combine)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(title)
+        .accessibilityValue(spokenMeasurement(value, unit: unit))
     }
 }
 

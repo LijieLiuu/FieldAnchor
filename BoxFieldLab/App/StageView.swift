@@ -59,6 +59,13 @@ struct StageView: View {
                     .accessibilityLabel("Tracking preview")
                     .accessibilityValue("\(frame.state.trackingState.label), \(frame.state.kind.label)")
                     .accessibilityHint("Drag to rotate. Pinch to zoom.")
+                    .accessibilityAction(named: "Rotate left") { studio.camera.azimuth -= .pi / 12 }
+                    .accessibilityAction(named: "Rotate right") { studio.camera.azimuth += .pi / 12 }
+                    .accessibilityAction(named: "Tilt up") { studio.camera.elevation = min(1.35, camera.elevation + 0.2) }
+                    .accessibilityAction(named: "Tilt down") { studio.camera.elevation = max(-1.2, camera.elevation - 0.2) }
+                    .accessibilityAction(named: "Zoom in") { studio.camera.zoom = min(1.85, camera.zoom * 1.2) }
+                    .accessibilityAction(named: "Zoom out") { studio.camera.zoom = max(0.5, camera.zoom / 1.2) }
+                    .accessibilityAction(named: "Reset camera") { studio.resetView() }
                 if frame.state.trackingState == .notSeen {
                     ContentUnavailableView(studio.isHardware ? "Waiting for an object" : "Object hidden",
                                            systemImage: "viewfinder",

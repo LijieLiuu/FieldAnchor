@@ -4,6 +4,52 @@ import Testing
 
 @Suite("Evaluation and coverage")
 struct AnalysisTests {
+    @Test func exactPlayheadUsesTheSelectedMeasureAndIndependentHold() throws {
+        let replay = PreparedReplay(try TrackingScenario.hiddenStop.makeTake())
+        let frame = replay.sample(at: 2.501) // between two 90 Hz ticks
+        let point = ReplayAnalysis.Point(frame, comparingWith: replay)
+        typealias Metric = ReplayAnalysis.Metric
+        #expect(Metric.correction.value(point) == frame.state.correctionMM)
+        #expect(Metric.error.value(point) == frame.positionErrorMM)
+        #expect(Metric.age.value(point) == 501)
+        #expect(Metric.error.held(point) == 0)
+        let value = Metric.error.timelineValue(frame, comparingWith: replay)
+        #expect(value == "2.501 seconds, Predicting, 24.0 millimeters, Hold error 0.0 millimeters")
+        #expect(Metric.age.timelineValue(frame, comparingWith: nil).hasSuffix("501 milliseconds"))
+
+        let lost = replay.sample(at: 4.5)
+        for metric in Metric.allCases {
+            let reading = metric.timelineValue(lost, comparingWith: nil)
+            #expect(reading == "4.500 seconds, Lost, Unavailable")
+            let other = metric.companions(hasReference: true)
+            #expect(other.second != metric && other.third != metric && other.second != other.third)
+        }
+    }
+
+    @Test func rejectedRotationAndRecordedPosesKeepDistinctReadouts() throws {
+        typealias Metric = ReplayAnalysis.Metric
+        let replay = PreparedReplay(try TrackingScenario.phoneLift.makeTake())
+        let rejected = replay.sample(at: 3.5)
+        let point = ReplayAnalysis.Point(rejected, comparingWith: replay)
+        #expect(Metric.angleCorrection.value(point) == rejected.state.angleCorrectionDegrees)
+        #expect(Metric.angleError.value(point) == rejected.angularErrorDegrees)
+        #expect((Metric.angleError.held(point) ?? 0) > 120)
+        let label = Metric.angleCorrection.timelineValue(rejected, comparingWith: nil)
+        #expect(label.contains("Jump rejected") && label.hasSuffix("degrees"))
+        #expect(Metric.angleCorrection.companions(hasReference: true).second == .angleError)
+
+        var recorder = try TakeRecorder(first: observation(0), parameters: .defaults)
+        try recorder.append(observation(0.1))
+        let recorded = PreparedReplay(try recorder.finish())
+        let measured = ReplayAnalysis.Point(recorded.sample(at: 0.05), comparingWith: recorded)
+        #expect(measured.error == nil && measured.heldError == nil)
+        #expect(measured.angleError == nil && measured.heldAngle == nil)
+        for metric in Metric.allCases where !metric.requiresReference {
+            let other = metric.companions(hasReference: false)
+            #expect(!other.second.requiresReference && !other.third.requiresReference)
+        }
+    }
+
     @Test func neverClaimTruthFromHardwareOrHideSilence() throws {
         var recorder = try TakeRecorder(first: observation(0), parameters: .defaults)
         try recorder.append(observation(2))

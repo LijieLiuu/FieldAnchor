@@ -346,6 +346,9 @@ final class FieldRenderer {
         collision.filter = CollisionFilter(group: [], mask: [])
         section.components.set(collision)
         section.components.set(InputTargetComponent())
+        #if os(visionOS)
+        section.components.set(HoverEffectComponent())
+        #endif
     }
 
     private func ghostBox(_ color: FieldColor, opacity: Float) -> ModelEntity {

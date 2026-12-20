@@ -9,10 +9,17 @@ enum StudioTheme {
     static let dark = Color(red: 0.034, green: 0.059, blue: 0.10)
     static let panel = Color(red: 0.07, green: 0.109, blue: 0.16)
     static let stroke = Color.white.opacity(0.105)
+    #if os(visionOS)
+    static let body = Font.system(size: 17, weight: .medium)
+    static let small = Font.system(size: 14, weight: .medium)
+    static let tag = Font.system(size: 12, weight: .bold)
+    static let mono = Font.system(size: 14, weight: .medium, design: .monospaced)
+    #else
     static let body = Font.system(size: 15, weight: .medium)
     static let small = Font.system(size: 13, weight: .medium)
     static let tag = Font.system(size: 11, weight: .bold)
     static let mono = Font.system(size: 13, weight: .medium, design: .monospaced)
+    #endif
 }
 
 struct StudioButton: ButtonStyle {
@@ -28,7 +35,7 @@ struct StudioButton: ButtonStyle {
             .foregroundStyle(prominent ? StudioTheme.dark : selected ? StudioTheme.cyan : Color.white)
             .padding(.horizontal, compact ? 10 : 14)
             #if os(visionOS)
-            .frame(minHeight: compact ? 40 : 46)
+            .frame(minWidth: 44, minHeight: compact ? 44 : 46)
             #else
             .frame(minHeight: compact ? 31 : 36)
             #endif
@@ -300,25 +307,40 @@ private struct SpaceControls: View {
     @Environment(\.dismissImmersiveSpace) private var dismiss
 
     var body: some View {
-        VStack(spacing: 10) {
-            HStack(spacing: 12) {
+        VStack(spacing: 16) {
+            HStack(spacing: 16) {
                 Image(systemName: "cube.transparent").font(.title2).foregroundStyle(StudioTheme.cyan)
                 VStack(alignment: .leading, spacing: 1) {
                     Text("FieldAnchor").font(.headline)
                     Text(studio.source).font(StudioTheme.small).foregroundStyle(StudioTheme.muted)
                 }
-                StatusBadge(frame: studio.frame)
+                // Keep gaze targets stationary as the status and values change.
+                StatusBadge(frame: studio.frame).frame(width: 164)
                 if studio.isReplay {
+                    Button { studio.step(-1) } label: { Image(systemName: "backward.frame.fill") }
+                        .keyboardShortcut(.leftArrow, modifiers: []).accessibilityLabel("Previous event")
                     Button { studio.playing ? studio.pause() : studio.play() } label: {
                         Image(systemName: studio.playing ? "pause.fill" : "play.fill")
                     }.buttonStyle(StudioButton(prominent: true))
+                        .keyboardShortcut(.space, modifiers: [])
                         .accessibilityLabel(studio.playing ? "Pause" : "Play")
-                    Text(String(format: "%05.2f s", studio.frame.time)).monospacedDigit()
-                    if studio.frame.rejectedObservation, let angle = studio.frame.state.angleCorrectionDegrees, angle > 15 {
-                        Text(String(format: "Correction %.1f°", angle)).foregroundStyle(StudioTheme.amber).monospacedDigit()
-                    } else if let error = studio.frame.positionErrorMM {
-                        Text(String(format: "Error %.1f mm", error)).foregroundStyle(StudioTheme.amber).monospacedDigit()
+                    Button { studio.step(1) } label: { Image(systemName: "forward.frame.fill") }
+                        .keyboardShortcut(.rightArrow, modifiers: []).accessibilityLabel("Next event")
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(String(format: "%05.2f s", studio.frame.time))
+                        Group {
+                            if studio.frame.rejectedObservation,
+                               let angle = studio.frame.state.angleCorrectionDegrees, angle > 15 {
+                                Text(String(format: "Correction %.1f°", angle))
+                            } else if let error = studio.frame.positionErrorMM {
+                                Text(String(format: "Error %.1f mm", error))
+                            } else if let correction = studio.frame.state.correctionMM {
+                                Text(String(format: "Correction %.1f mm", correction))
+                            } else { Text("No estimate") }
+                        }.font(StudioTheme.small).foregroundStyle(StudioTheme.amber)
                     }
+                    .monospacedDigit().minimumScaleFactor(0.86)
+                    .frame(width: 136, alignment: .leading)
                 } else if studio.isHardware {
                     CaptureButton(studio: studio, label: "Record")
                 } else {
@@ -357,11 +379,16 @@ private struct SpaceControls: View {
                         Button("Clear") { studio.clearProbes() }
                     }
                 }
-            } else if let scenario = studio.scenario, studio.isReplay {
-                HStack {
+            }
+            if let scenario = studio.scenario, studio.isReplay {
+                HStack(spacing: 16) {
                     Text(scenario.label).font(StudioTheme.body).foregroundStyle(StudioTheme.muted)
                     ForEach(scenario.cues, id: \.time) { cue in
+                        let selected = abs(studio.frame.time - cue.time) < 0.018
                         Button(cue.title) { studio.pause(); studio.seek(cue.time) }
+                            .buttonStyle(StudioButton(selected: selected, compact: true))
+                            .accessibilityAddTraits(selected ? .isSelected : [])
+                            .accessibilityHint(String(format: "Pause at %.2f seconds", cue.time))
                     }
                     if let alternate = scenario.pairedScenario {
                         Button("Compare") {
@@ -373,10 +400,17 @@ private struct SpaceControls: View {
             if studio.isHardware {
                 HStack(spacing: 12) {
                     if let error = studio.provider.error {
-                        Text(error).foregroundStyle(StudioTheme.amber)
+                        Text(error).foregroundStyle(StudioTheme.amber).lineLimit(2)
+                        if TrackingCoordinator.supported {
+                            Button("Restart tracking") { studio.restartInput() }
+                        }
                     }
                     if studio.live.recordingActive {
                         Text(studio.recordingLabel).monospacedDigit().foregroundStyle(StudioTheme.coral)
+                    } else if let take = studio.live.recording {
+                        Button("Review last recording") {
+                            studio.install(PreparedReplay(take), name: "Last recording")
+                        }
                     }
                     if studio.provider.error == nil {
                         Text(studio.provider.phase).foregroundStyle(StudioTheme.muted)

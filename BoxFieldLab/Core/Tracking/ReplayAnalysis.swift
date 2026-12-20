@@ -64,6 +64,27 @@ struct ReplayAnalysis: Sendable {
         let heldError: Float?
         let heldAngle: Float?
         let poseAgeMS: Float?
+
+        /// The plot samples at 90 Hz. The inspector and timeline also need
+        /// these same measurements between samples, at the exact playhead.
+        init(_ frame: ReplayFrame, comparingWith replay: PreparedReplay? = nil) {
+            time = frame.time
+            state = frame.state.trackingState
+            correction = frame.state.correctionMM
+            error = frame.positionErrorMM
+            angleError = frame.angularErrorDegrees
+            angleCorrection = frame.state.angleCorrectionDegrees
+            poseAgeMS = frame.state.hasPose ? frame.age.map { Float($0 * 1000) } : nil
+            // Zero-order hold sees every report, including rejected spikes.
+            // A recording has no ground truth and a lost pose has no score.
+            if let reference = frame.reference, let held = replay?.heldObservation(for: frame) {
+                heldError = simd_distance(held.translation, reference.translation) * 1000
+                heldAngle = radiansToDegrees(angularDistance(simd_quatf(held), simd_quatf(reference)))
+            } else {
+                heldError = nil
+                heldAngle = nil
+            }
+        }
     }
 
     enum Metric: String, CaseIterable {
@@ -175,24 +196,11 @@ struct ReplayAnalysis: Sendable {
                 markers.append(.init(time: time, title: state.label))
                 previous = state
             }
-            // Zero-order hold is an independent baseline. It sees all reports,
-            // including rejected spikes, and is scored at the same visible
-            // instants as the estimator. Never infer truth on a recording.
-            var baselineMM: Float?
-            var baselineAngle: Float?
-            if let reference = frame.reference, let held = replay.heldObservation(for: frame) {
-                baselineMM = simd_distance(held.translation, reference.translation) * 1000
-                baselineAngle = radiansToDegrees(angularDistance(simd_quatf(held), simd_quatf(reference)))
-            }
-            let error = frame.angularErrorDegrees
-            let correction = frame.state.angleCorrectionDegrees
-            if let error { angles.append(error) }
-            if let correction { corrections.append(correction) }
+            let point = Point(frame, comparingWith: replay)
+            if let error = point.angleError { angles.append(error) }
+            if let correction = point.angleCorrection { corrections.append(correction) }
             if let angle = frame.state.yawCorrectionDegrees { yaw.append(angle) }
-            points.append(.init(time: time, state: state, correction: frame.state.correctionMM,
-                                error: frame.positionErrorMM, angleError: error, angleCorrection: correction,
-                                heldError: baselineMM, heldAngle: baselineAngle,
-                                poseAgeMS: frame.state.hasPose ? frame.age.map { Float($0 * 1000) } : nil))
+            points.append(point)
         }
         var rejects = 0
         var outliers = 0

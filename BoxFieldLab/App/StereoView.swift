@@ -30,6 +30,9 @@ struct StereoView: View {
     @State private var selected = 0
     #if os(visionOS)
     @State private var status = "Preparing presentation"
+    private let controlSpacing: CGFloat = 16
+    #else
+    private let controlSpacing: CGFloat = 6
     #endif
 
     var body: some View {
@@ -46,7 +49,7 @@ struct StereoView: View {
                     .disabled(data == nil)
             }
             if let stereo, let data {
-                HStack(spacing: 6) {
+                HStack(spacing: controlSpacing) {
                     choice(.matches)
                     choice(.left)
                     choice(.right)
@@ -170,10 +173,12 @@ struct StereoView: View {
                 patch(pair.left, crop: crops.rect, point: match.leftPoint, label: "L")
                 patch(pair.right, crop: crops.rect, point: match.rightPoint, label: "R")
                 VStack(alignment: .leading, spacing: 7) {
-                    HStack(spacing: 6) {
+                    HStack(spacing: controlSpacing) {
                         Button { step(-1, count: pair.matches.count) } label: { Image(systemName: "chevron.left") }
+                            .keyboardShortcut(.leftArrow, modifiers: [])
                             .accessibilityLabel("Previous match")
                         Button { step(1, count: pair.matches.count) } label: { Image(systemName: "chevron.right") }
+                            .keyboardShortcut(.rightArrow, modifiers: [])
                             .accessibilityLabel("Next match")
                         Text("Match \(selected + 1) of \(pair.matches.count)").monospacedDigit()
                         Spacer()

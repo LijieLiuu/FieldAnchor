@@ -1,9 +1,39 @@
 import SwiftUI
 
+/// Keep the visible precision while giving VoiceOver unambiguous units.
+func spokenMeasurement(_ value: Float?, unit: String) -> String {
+    guard let value else { return "Unavailable" }
+    switch unit {
+    case "mm": return String(format: "%.1f millimeters", value)
+    case "°": return String(format: "%.1f degrees", value)
+    case "ms": return String(format: "%.0f milliseconds", value)
+    case "%": return String(format: "%.0f percent", value)
+    default: return "\(value) \(unit)"
+    }
+}
+
+extension ReplayAnalysis.Metric {
+    func timelineValue(_ frame: ReplayFrame, comparingWith replay: PreparedReplay?) -> String {
+        let point = ReplayAnalysis.Point(frame, comparingWith: replay)
+        let time = String(format: "%.3f seconds", point.time)
+        let measurement = spokenMeasurement(value(point), unit: unit)
+        var description = "\(time), \(frame.statusLabel), \(measurement)"
+        if requiresReference && replay != nil {
+            description += ", Hold error \(spokenMeasurement(held(point), unit: unit))"
+        }
+        return description
+    }
+}
+
 struct TransportView: View {
     @Bindable var studio: AppModel
     @State private var scrubbing = false
     @State private var resume = false
+    #if os(visionOS)
+    private let transportSpacing: CGFloat = 16
+    #else
+    private let transportSpacing: CGFloat = 7
+    #endif
 
     var body: some View {
         let metric = studio.plotMetric
@@ -24,6 +54,9 @@ struct TransportView: View {
                     SectionTitle(metric.rawValue)
                 }
                 .fixedSize()
+                #if os(visionOS)
+                .tint(.white.opacity(0.13))
+                #endif
                 .accessibilityLabel("Timeline measure")
                 .accessibilityValue(metric.rawValue)
                 Spacer()
@@ -68,11 +101,11 @@ struct TransportView: View {
                 })
                 .accessibilityElement()
                 .accessibilityLabel("Timeline, \(metric.rawValue)")
-                .accessibilityValue(String(format: "%.2f seconds", studio.frame.time))
+                .accessibilityValue(metric.timelineValue(studio.frame, comparingWith: paired ? studio.replay : nil))
                 .accessibilityAdjustableAction { change in studio.step(change == .increment ? 1 : -1) }
             }
             .frame(height: 54)
-            HStack(spacing: 7) {
+            HStack(spacing: transportSpacing) {
                 Button { studio.seek(0) } label: { Image(systemName: "backward.end.fill") }
                     .accessibilityLabel("Restart")
                 Button { studio.step(-1) } label: { Image(systemName: "backward.frame.fill") }
@@ -103,6 +136,9 @@ struct TransportView: View {
                     Text(rateLabel(studio.rate)).font(StudioTheme.body)
                 }
                 .frame(maxWidth: 86)
+                #if os(visionOS)
+                .tint(.white.opacity(0.13))
+                #endif
                 .accessibilityLabel("Playback speed")
                 .accessibilityValue(rateLabel(studio.rate))
             }
