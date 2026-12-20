@@ -17,6 +17,12 @@ import Foundation
     static func main() async {
         var sampleName = "setup"
         do {
+            let args = Array(CommandLine.arguments.dropFirst())
+            if args == ["--truth"] { try StereoTruth.run(); return }
+            guard args.isEmpty else {
+                FileHandle.standardError.write(Data("Usage: bash Tools/stereo-benchmark.sh [--truth]\n".utf8))
+                exit(64)
+            }
             print(columns.joined(separator: ","))
             for scenario in TrackingScenario.allCases {
                 let replay = PreparedReplay(try scenario.makeTake())

@@ -1,3 +1,4 @@
+import simd
 import CoreGraphics
 import Foundation
 import ImageIO
@@ -117,26 +118,53 @@ struct StereoInspection: Sendable {
         guard w == right.width, h == right.height,
               (64...1920).contains(w), (32...1080).contains(h) else { throw Problem.invalid }
         let a = try grayscale(left), b = try grayscale(right)
+        return try a.withUnsafeBytes { leftBytes in
+            try b.withUnsafeBytes { rightBytes in
+                try matchPixels(leftBytes, rightBytes, width: w, height: h)
+            }
+        }
+    }
+
+    private static func matchPixels(_ a: UnsafeRawBufferPointer, _ b: UnsafeRawBufferPointer,
+                                    width w: Int, height h: Int) throws -> Coverage {
+        precondition(a.count == w * h && b.count == w * h)
+        // Radius 5 is fixed by the masked 11-byte row and the unrolled ±5
+        // rows below. Both source and target stay at least 5 px from an edge.
         let radius = 5, rangeX = w / 25, rangeY = verticalSearchRadius
         let area = (radius * 2 + 1) * (radius * 2 + 1)
 
+        typealias Row = SIMD8<UInt8>
+        // The two 8-byte reads span exactly columns 0...7 and 3...10.
+        // Clear their overlap in the second read so every pixel counts once.
+        let mask = Row(0, 0, 0, 0, 0, 255, 255, 255)
+
         // Sum of absolute differences. Even a neighboring offset must be
         // distinguishable so repetitive lines and flat regions are rejected.
-        func search(_ from: [UInt8], _ to: [UInt8], _ index: Int) -> Int? {
+        func search(_ from: UnsafeRawBufferPointer, _ to: UnsafeRawBufferPointer, _ index: Int) -> Int? {
             let x = index % w, y = index / w
             var best = 16 * area, second = best, match: Int?
             for row in max(radius, y - rangeY)...min(h - radius - 1, y + rangeY) {
                 for col in max(radius, x - rangeX)...min(w - radius - 1, x + rangeX) {
                     let target = row * w + col
-                    var cost = 0
-                    for dy in -radius...radius {
-                        let line = dy * w
-                        for dx in -radius...radius {
-                            let offset = line + dx
-                            cost += abs(Int(from[index + offset]) - Int(to[target + offset]))
-                        }
-                        if cost >= second { break }
+                    func errors(_ dy: Int) -> SIMD8<UInt16> {
+                        let line = dy * w - radius
+                        let x0 = from.loadUnaligned(fromByteOffset: index + line, as: Row.self)
+                        let y0 = to.loadUnaligned(fromByteOffset: target + line, as: Row.self)
+                        let x1 = from.loadUnaligned(fromByteOffset: index + line + 3, as: Row.self) & mask
+                        let y1 = to.loadUnaligned(fromByteOffset: target + line + 3, as: Row.self) & mask
+                        let d0 = simd_max(x0, y0) &- simd_min(x0, y0)
+                        let d1 = simd_max(x1, y1) &- simd_min(x1, y1)
+                        return SIMD8<UInt16>(truncatingIfNeeded: d0) &+ SIMD8<UInt16>(truncatingIfNeeded: d1)
                     }
+
+                    // All 121 differences together fit in UInt16 (30,855).
+                    // Nonnegative partial sums bound the final cost from below.
+                    var sums = errors(0) &+ errors(-1) &+ errors(1)
+                    if Int(sums.wrappedSum()) >= second { continue }
+                    sums &+= errors(-2) &+ errors(2) &+ errors(-3) &+ errors(3)
+                    if Int(sums.wrappedSum()) >= second { continue }
+                    sums &+= errors(-4) &+ errors(4) &+ errors(-5) &+ errors(5)
+                    let cost = Int(sums.wrappedSum())
                     if cost < best {
                         second = best
                         best = cost
@@ -144,6 +172,9 @@ struct StereoInspection: Sendable {
                     } else if cost < second {
                         second = cost
                     }
+                    // The runner-up cost can only fall. No remaining match
+                    // can ever clear the required gap if it is already this low.
+                    if second < area { return nil }
                 }
             }
             guard best <= 12 * area, second - best >= area, 5 * best <= 4 * second else { return nil }
@@ -156,22 +187,47 @@ struct StereoInspection: Sendable {
 
         // Sobel gradients on a 3×3 grid. Harris response divided by the
         // trace penalizes slanted edges with ambiguous motion along the edge.
-        func corner(_ i: Int) -> Int {
+        func column(_ i: Int) -> SIMD3<Int> {
             var xx = 0, yy = 0, xy = 0
             for row in [-3, 0, 3] {
-                for col in [-3, 0, 3] {
-                    let p = i + row * w + col
-                    let d1 = Int(a[p + w + 1]) - Int(a[p - w - 1])
-                    let d2 = Int(a[p + w - 1]) - Int(a[p - w + 1])
-                    let dx = (d1 - d2 + 2 * (Int(a[p + 1]) - Int(a[p - 1]))) / 4
-                    let dy = (d1 + d2 + 2 * (Int(a[p + w]) - Int(a[p - w]))) / 4
-                    xx += dx * dx
-                    yy += dy * dy
-                    xy += dx * dy
-                }
+                let p = i + row * w
+                let d1 = Int(a[p + w + 1]) - Int(a[p - w - 1])
+                let d2 = Int(a[p + w - 1]) - Int(a[p - w + 1])
+                let dx = (d1 - d2 + 2 * (Int(a[p + 1]) - Int(a[p - 1]))) / 4
+                let dy = (d1 + d2 + 2 * (Int(a[p + w]) - Int(a[p - w]))) / 4
+                xx += dx * dx
+                yy += dy * dy
+                xy += dx * dy
             }
+            return SIMD3(xx, yy, xy)
+        }
+
+        func response(_ moment: SIMD3<Int>) -> Int {
+            let xx = moment.x, yy = moment.y, xy = moment.z
             let trace = xx + yy
             return (xx * yy - xy * xy) / max(1, trace) - trace / 8
+        }
+
+        let minimumStrength = 1_500
+
+        // Sobel samples extend four pixels beyond the candidate centers.
+        // For local intensity span D, |dx| and |dy| are <= D, so trace <= 18D².
+        // Since det <= trace²/4, the integer response is <= ceil(trace/8).
+        func isFlat(left: Int, top: Int, right: Int, bottom: Int) -> Bool {
+            guard right - left >= 8 else { return false } // Narrow partial tile.
+            var low = SIMD16<UInt8>(repeating: .max), high = SIMD16<UInt8>.zero
+            for y in top - 4..<bottom + 4 {
+                // Overlap the final block to stay inside the four-pixel halo.
+                for x in stride(from: left - 4, to: right + 4, by: 16) {
+                    let offset = y * w + min(x, right + 4 - 16)
+                    let bytes = a.loadUnaligned(fromByteOffset: offset, as: SIMD16<UInt8>.self)
+                    low = simd_min(low, bytes)
+                    high = simd_max(high, bytes)
+                }
+                let span = Int(simd_reduce_max(high) - simd_reduce_min(low))
+                if (18 * span * span + 7) / 8 > minimumStrength { return false }
+            }
+            return true
         }
 
         // Limit work and keep one highly textured patch from dominating.
@@ -182,11 +238,20 @@ struct StereoInspection: Sendable {
         for top in stride(from: my, to: h - my, by: tile) {
             try Task.checkCancellation()
             for start in stride(from: mx, to: w - mx, by: tile) {
-                var feature = 0, strength = 1_500
-                for y in stride(from: top, to: min(h - my, top + tile), by: 3) {
-                    for x in stride(from: start, to: min(w - mx, start + tile), by: 3) {
+                let right = min(w - mx, start + tile), bottom = min(h - my, top + tile)
+                if isFlat(left: start, top: top, right: right, bottom: bottom) { continue }
+                var feature = 0, strength = minimumStrength
+                for y in stride(from: top, to: bottom, by: 3) {
+                    // The next center reuses two of these three columns.
+                    // Every moment magnitude is bounded by 9 * 255 * 255.
+                    var previous = column(y * w + start - 3)
+                    var current = column(y * w + start)
+                    for x in stride(from: start, to: right, by: 3) {
                         let i = y * w + x
-                        let score = corner(i)
+                        let next = column(i + 3)
+                        let score = response(previous &+ current &+ next)
+                        previous = current
+                        current = next
                         if score > strength {
                             strength = score
                             feature = i

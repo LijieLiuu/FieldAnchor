@@ -28,6 +28,8 @@ xcrun swift -swift-version 6 -O Tools/ReferenceStudy.swift > "$out/reference.csv
 bash Tools/preview-benchmark.sh > "$out/preview.csv"
 bash Tools/studio-benchmark.sh > "$out/studio.csv"
 bash Tools/stereo-benchmark.sh > "$out/stereo.csv"
+bash Tools/matcher-benchmark.sh > "$out/matcher.csv"
+bash Tools/stereo-benchmark.sh --truth > "$out/truth.csv"
 bash Tools/demo.sh "$out/demo" hiddenStop
 bash Tools/verify.sh --stress
 ```
@@ -191,6 +193,29 @@ Across 540 generated reports the four-group variant reproduced all summary, wave
 ### Checking profiler visibility
 
 An optimized offscreen Mac run with synthetic takes and a reopened movie produced no app signposts using the default Time Profiler and os_signpost options. With [dynamic tracing enabled](HARDWARE_VALIDATION_CHECKLIST.md#find-the-work-in-instruments), the same sequence yielded 31 canvas draws, five player seeks and one retune with 37 distinct matching begin/end pairs. This checks instrumentation only. It does not measure physical presentation latency.
+
+## Stereo correspondence
+
+[The matching benchmark](../../Tools/MatcherBenchmark.swift) compiles the scalar implementation from `a960b7f` and the current matcher into one optimized binary. It encodes each synthetic HEIC once, warms both implementations, then runs six ABBA blocks for twelve samples per method. It checks ordered coordinates of both accepted and rejected patches outside the timed region. `matchCoverage` includes conversion to grayscale. `analyze` also checks and decodes the original HEIC. These are elapsed CPU-side measurements on a Mac.
+
+[First optimization](Measurements/matcher-simd.csv) · The 11 × 11 patch uses two overlapping eight-byte reads per row and masks the repeated columns. Summing the center rows first can rule out an offset before evaluating all 121 absolute differences. All differences combined fit in 16 bits. Rolling column sums reuse two thirds of each Sobel stencil. A tile is skipped only when its intensity range bounds every possible corner response below the threshold.
+
+| Input | Scalar median, ms | SIMD median, ms |
+|---|---:|---:|
+| Hidden stop at 1.625 s, matching | 11.38 | 1.44 |
+| Same HEIC, complete analysis | 45.44 | 35.51 |
+| 1920 × 1080 shifted texture, 1,025 matches | 92.44 | 9.12 |
+| 1920 × 1080 exhaustive ties, 1,025 rejections | 179.63 | 15.10 |
+
+The six field scenes produced 95 matches from 171 candidates. Ordered matches and rejections also agreed on 2,000 generated pairs (183,311 candidates). A separate AddressSanitizer comparison covered 435 pairs from 64 × 32 through 1920 × 1080. [Kernel tests](../../Tests/FieldAnchorTests/StereoKernelTests.swift) exercise the strict corner threshold, unaligned reads, odd widths and partial tiles.
+
+### Known correspondences
+
+[The two-plane experiment](../../Tools/StereoTruth.swift) renders two fronto-parallel textured layers at horizontal disparities 3 and 6 px at 320 px wide, scaling by width through 1920. With a 12 mm baseline and 54° horizontal field of view these represent about 1.256 m and 0.628 m. Left pixels are projected into the other eye and checked against the foreground mask. Both wrong matches and missing matches count. A separate calculation checks the numerical depth against the known plane. An occluded point has a known distance in the left eye and no valid right counterpart. See also [Middlebury’s stereo evaluation](https://vision.middlebury.edu/stereo/eval3/) for the distinction between visible and occluded regions.
+
+The [initial run](Measurements/truth-calibration.csv) used three texture seeds at each of four widths. With distinct texture 11,189 of 11,567 candidates matched exactly. With a 13-pixel repetition only two patches matched. Moving the right image up three source pixels preserved all 11,189 matches but disabled depth labels. At four pixels none matched. Within each seed and resolution the distinct, noisy and vertical trials assert identical left-eye candidates.
+
+A deliberate failure case makes the far-plane texture repeat every far-disparity pixels. Each repetition gets four gray levels brighter until the pattern cycles. Adding four levels to the right eye makes the adjacent copy look correct. A far point can acquire exactly the expected near disparity, passing both reciprocal matching and the calibrated depth envelope. Of 7,600 depth labels, 6,310 gave the wrong distance. This is an adversarial input designed to reveal ambiguity, not an estimate of its prevalence.
 
 ## Decoded media
 
