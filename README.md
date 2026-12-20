@@ -27,7 +27,7 @@ Open **?** on either platform, or use the Mac **Demo** menu. Each shortcut resto
 | ⌘1 | Hidden stop | At 2.50 s, choose **Compare continued motion**. Both histories have identical observations through the gap. Prediction incurs 24 mm error after the stop, then saves 24 mm if motion continues. |
 | ⌘2 | Delivery delay | Compare the 40 ms and 80 ms passes. Switch the chart to **Pose age**. |
 | ⌘3 | Rejected rotation | Choose **Center error** and enable **Hold**. A false 126° phone rotation moves its center about 81 mm even when translation barely changes. |
-| ⌘4 | Equal-radius probes | Inspect two pins on a local plane. For an ideal dipole, the axial magnitude at the same radius is twice the equatorial magnitude. |
+| ⌘4 | Equal-radius probes | Compare two points on the same plane. Follow the contours inward as the modeled field doubles at each step. The axial pin reads twice the equatorial value. |
 | ⌘5 | Inspect spatial photo | Compare matching details in both decoded eyes. Step through the feature matches and inspect calibration under **Left** or **Right**. |
 
 **Space** toggles playback. **Left** and **Right** step by event in a replay. Select the clock or use **⌘G** to go to a specific time in seconds with up to six decimal places. Drag to orbit, pinch to zoom and reset with the viewfinder. **Evaluate** runs ten synthetic scenarios across three presets. **Shared samples** compares presets at the same visible instants in the same tracking state. A hard interval hidden by one filter can drop out for all three. Check sample counts and lost time alongside RMS.
@@ -54,7 +54,7 @@ bash Tools/verify.sh
 bash Tools/verify.sh --stress
 ```
 
-The verification script runs release tests, renders temporary media, checks color and timing, compares the embedded take with the sidecar and decodes every available eye. Stress mode adds concurrent exports and a 60-second take with 8,192 events. With a standalone Godot 4 executable in `PATH` or `GODOT_BIN` it also checks the macOS volume archive in an isolated project. Without Godot it reports that step as skipped.
+The verification script runs release tests, renders temporary media, checks color and timing, compares the embedded take with the sidecar and decodes every available eye. Stress mode adds concurrent exports and a 60-second take with 8,192 events. The [fixed-probe demo](BoxFieldLab/Docs/MEDIA.md#what-moves-with-the-object) compares a moving pair with cells anchored to the exported grid. With a standalone Godot 4 executable in `PATH` or `GODOT_BIN` it also checks the macOS volume archive in an isolated project. Without Godot it reports that step as skipped.
 
 To keep the generated files for inspection, run `bash Tools/demo.sh FieldAnchorSample hiddenStop` from the repository root with a new output folder. Other examples include `delayedSlide`, `phoneLift`, `hiddenMotion` and `--stress`.
 

@@ -63,11 +63,13 @@ struct MakeDemo {
 
     @available(macOS 26.0, *)
     static func build() async throws {
-        let args = CommandLine.arguments
+        var args = CommandLine.arguments
+        let includeProbes = args.count > 2 && args.last == "--probes"
+        if includeProbes { args.removeLast() }
         let selection = args.count == 3 ? args[2] : "hiddenStop"
         let scenario = TrackingScenario(rawValue: selection)
         guard (2...3).contains(args.count), scenario != nil || selection == "--stress" else {
-            throw Failure(reason: "Pass a new output folder and optionally --stress or one of \(TrackingScenario.allCases.map(\.rawValue).joined(separator: ", ")).")
+            throw Failure(reason: "Pass a new output folder and optionally --stress or one of \(TrackingScenario.allCases.map(\.rawValue).joined(separator: ", ")). Append --probes for fixed grid readings.")
         }
         let folder = URL(fileURLWithPath: args[1], isDirectory: true)
         let files = FileManager.default
@@ -99,7 +101,11 @@ struct MakeDemo {
         } else {
             print("HEIC encoding unavailable. Skipping the photo.")
         }
-        let volume = try await FieldArchive.encode(replay)
+        // Use the same equal-radius pair as the studio. Only the ZIP records
+        // the cells beneath those pins at the first instant.
+        let probes: FieldArchive.ProbeSelection? = includeProbes ?
+            .init(time: 0, a: [0.8, 0, 0], b: [0, 0.8, 0]) : nil
+        let volume = try await FieldArchive.encode(replay, probes: probes)
         try volume.write(to: url(".zip"), options: .atomic)
         print("Godot volume   \(volume.count) bytes")
         let formats: [TakeMovie.Format] = VTIsStereoMVHEVCEncodeSupported() ? [.standard, .spatial] : [.standard]

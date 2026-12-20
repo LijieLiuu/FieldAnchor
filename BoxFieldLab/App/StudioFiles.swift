@@ -10,6 +10,17 @@ struct ExportSelection {
     let replay: PreparedReplay
     let frame: ReplayFrame
     let inspectPhoto: Bool
+    let probes: [FieldProbe]
+
+    #if os(macOS)
+    var fixedCells: FieldArchive.ProbeSelection? {
+        guard frame.state.trackingState == .tracked, let first = probes.first else { return nil }
+        // Continuous playback can pause between microseconds. Use the same
+        // time a user can re-enter from the sheet, even on a cell boundary.
+        let time = Double(ReplayTime.elapsedMicroseconds(frame.time)) / 1_000_000
+        return .init(time: time, a: first.local, b: probes.dropFirst().first?.local)
+    }
+    #endif
 }
 
 struct StudioDocument: FileDocument {
@@ -178,9 +189,10 @@ final class StudioFiles {
     }
 
     #if os(macOS)
-    func saveVolume(_ replay: PreparedReplay) {
-        export(type: .zip, name: "FieldAnchor-Volume") {
-            try await FieldArchive.encode(replay)
+    func saveVolume(_ replay: PreparedReplay, probes: FieldArchive.ProbeSelection? = nil) {
+        let name = probes == nil ? "FieldAnchor-Volume" : "FieldAnchor-Probes"
+        export(type: .zip, name: name) {
+            try await FieldArchive.encode(replay, probes: probes)
         }
     }
     #endif

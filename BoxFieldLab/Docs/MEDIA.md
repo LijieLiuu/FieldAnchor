@@ -12,7 +12,7 @@
 | Standard MOV | Annotated H.264 view, comparison graphics, embedded JSON take | Review in a conventional player or reopen in FieldAnchor. |
 | Spatial MOV | Two clean MV-HEVC views, calibration, embedded JSON take | Play on a supported device. Reopen to retune a reconstruction or inspect an original stereo frame. |
 | Spatial HEIC | Two clean rendered views and camera metadata at one selected instant | View in a compatible photo viewer. Inspect matches in FieldAnchor before saving. |
-| Godot ZIP on macOS | GLBs, volume bricks, full take and a display timeline | Inspect the offline scalar field or run the independent Godot check. |
+| Godot ZIP on macOS | GLBs, volume bricks, take, display timeline and optional fixed probe readings | Inspect the offline scalar field or run the independent Godot check. |
 
 The app records no passthrough video, microphone input, people, device anchor UUIDs or absolute translation. The first captured position becomes the translation origin. Orientations retain their axes. Motion, timing, dimensions and orientation may still be sensitive. Only export a real recording when appropriate. A spatial photo contains no take, event log, annotations or sensor imagery. Export does not upload a file.
 
@@ -77,11 +77,34 @@ The inspector retains questionable matches in the median horizontal and P95 abso
 | `fields/dipole/NNNN.bin` | 32³ cell-centered scalar samples in X-fastest order |
 | `attachments/Take.json` | The full relative input and filter |
 | `attachments/Display.json` | Sampled poses, fade, state and SHA-256 of the exact take bytes |
+| `attachments/Probes.csv` | Optional fixed-cell readings, selected positions and cell centers |
 
 The archive samples at 10 Hz and preserves the endpoint. A final time within one part per million of a tick replaces it. Zero bytes mean unavailable. Values 1…255 encode `(byte − 1) × 0.05`, clipped to 12.7. Tracking gaps carry no scalar readings, even when an estimated pose can still be shown. The grid transform uses double precision before evaluating the field locally to preserve small objects at large relative offsets.
+
+### What moves with the object?
+
+Choose **Delivery delay**, pause at 0 s, turn on **Probe** and choose **Example pair**. The analytic pins follow the object. They stay at a radius of 0.8 object lengths and read 3.906 and 1.953 in relative units. In **Export**, the usual volume omits the pins. **ZIP with fixed probes** freezes the containing cells at the selected instant. Each label marks a cell center in the replay grid. Those centers stay fixed as the source moves.
+
+| Time | Cell A (14, 15, 16) | Cell B (8, 26, 16) |
+| ---: | ---: | ---: |
+| 0.0 s | 4.15 | 1.80 |
+| 1.5 s | 12.70 | 0.55 |
+| 2.5 s | 1.10 | 0.15 |
+| 6.0 s | 4.15 | 1.80 |
+
+The reading can differ from a pin even at the starting time. Each brick samples at its cell centers and quantizes to 0.05. The top bin can represent a larger field. The excluded core and missing tracking both leave the CSV magnitude blank. Check the state and byte to distinguish these from a measured grid value of zero.
+
+The sheet freezes the pose at the exact microsecond it shows. Entering that time again reproduces the choice. No rounding to a 10 Hz volume frame occurs. It rotates each center-relative pin offset with the object, then finds the containing cell in the stage-relative box. Use the recorded zero-based indices for lookup. Single-precision conversion near a cell boundary can move the selection into a neighbor. A point on a lower face belongs to the cell. The upper face belongs to the next cell, or lies outside the grid. The exporter rejects out-of-grid selections and requires tracking at selection time. Two pins sharing one cell retain separate rows and one label. The CSV has one row per pin per step, even during loss.
+
+```sh
+bash Tools/demo.sh /private/tmp/FieldAnchor-Slide delayedSlide --probes
+GODOT_BIN=/path/to/godot bash Tools/check-volume.sh /private/tmp/FieldAnchor-Slide/FieldAnchor-delayedSlide.zip
+```
+
+To check a volume saved directly from the app, pass its path to the same tool.
 
 ```sh
 GODOT_BIN=/path/to/godot bash Tools/check-volume.sh /path/to/FieldAnchor-Volume.zip
 ```
 
-The [isolated check](../../Tools/CheckVolume.gd) loads the archive and [GLB scenes](https://docs.godotengine.org/en/stable/classes/class_gltfdocument.html), checks transforms and samples an independently evaluated field. Passing that check does not establish rendering, interactions or frame rate inside the team viewer.
+The [isolated check](../../Tools/CheckVolume.gd) loads the archive and [GLB scenes](https://docs.godotengine.org/en/stable/classes/class_gltfdocument.html), checks transforms and samples an independently evaluated field. With fixed probes it also compares every recorded reading against the corresponding byte, verifies the labels and cell coordinates, and checks the object-to-stage transform when the selection coincides with an archived pose. Between ticks only the exported stage point and its cell can be checked without rebuilding the original motion. Passing that check does not establish rendering, interactions or frame rate inside the team viewer.

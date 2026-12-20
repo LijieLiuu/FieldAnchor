@@ -178,6 +178,73 @@ import UniformTypeIdentifiers
         #expect(!other.busy && other.problem == nil)
     }
 
+    @Test func fixedProbesUseThePoseAndPinsFromTheExportingWindow() async throws {
+        let studio = AppModel()
+        studio.startDemo(.probes)
+        studio.seek(0.123456)
+        guard case let .export(selection) = StudioSheet.exporting(studio) else {
+            Issue.record("Expected an export sheet")
+            return
+        }
+        studio.clearProbes()
+        studio.startDemo(.blind)
+        let frozen = try #require(selection.fixedCells)
+        #expect(frozen.time == 0.123456)
+        #expect(frozen.a == SIMD3<Float>(0.8, 0, 0))
+        #expect(frozen.b == SIMD3<Float>(0, 0.8, 0))
+        let files = StudioFiles()
+        files.saveVolume(selection.replay, probes: frozen)
+        try await ready(files)
+        #expect(files.exporting && files.type == .zip)
+        let data = try #require(files.document?.data)
+        let expected = try await FieldArchive.encode(selection.replay, probes: frozen)
+        #expect(data == expected)
+    }
+
+    @Test func fixedCellsUseAnInstantReproducibleFromTheDisplayedTime() throws {
+        let studio = AppModel()
+        studio.startDemo(.delay)
+        // A sits on opposite sides of a voxel face at these two instants.
+        studio.seek(1.942592314313531)
+        studio.toggleSection()
+        studio.placeExampleProbes()
+        guard case let .export(selection) = StudioSheet.exporting(studio) else {
+            Issue.record("Expected an export sheet")
+            return
+        }
+        let frozen = try #require(selection.fixedCells)
+        let text = ReplayTime.text(selection.frame.time)
+        #expect(frozen.time == 1.942592)
+        #expect(ReplayTime.parse(text, duration: selection.replay.duration) == frozen.time)
+    }
+
+    @Test func onlyTrackedPinnedInstantsOfferFixedCells() throws {
+        let studio = AppModel()
+        studio.startDemo(.blind)
+        studio.seek(1.5)
+        studio.toggleSection()
+        guard case let .export(empty) = StudioSheet.exporting(studio) else {
+            Issue.record("Expected an export sheet")
+            return
+        }
+        #expect(empty.fixedCells == nil)
+        studio.pin(FieldProbe([0.8, 0, 0]))
+        guard case let .export(single) = StudioSheet.exporting(studio) else {
+            Issue.record("Expected one probe")
+            return
+        }
+        #expect(single.fixedCells?.a == SIMD3<Float>(0.8, 0, 0))
+        #expect(single.fixedCells?.b == nil)
+        studio.seek(2.5)
+        guard case let .export(gap) = StudioSheet.exporting(studio) else {
+            Issue.record("Expected a sheet during tracking loss")
+            return
+        }
+        #expect(gap.frame.state.trackingState == .temporarilyLost)
+        #expect(gap.probes.count == 1)
+        #expect(gap.fixedCells == nil)
+    }
+
     @Test func cancellingAnArchiveCannotClearTheNewExport() async throws {
         let studio = AppModel()
         let files = studio.files

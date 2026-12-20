@@ -87,7 +87,7 @@ struct StudioSheetView: View {
     }
 
     @ViewBuilder private var tuning: some View {
-        Text("Tune gains at a nominal 30 Hz. Applying changes rebuilds the replay from its original sensor events.")
+        Text("Tune gains at a nominal 30 Hz. The horizon and cap adjust display prediction. Other changes recompute the tracking history.")
             .foregroundStyle(StudioTheme.muted)
         HStack {
             ForEach(StabilizerPreset.allCases) { preset in
@@ -356,7 +356,7 @@ struct StudioSheetView: View {
         let replay = selection.replay
         let frame = selection.frame
         Text("\(selection.title)   ·   \(selection.source)   ·   \(replay.take.frames.count) events").font(.headline)
-        Text("Export keeps the take and filter as they were when this sheet opened. Movies use a fixed camera and include relative poses. Probe pins and view settings stay in the app.")
+        Text("Export uses the take, filter and time from when this sheet opened. Movies use a fixed camera and include relative poses.")
             .foregroundStyle(StudioTheme.muted).fixedSize(horizontal: false, vertical: true)
         if replay.take.source == .arkit {
             Text("Motion and object dimensions may be sensitive. Export only takes you intend to share.")
@@ -370,12 +370,29 @@ struct StudioSheetView: View {
             }
         }
         #if os(macOS)
-        Button { files.saveVolume(replay); dismiss() } label: {
-            Label("Godot volume · ZIP", systemImage: "cube")
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Button { files.saveVolume(replay); dismiss() } label: {
+                    Label("Godot volume · ZIP", systemImage: "cube")
+                }
+                if let probes = selection.fixedCells {
+                    Button { files.saveVolume(replay, probes: probes); dismiss() } label: {
+                        Label("ZIP with fixed probes", systemImage: "scope")
+                    }.accessibilityHint("Include the selected grid cells, labels and a CSV of readings over time.")
+                }
+            }
+            Text("The volume includes the take, geometry and 10 Hz dipole grid. Missing cells have no reading.")
+            if let probes = selection.fixedCells {
+                let names = probes.b == nil ? "A" : "A and B"
+                Text("The pins follow the object. Fixed probes mark the cells under \(names) at \(ReplayTime.text(probes.time)) s and save their readings to Probes.csv.")
+            } else if selection.probes.isEmpty {
+                Text("Place pins in Probe to export fixed grid readings.")
+            } else {
+                Text("Choose a tracked instant to include fixed probes.").foregroundStyle(StudioTheme.amber)
+            }
         }
-        Text("The ZIP follows Wisualizer’s volume format. It includes the take, animated geometry and ideal dipole samples at 10 Hz. Missing samples have no reading.")
-            .font(StudioTheme.small).foregroundStyle(StudioTheme.muted)
-            .fixedSize(horizontal: false, vertical: true)
+        .font(StudioTheme.small).foregroundStyle(StudioTheme.muted)
+        .fixedSize(horizontal: false, vertical: true)
         #endif
         SectionTitle("Spatial photo")
         let visible = frame.state.opacity(lossDuration: replay.parameters.temporaryLossDuration) > 0
@@ -447,7 +464,7 @@ struct StudioSheetView: View {
         Text("Choose Phone lift, then Bad pose. The red outline shows a false rotation. The angle correction plot shows how much of that rotation was rejected. Choose Center error and enable Hold to see what that turn would do to the field.")
         Text("Position measures the anchor origin. Center measures the local box center where the analytic field is attached. Correction compares the display with the raw pose. Error compares it with the known synthetic pose.")
         SectionTitle("Inspect the scene")
-        Text("Drag to orbit, pinch to zoom and use the viewfinder to reset. Select Probe, then choose two points on the violet plane. The pins stay in the local XY plane, in units of the object's longest side.")
+        Text("Drag to orbit, pinch to zoom and use the viewfinder to reset. Select Probe, then choose two points on the violet plane. The pins stay in the local XY plane, in units of the object's longest side. Each contour joins points of equal modeled magnitude. From the outside in, the levels double from 1 to 8.")
         Text("The model is an ideal dipole along local +X. Example pair compares two points at the same radius. The axial magnitude is twice the equatorial magnitude. Particle speed is illustrative.")
         SectionTitle("Review")
         Text("Use Space to play or pause and the arrow keys to step between sensor events. Select the clock or press ⌘G to go to an exact time.")

@@ -165,6 +165,19 @@ struct FieldArchiveTests {
         return rows
     }
 
+    @Test func fixedCellsAndEmbeddedFilterMatchFreshReconstructionAfterRetuning() async throws {
+        let take = try TrackingScenario.delayedSlide.makeTake()
+        var settings = take.parameters
+        settings.predictionLeadTime = 0.18
+        settings.maxPredictionStepMeters = 0.012
+        let pins = FieldArchive.ProbeSelection(time: 4.512345, a: [0.8, 0, 0], b: [0, 0.8, 0])
+        let shared = PreparedReplay(retuning: PreparedReplay(take), parameters: settings)
+        let rebuilt = PreparedReplay(try take.withParameters(settings))
+        let actual = try await FieldArchive.encode(shared, probes: pins)
+        let expected = try await FieldArchive.encode(rebuilt, probes: pins)
+        #expect(actual == expected)
+    }
+
     @Test func probesFreezeAtTheExactPoseAndReadTheExportedBytes() async throws {
         let replay = PreparedReplay(try TrackingScenario.phoneLift.makeTake())
         let a = try #require(FieldProbe([0.8, 0, 0]))

@@ -11,7 +11,7 @@ folder=$(mktemp -d "${TMPDIR:-/tmp}/field-anchor-verify.XXXXXXXX")
 trap 'rm -rf "$folder"' EXIT
 
 xcrun swift test -c release
-bash Tools/demo.sh "$folder/demo" "$scenario"
+bash Tools/demo.sh "$folder/demo" "$scenario" --probes
 xcrun swiftc -swift-version 6 -O -parse-as-library -module-cache-path "$folder/modules" \
     Tools/InspectMovie.swift -o "$folder/inspect"
 for movie in "$folder"/demo/*.mov; do

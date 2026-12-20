@@ -99,7 +99,8 @@ enum StudioSheet: Identifiable {
         guard studio.isReplay else { return nil }
         studio.pause()
         return .export(ExportSelection(title: studio.title, source: studio.source,
-                                       replay: studio.replay, frame: studio.frame, inspectPhoto: inspectPhoto))
+                                       replay: studio.replay, frame: studio.frame, inspectPhoto: inspectPhoto,
+                                       probes: studio.options.probes))
     }
 }
 

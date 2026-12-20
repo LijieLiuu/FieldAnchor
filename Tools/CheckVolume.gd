@@ -2,6 +2,13 @@ extends SceneTree
 
 ## Independent consumer of a trusted, locally generated FieldAnchor ZIP.
 ## Decode actual GLBs with Godot and evaluate the scalar field in GDScript.
+const PROBE_PATH := "attachments/Probes.csv"
+const PROBE_HEADER := "step,time_us,state,probe,selected_time_s,local_x,local_y,local_z," + \
+    "selected_x_m,selected_y_m,selected_z_m,cell_x,cell_y,cell_z," + \
+    "cell_center_x_m,cell_center_y_m,cell_center_z_m,same_cell,byte,magnitude_relative"
+
+var probe_rows: Array[PackedStringArray] = []
+var probe_offsets: Array[int] = []
 var poses := 0
 var probes := 0
 var missing_frames := 0
@@ -26,6 +33,8 @@ func _initialize() -> void:
         return
     print("Verified %d poses, %d sampled cells, %d empty grids. Max difference %.6f mm, %.6f deg." %
         [poses, probes, missing_frames, max_mm, max_deg])
+    if not probe_rows.is_empty():
+        print("Verified %d fixed probe readings against the volume and its labels." % probe_rows.size())
     quit(0)
 
 func vec(a: Array) -> Vector3:
@@ -56,6 +65,9 @@ func inspect(archive: ZIPReader) -> String:
     expected.append(end)
     if expected.size() != frames.size():
         return "Unexpected solver step count."
+    var problem := read_probes(archive, meta, frames, take)
+    if not problem.is_empty():
+        return problem
     for i in frames.size():
         var event: Dictionary = frames[i]
         if event.timeUs != expected[i] or event.timeUs != roundi(part.times[i] * 1e6):
@@ -71,9 +83,112 @@ func inspect(archive: ZIPReader) -> String:
         var brick := archive.read_file("%s/%04d.bin" % [field.path, i + 1])
         var issue := verify_frame(event, scene, field, brick, take)
         scene.free()
+        if issue.is_empty():
+            issue = verify_probes(i, brick)
         if not issue.is_empty():
             return "Step %d. %s" % [i + 1, issue]
     return "" if frames.back().timeUs == end else "Missing final frame."
+
+# Only the field bytes vary with time. Each probe selects one half-open
+# cell at the exact pose time, which can lie between displayed ZIP steps.
+func read_probes(archive: ZIPReader, meta: Dictionary, frames: Array, take: Dictionary) -> String:
+    var model: Dictionary = meta.models[0]
+    var present := archive.file_exists(PROBE_PATH)
+    if (not meta.get("attachments") is Array or meta.attachments.count(PROBE_PATH) != int(present)
+            or present != model.has("labels")):
+        return "Probe attachment and fixed labels must occur together."
+    if not present:
+        return ""
+    var csv := archive.read_file(PROBE_PATH).get_string_from_utf8()
+    var lines := csv.trim_suffix("\n").split("\n")
+    var count := 2 if lines.size() == 1 + 2 * frames.size() else 1
+    if lines.size() != 1 + count * frames.size() or lines[0] != PROBE_HEADER:
+        return "Invalid probe CSV header or row count."
+    for i in frames.size():
+        var event: Dictionary = frames[i]
+        for j in count:
+            # The exporter writes only numbers and fixed identifiers, without quoting.
+            var row := lines[1 + count * i + j].split(",")
+            if row.size() != 20 or row[0] != str(i + 1) or row[1] != str(int(event.timeUs)) or row[2] != event.state:
+                return "Probe timing or state differs at step %d." % (i + 1)
+            if i > 0 and row.slice(3, 18) != probe_rows[j].slice(3, 18):
+                return "Fixed probe changed at step %d." % (i + 1)
+            probe_rows.append(row)
+    return check_probe_cells(model, frames, take, count)
+
+func check_probe_cells(model: Dictionary, frames: Array, take: Dictionary, count: int) -> String:
+    var field: Dictionary = model.fields[0]
+    var dims := Vector3i(vec(field.cells))
+    var origin := vec(field.box.origin)
+    var size := vec(field.box.size)
+    for j in count:
+        var row := probe_rows[j]
+        if row[3] not in ["A", "B"] or (count == 2 and row[3] != ["A", "B"][j]):
+            return "Unexpected probe identifier."
+        for column in range(4, 17):
+            if not row[column].is_valid_float() or not is_finite(row[column].to_float()):
+                return "Invalid probe coordinate or time."
+        var time := row[4].to_float()
+        if row[4] != probe_rows[0][4] or time < 0 or time > frames.back().timeUs / 1e6:
+            return "Invalid probe selection time."
+        var local := Vector3(row[5].to_float(), row[6].to_float(), row[7].to_float())
+        if local.length() < 0.099999 or local.length() > 1.450001:
+            return "Probe lies outside the modeled section."
+        # Compare only exact ticks. Rounding an earlier selection up to
+        # a removal would incorrectly reject the last tracked position.
+        var instant: int = field.times.find(time)
+        if instant >= 0:
+            var event: Dictionary = frames[instant]
+            if event.state != "tracked" or not event.has("display"):
+                return "Probe selection requires a tracked pose."
+            var q: Array = event.display.rotation
+            var extent := vec(take.extent)
+            var offset := vec(take.center) + local * extent[extent.max_axis_index()]
+            var point := vec(event.display.position) + Quaternion(q[0], q[1], q[2], q[3]).normalized() * offset
+            if point.distance_to(Vector3(row[8].to_float(), row[9].to_float(), row[10].to_float())) > 0.000005:
+                return "Probe selection disagrees with the displayed pose."
+        var cell := Vector3i()
+        for axis in 3:
+            # Keep the subtraction in double precision. A selected coordinate
+            # can sit just below a cell boundary even on a horizontal slide.
+            var pitch := size[axis] / dims[axis]
+            var u := (row[8 + axis].to_float() - origin[axis]) / pitch
+            if u < 0 or u >= dims[axis] or row[11 + axis] != str(floori(u)):
+                return "Probe cell does not contain the selected point."
+            cell[axis] = floori(u)
+            var center := origin[axis] + (cell[axis] + 0.5) * pitch
+            if absf(row[14 + axis].to_float() - center) > 1e-10:
+                return "Incorrect probe center."
+        probe_offsets.append(cell.x + dims.x * (cell.y + dims.y * cell.z))
+
+    var shared := count == 2 and probe_offsets[0] == probe_offsets[1]
+    if not model.labels is Array or model.labels.size() != (1 if shared else count):
+        return "Expected one label per distinct cell."
+    for j in count:
+        var row := probe_rows[j]
+        var label = model.labels[0 if shared else j]
+        if not label is Dictionary or not label.get("position") is Array or label.position.size() != 3:
+            return "Invalid fixed probe label."
+        var name := "A + B" if shared else row[3]
+        if row[17] != str(int(shared)) or label.get("text") != name + " · fixed grid cell" or label.has("frames"):
+            return "Invalid fixed probe label or shared-cell flag."
+        for axis in 3:
+            if not label.position[axis] is float or absf(label.position[axis] - row[14 + axis].to_float()) > 1e-10:
+                return "Probe label is displaced from its cell."
+    return ""
+
+func verify_probes(i: int, brick: PackedByteArray) -> String:
+    for j in probe_offsets.size():
+        var row := probe_rows[i * probe_offsets.size() + j]
+        var byte := brick[probe_offsets[j]]
+        if row[18] != str(byte):
+            return "Probe %s disagrees with the field byte." % row[3]
+        if byte == 0:
+            if not row[19].is_empty():
+                return "Missing probe %s must have an empty reading." % row[3]
+        elif not row[19].is_valid_float() or absf(row[19].to_float() - (byte - 1) / 20.0) > 1e-10:
+            return "Incorrect probe %s magnitude." % row[3]
+    return ""
 
 # Vector3 stores single precision in standard builds. Subtract meter-scale
 # offsets in 64-bit scalars before casting millimeter-scale cell differences.
