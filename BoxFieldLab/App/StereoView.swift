@@ -181,10 +181,13 @@ struct StereoView: View {
                             .font(StudioTheme.mono).foregroundStyle(StudioTheme.cyan)
                     }.buttonStyle(StudioButton(compact: true))
                     HStack {
-                        Text(String(format: "Δy  %.0f px", match.leftPoint.y - match.rightPoint.y))
-                        if match.disparity > 0 {
-                            let z = pair.focalPixels * pair.baselineMeters / match.disparity
+                        Text(String(format: "Δy  %.0f px", match.verticalOffset))
+                        if let z = pair.estimatedDepth(for: match) {
                             Text(String(format: "Estimated render depth   %.2f m", z))
+                        } else {
+                            Text(abs(match.verticalOffset) > 1 ? "Depth uncertain · vertical mismatch" :
+                                    "Depth uncertain · weak disparity")
+                                .foregroundStyle(StudioTheme.amber)
                         }
                     }.font(StudioTheme.mono)
                     Text(String(format: "Median Δx   %.1f px       P95 |Δy|   %.1f px", median, p95))

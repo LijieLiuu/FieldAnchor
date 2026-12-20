@@ -12,6 +12,7 @@ struct StereoInspection: Sendable {
         let rightPoint: CGPoint
 
         var disparity: Double { leftPoint.x - rightPoint.x }
+        var verticalOffset: Double { leftPoint.y - rightPoint.y }
     }
 
     let left: CGImage
@@ -21,6 +22,14 @@ struct StereoInspection: Sendable {
     let baselineMeters: Double
     let adjustment: Double
 
+    /// The virtual cameras are rectified. Preserve failed correspondences
+    /// in the residual distribution, but avoid showing a precise depth when
+    /// the rays miss or the integer-pixel shift is too small to resolve.
+    func estimatedDepth(for match: Match) -> Double? {
+        guard match.disparity > 1, abs(match.verticalOffset) <= 1 else { return nil }
+        return focalPixels * baselineMeters / match.disparity
+    }
+
     var medianDisparity: Double? {
         guard !matches.isEmpty else { return nil }
         let d = matches.map(\.disparity).sorted()
@@ -29,7 +38,7 @@ struct StereoInspection: Sendable {
 
     var verticalP95: Double? {
         guard !matches.isEmpty else { return nil }
-        let errors = matches.map { abs($0.leftPoint.y - $0.rightPoint.y) }.sorted()
+        let errors = matches.map { abs($0.verticalOffset) }.sorted()
         return errors[(95 * errors.count - 1) / 100]
     }
 

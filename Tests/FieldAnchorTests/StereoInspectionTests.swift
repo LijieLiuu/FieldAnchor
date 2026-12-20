@@ -106,6 +106,14 @@ struct StereoInspectionTests {
         }
         #expect(summary(matches).medianDisparity == 1)
         #expect(summary(matches).verticalP95 == 1)
+        let pair = summary(matches)
+        #expect(pair.estimatedDepth(for: matches[10]) == 0.75)
+        #expect(pair.estimatedDepth(for: matches[0]) == nil)
+        #expect(pair.estimatedDepth(for: matches[19]) == nil)
+        #expect(pair.estimatedDepth(for: .init(leftPoint: .init(x: 1, y: 0), rightPoint: .zero)) == nil)
+        // A bad vertical residual is still included in the diagnostic.
+        let bad = summary([matches[19]])
+        #expect(bad.verticalP95 == 3 && bad.medianDisparity == 4)
     }
 
     @Test func validatesInputAndHonorsCancellation() async {
