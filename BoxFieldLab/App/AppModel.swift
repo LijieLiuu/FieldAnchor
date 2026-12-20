@@ -379,7 +379,11 @@ final class AppModel {
         guard replay.parameters != parameters else { return }
         let interval = FieldTrace.begin("Retune replay")
         defer { interval?.end() }
+        // Replacing the replay clears its camera fits. Capture ownership first
+        // so an old automatic fit can't be mistaken for a deliberate orbit.
+        let automatic = isReplay && camera == fittedCameras[options.showSection || !options.probes.isEmpty]
         replay = PreparedReplay(retuning: replay, parameters: parameters)
+        if automatic { camera = fittedCamera() }
         analysis = ReplayAnalysis(replay)
         updateComparison()
     }

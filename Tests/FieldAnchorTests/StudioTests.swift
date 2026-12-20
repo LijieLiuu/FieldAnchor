@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+import simd
 @testable import FieldAnchor
 
 @Suite("Desktop studio transitions")
@@ -187,6 +188,62 @@ import Testing
         model.receive(.removed(id, 1.05))
         deliver(1.1, id: UUID())
         #expect(model.camera == camera)
+    }
+
+    private func tiltedBox(_ angle: Float) throws -> PreparedReplay {
+        var parameters = StabilizerParameters.defaults
+        parameters.fullOrientation = true
+        let pose = SpatialTake.Pose(position: .zero, rotation: simd_quatf(angle: angle, axis: [1, 0, 0]).vector)
+        let take = try SpatialTake(source: .arkit, kind: .box, center: [0, 0.1636754, 0],
+                                   extent: [0.20, 0.3273508, 0.074], parameters: parameters,
+                                   frames: [0, 1_000_000].map {
+            .init(timeUs: $0, event: .pose, observation: pose, reference: nil)
+        })
+        return PreparedReplay(take)
+    }
+
+    @Test(arguments: [false, true])
+    func retuningRespectsAutomaticAndManualFraming(manual: Bool) throws {
+        let studio = AppModel()
+        studio.install(try tiltedBox(.pi / 4), name: "Tilted box")
+        if manual { studio.camera.zoom = 1.12; studio.camera.azimuth += 0.17 }
+        let initial = studio.camera
+        studio.apply(.defaults)
+        #expect(studio.camera == (manual ? initial : StageCamera(preview: studio.replay)))
+        studio.toggleSection()
+        #expect(studio.camera == (manual ? initial : StageCamera(preview: studio.replay, section: true)))
+        studio.placeExampleProbes()
+        studio.toggleSection()
+        studio.apply(studio.replay.take.parameters)
+        #expect(studio.camera == (manual ? initial : StageCamera(preview: studio.replay, section: true)))
+        studio.clearProbes()
+        #expect(studio.camera == initial)
+    }
+
+    @Test func displayOnlyRetuningFitsTheWholeSectionOnALateRisingTrack() throws {
+        var settings = StabilizerParameters.defaults
+        settings.predictionLeadTime = 0
+        settings.maxPredictionStepMeters = 0
+        var frames: [SpatialTake.Frame] = []
+        for i in 0...10 {
+            let p = SpatialTake.Pose(position: [0, Float(i) * 0.03, 0], rotation: [0, 0, 0, 1])
+            frames.append(.init(timeUs: i * 100_000, event: .pose, observation: p,
+                                reference: nil, sensorTimeUs: i * 100_000 - 80_000))
+        }
+        let take = try SpatialTake(source: .arkit, kind: .box, center: [0, 0.06, 0],
+                                   extent: [0.18, 0.12, 0.18], parameters: settings,
+                                   frames: frames, timing: .provider)
+        let studio = AppModel()
+        studio.install(PreparedReplay(take), name: "Rising box", time: take.duration)
+        settings.predictionLeadTime = 0.25
+        settings.maxPredictionStepMeters = 0.2
+        studio.apply(settings)
+        studio.toggleSection()
+        let pose = studio.frame.state.displayWorldTransform
+        let rim = pose.transformPoint(take.center + [0, 1.45 * take.extent.max(), 0])
+        let projection = studio.camera.projection(in: CGSize(width: 1280, height: 720))
+        #expect(projection.point(rim).y > 16)
+        #expect(studio.camera == StageCamera(preview: studio.replay, section: true))
     }
 
     @Test func fittedCamerasFollowTheLatestReconstructionAndRespectManualZoom() {
