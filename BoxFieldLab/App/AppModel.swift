@@ -48,6 +48,7 @@ final class AppModel {
     }
     // Edits made in another window may outlive the take that opened them.
     private(set) var takeID = UUID()
+    @ObservationIgnored private var timelineDrag: (id: UUID, resume: Bool)?
     private(set) var transport: Transport
     private(set) var frame: ReplayFrame
     private(set) var movie: MoviePlayback?
@@ -371,6 +372,7 @@ final class AppModel {
 
     func detachMovie() {
         guard let movie else { return }
+        timelineDrag = nil
         let time = movie.time
         movie.close()
         self.movie = nil
@@ -405,11 +407,17 @@ final class AppModel {
 
     func play() {
         guard isReplay, !suspended else { return }
+        timelineDrag = nil
         if let movie { movie.play() } else { transport.play(at: CACurrentMediaTime()) }
         display?.paused = false
     }
 
     func pause() {
+        timelineDrag = nil
+        pausePlayback()
+    }
+
+    private func pausePlayback() {
         let now = CACurrentMediaTime()
         movie?.pause()
         transport.pause(at: now)
@@ -418,9 +426,40 @@ final class AppModel {
 
     func seek(_ time: Double) {
         guard isReplay, time.isFinite else { return }
-        let now = CACurrentMediaTime()
+        timelineDrag = nil
         // Seeking to the right edge should hold the last pose, even when looping.
         if time >= replay.duration { pause() }
+        movePlayhead(to: time)
+    }
+
+    // Only a successful release by the current drag can resume playback.
+    // A later pause, seek or gesture in any window supersedes it.
+    func beginScrub(in take: UUID) -> UUID? {
+        guard isReplay, !suspended, takeID == take else { return nil }
+        let id = UUID()
+        timelineDrag = (id, playing)
+        pausePlayback()
+        return id
+    }
+
+    func scrub(to time: Double, owner: UUID) {
+        guard timelineDrag?.id == owner, time.isFinite else { return }
+        let target = min(replay.duration, max(0, time))
+        if frame.time != target { movePlayhead(to: target) }
+    }
+
+    /// The release can land beyond the last drag update. A cancelled
+    /// gesture supplies no position and must never restart the player.
+    func finishScrub(_ owner: UUID, at release: Double?) {
+        if let release { scrub(to: release, owner: owner) }
+        // Seeking can detach a failed movie and invalidate the drag.
+        guard let drag = timelineDrag, drag.id == owner else { return }
+        timelineDrag = nil
+        if release?.isFinite == true && drag.resume && frame.time < replay.duration { play() }
+    }
+
+    private func movePlayhead(to time: Double) {
+        let now = CACurrentMediaTime()
         if let movie {
             display?.paused = false
             movie.seek(time)

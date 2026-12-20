@@ -96,6 +96,24 @@ struct MediaIntegrationTests {
             #expect(actual.value == Int64(expected))
             #expect(studio.frame.time == desired && studio.frame.index == expected)
         }
+        // A system pause or another window wins over the original drag,
+        // including while AVPlayer is still chasing its first seek.
+        studio.play()
+        let interrupted = try #require(studio.beginScrub(in: studio.takeID))
+        studio.scrub(to: 0.043210, owner: interrupted)
+        #expect(movie.target == 0.043210)
+        studio.pause()
+        studio.scrub(to: 0.092, owner: interrupted)
+        studio.finishScrub(interrupted, at: 0.096)
+        try await waitFor { movie.target == nil }
+        studio.tick(at: CACurrentMediaTime())
+        #expect(!studio.playing && studio.frame.time == 0.043210)
+        #expect(movie.player.currentTime().convertScale(30, method: .roundTowardNegativeInfinity).value == 1)
+
+        let held = try #require(studio.beginScrub(in: studio.takeID))
+        let count = movie.issuedSeeks
+        studio.finishScrub(held, at: 0.043210)
+        #expect(movie.target == nil && count == movie.issuedSeeks)
         studio.seek(0)
         try await waitFor { movie.target == nil }
         for direction in [1, -1] {

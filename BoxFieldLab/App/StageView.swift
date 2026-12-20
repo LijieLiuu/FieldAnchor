@@ -17,7 +17,9 @@ struct StageView: View {
                     Group {
                     #if os(visionOS)
                     if movie.format == .spatial {
-                        MoviePortal(movie: movie).id(ObjectIdentifier(movie))
+                        MoviePortal(movie: movie) {
+                            if studio.movie === movie { studio.pause() }
+                        }.id(ObjectIdentifier(movie))
                     } else {
                         PlayerSurface(player: movie.player)
                     }

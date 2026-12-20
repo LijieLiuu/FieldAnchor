@@ -6,6 +6,7 @@ import SwiftUI
 /// window as the pose inspector. The original AVPlayer remains the only clock.
 struct MoviePortal: View {
     let movie: MoviePlayback
+    let onSystemPause: @MainActor () -> Void
     @Environment(\.scenePhase) private var phase
     @State private var owner = UUID()
     @State private var visible = false
@@ -66,7 +67,7 @@ struct MoviePortal: View {
                     observers.append(content.subscribe(to: VideoPlayerEvents.VideoComfortMitigationDidOccur.self,
                                                        on: surface) { event in
                         guard surface.scene != nil else { return }
-                        if case .pause = event.comfortMitigation { movie.pause() }
+                        if case .pause = event.comfortMitigation { onSystemPause() }
                     })
                     observers.append(content.subscribe(to: VideoPlayerEvents.RenderingStatusDidChange.self, on: surface) { _ in
                         refresh()

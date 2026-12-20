@@ -1,0 +1,91 @@
+import Testing
+@testable import FieldAnchor
+
+@Suite("Timeline drag ownership")
+@MainActor struct ScrubOwnershipTests {
+    @Test func onlyACompletedDragFromPlaybackCanResume() throws {
+        let studio = AppModel()
+        defer { studio.disappear() }
+        studio.play()
+        let drag = try #require(studio.beginScrub(in: studio.takeID))
+        studio.scrub(to: studio.replay.duration + 1, owner: drag)
+        #expect(!studio.playing && studio.frame.time == studio.replay.duration)
+        // Release back inside the clip without another onChanged.
+        studio.finishScrub(drag, at: 1.625)
+        #expect(studio.playing && studio.frame.time == 1.625)
+
+        let edge = try #require(studio.beginScrub(in: studio.takeID))
+        studio.scrub(to: studio.replay.duration - 0.25, owner: edge)
+        studio.finishScrub(edge, at: studio.replay.duration + 1)
+        #expect(!studio.playing && studio.frame.time == studio.replay.duration)
+        let paused = try #require(studio.beginScrub(in: studio.takeID))
+        studio.scrub(to: -1, owner: paused)
+        studio.finishScrub(paused, at: -1)
+        #expect(!studio.playing && studio.frame.time == 0)
+    }
+
+    @Test func cancellationAndLateCallbacksCannotAffectANewerDrag() throws {
+        let studio = AppModel()
+        defer { studio.disappear() }
+        studio.play()
+        let cancelled = try #require(studio.beginScrub(in: studio.takeID))
+        studio.scrub(to: 2, owner: cancelled)
+        studio.finishScrub(cancelled, at: nil)
+        studio.finishScrub(cancelled, at: 4)
+        #expect(!studio.playing && studio.frame.time == 2)
+
+        studio.play()
+        let first = try #require(studio.beginScrub(in: studio.takeID))
+        let second = try #require(studio.beginScrub(in: studio.takeID))
+        studio.scrub(to: 3, owner: second)
+        studio.scrub(to: 1, owner: first)
+        studio.finishScrub(first, at: 4)
+        #expect(!studio.playing && studio.frame.time == 3)
+        studio.scrub(to: 4, owner: second)
+        studio.finishScrub(second, at: 4)
+        #expect(!studio.playing && studio.frame.time == 4)
+    }
+
+    @Test func otherWindowCanPauseInspectOrRepositionDuringADrag() throws {
+        let studio = AppModel()
+        defer { studio.disappear() }
+        for action in 0...4 {
+            studio.play()
+            let drag = try #require(studio.beginScrub(in: studio.takeID))
+            studio.scrub(to: 1.25, owner: drag)
+            switch action {
+            case 0: studio.pause()
+            case 1: _ = StudioSheet.exporting(studio)
+            case 2: _ = StudioSheet.editingTime(studio)
+            case 3: studio.seek(0)
+            default: studio.go(to: 2.5, in: studio.takeID)
+            }
+            let settled = studio.frame.time
+            studio.scrub(to: 4, owner: drag)
+            studio.finishScrub(drag, at: 4)
+            #expect(!studio.playing && studio.frame.time == settled)
+        }
+    }
+
+    @Test func suspendAndReplacementInvalidatePendingInput() throws {
+        let studio = AppModel()
+        defer { studio.disappear() }
+        let take = studio.takeID
+        studio.play()
+        let abandoned = try #require(studio.beginScrub(in: take))
+        studio.scrub(to: 2, owner: abandoned)
+        studio.suspend()
+        #expect(studio.beginScrub(in: take) == nil)
+        studio.resume()
+        studio.finishScrub(abandoned, at: 4)
+        #expect(!studio.playing && studio.frame.time == 2)
+
+        studio.play()
+        let old = try #require(studio.beginScrub(in: take))
+        studio.startDemo(.delay)
+        #expect(studio.beginScrub(in: take) == nil)
+        studio.scrub(to: 0, owner: old)
+        studio.finishScrub(old, at: 4)
+        #expect(!studio.playing && studio.frame.time == 4.5)
+    }
+}

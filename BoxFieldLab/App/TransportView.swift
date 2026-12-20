@@ -28,9 +28,11 @@ extension ReplayAnalysis.Metric {
 struct TransportView: View {
     @Bindable var studio: AppModel
     @Environment(\.accessibilityDifferentiateWithoutColor) private var hatchLoss
+    @Environment(\.scenePhase) private var phase
+    @Environment(\.isEnabled) private var enabled
     @Binding var sheet: StudioSheet?
-    @State private var scrubbing = false
-    @State private var resume = false
+    @GestureState private var dragging = false
+    @State private var scrubID: UUID?
     #if os(visionOS)
     private let transportSpacing: CGFloat = 16
     #else
@@ -41,6 +43,8 @@ struct TransportView: View {
         let metric = studio.plotMetric
         let paired = studio.showingHold
         let limit = studio.plotLimit
+        let takeID = studio.takeID
+        let canScrub = enabled && phase == .active && sheet == nil
         VStack(spacing: 12) {
             HStack(spacing: 12) {
                 Menu {
@@ -91,17 +95,31 @@ struct TransportView: View {
                         .offset(x: x - 4, y: -proxy.size.height * 0.5)
                 }
                 .contentShape(.rect)
-                .gesture(DragGesture(minimumDistance: 0).onChanged { touch in
-                    if !scrubbing {
-                        scrubbing = true
-                        resume = studio.playing
-                        studio.pause()
+                .gesture(DragGesture(minimumDistance: 0)
+                    .updating($dragging) { _, active, _ in active = true }
+                    .onChanged { touch in
+                        guard canScrub else { return }
+                        if scrubID == nil { scrubID = studio.beginScrub(in: takeID) }
+                        guard let scrubID else { return }
+                        studio.scrub(to: time(at: touch, width: proxy.size.width), owner: scrubID)
                     }
-                    studio.seek(touch.location.x / max(1, proxy.size.width) * studio.replay.duration)
-                }.onEnded { _ in
-                    if resume && studio.frame.time < studio.replay.duration { studio.play() }
-                    scrubbing = false
-                })
+                    .onEnded { touch in
+                        finishScrub(at: canScrub ? time(at: touch, width: proxy.size.width) : nil)
+                    })
+                .onChange(of: dragging) { _, active in
+                    // GestureState also resets when the system cancels a drag.
+                    // Let a synchronous onEnded consume a successful release first.
+                    guard !active, let id = scrubID else { return }
+                    Task { @MainActor in
+                        if scrubID == id && !dragging { finishScrub(at: nil) }
+                    }
+                }
+                .onChange(of: canScrub) { _, allowed in
+                    // Invalidate the owner, but keep its ID until release.
+                    // Reactivating the window cannot revive the same drag.
+                    if !allowed, let id = scrubID { studio.finishScrub(id, at: nil) }
+                }
+                .onDisappear { finishScrub(at: nil) }
                 .accessibilityElement()
                 .accessibilityLabel("Timeline, \(metric.rawValue)")
                 .accessibilityValue(metric.timelineValue(studio.frame, comparingWith: paired ? studio.replay : nil))
@@ -168,6 +186,16 @@ struct TransportView: View {
     }
 
     private func rateLabel(_ rate: Double) -> String { String(format: "%.2g×", rate) }
+
+    private func time(at touch: DragGesture.Value, width: CGFloat) -> Double {
+        touch.location.x / max(1, width) * studio.replay.duration
+    }
+
+    private func finishScrub(at release: Double?) {
+        guard let id = scrubID else { return }
+        scrubID = nil
+        studio.finishScrub(id, at: release)
+    }
 }
 
 /// The timeline can land between two frames. Preview the image containing the

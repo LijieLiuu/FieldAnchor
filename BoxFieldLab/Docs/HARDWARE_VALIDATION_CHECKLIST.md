@@ -56,7 +56,7 @@ On supported SDK and OS versions, the **Moving object** toggle is available for 
 2. Export a standard movie and spatial movie from the same recording. Reopen both original files. Compare the image time with the pose time before and after a rapid scrub. Test the last event with looping disabled and then resume playback.
 3. In a supported stereo decoder, inspect the original movie's eye pair and compare the selected feature in both crops. An ambiguous match should withhold a numerical depth. Confirm that the spatial movie has no diagnostic graphics. The standard movie should retain them.
 4. Open another control window. Verify that one window owns the spatial player surface, the other explains the shared playback, and closing the owner allows a handoff. Retune the reconstruction without changing the original. Cancel an import and an export while confirming the current selection survives.
-5. Verify that a system pause, app interruption or failed file does not strand the controls. Compare with a compatible system player. Record the reported playback mode separately from the presence of stereo tags.
+5. Release a playing scrub at the end, then try releasing just inside it. During another drag, pause from a second window or interrupt the app. A cancelled drag must stay paused, including after a new drag from pause. Verify that a system pause, app interruption or failed file does not strand the controls. Compare with a compatible system player. Record the reported playback mode separately from the presence of stereo tags.
 
 ## Performance and accessibility
 
