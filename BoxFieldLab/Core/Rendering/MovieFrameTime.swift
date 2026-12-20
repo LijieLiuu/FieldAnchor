@@ -13,7 +13,10 @@ struct MovieFrameTime: Equatable, Sendable {
     var pts: CMTime { CMTime(value: Int64(index), timescale: Self.fps) }
     // The author rounded each presentation sample to the nearest take tick.
     var poseSampleTime: Double { Self.poseTime(for: index) }
-    var offsetMS: Double { max(0, time - poseSampleTime) * 1_000 }
+    // A drag can stop one representable value before the next event.
+    // Do not round the displayed playhead up to an undelivered image.
+    var playheadSeconds: Double { Double(Self.elapsedMicroseconds(time)) / 1_000_000 }
+    var offsetMS: Double { max(0, playheadSeconds - poseSampleTime) * 1_000 }
 
     init(at time: Double, duration: Double) {
         self.time = min(duration, max(0, time))
@@ -37,13 +40,17 @@ struct MovieFrameTime: Equatable, Sendable {
         return CMTimeConvertScale(microseconds, timescale: timeScale, method: .roundHalfAwayFromZero)
     }
 
+    private static func elapsedMicroseconds(_ seconds: Double) -> Int64 {
+        let nearest = Int64((seconds * 1_000_000).rounded())
+        return Double(nearest) / 1_000_000 > seconds ? nearest - 1 : nearest
+    }
+
     /// The first authored PTS at or after a sensor event can be up to one
     /// frame away. Constrain a seek to the image containing the event so a
     /// rounded 60 kHz seek never leaks the next image before its pose.
     static func seekTime(for seconds: Double, duration: Double) -> CMTime {
         let t = min(max(0, seconds), duration)
-        let nearest = Int64((t * 1_000_000).rounded())
-        let us = Double(nearest) / 1_000_000 > t ? nearest - 1 : nearest
+        let us = elapsedMicroseconds(t)
         // The renderer samples frame i at round(i / fps * 1e6) microseconds.
         let index = (2 * us + 1) * Int64(fps) / 2_000_000
         let lastTick = (index + 1) * Int64(timeScale / fps) - 1

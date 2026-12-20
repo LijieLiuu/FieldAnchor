@@ -6,6 +6,13 @@ import VideoToolbox
 
 @Suite("Authored image and pose timing", .serialized)
 struct MovieFrameTests {
+    @Test @MainActor func playbackRequiresALocalMovie() {
+        let json = FileManager.default.temporaryDirectory.appendingPathComponent("input.json")
+        let file = ScopedFile(json)
+        #expect(file.movieAsset == nil)
+        #expect(MoviePlayback(file: file, duration: 1) == nil)
+    }
+
     @Test func everyBoundaryOverOneMinute() {
         for index in 1..<1800 {
             let time = (Double(index) / 30 * 1_000_000).rounded() / 1_000_000
@@ -14,7 +21,9 @@ struct MovieFrameTests {
             #expect(before.index == index - 1 && before.offsetMS > 33)
             // Scrubbing may stop a single representable value before the
             // arrival. Replay holds the preceding pose up to the exact tick.
-            #expect(MovieFrameTime(at: time.nextDown, duration: 60).index == index - 1)
+            let justBefore = MovieFrameTime(at: time.nextDown, duration: 60)
+            #expect(justBefore.index == index - 1 && justBefore.playheadSeconds < time)
+            #expect(current.playheadSeconds == time)
             #expect(MovieFrameTime(at: time.nextUp, duration: 60).index == index)
             #expect(current.index == index && current.offsetMS == 0)
             #expect(current.count == 1800 && current.poseSampleTime == time)
@@ -73,6 +82,35 @@ struct MovieFrameTests {
         #expect(snapshot.timing.index == 48 && snapshot.timing.count == 240)
         #expect(snapshot.timing.poseSampleTime == 1.6)
         #expect(abs(snapshot.timing.offsetMS - 23.456) < 1e-8)
+    }
+
+    @available(macOS 26.0, *)
+    @Test(.enabled(if: VTIsStereoMVHEVCEncodeSupported() && VTIsStereoMVHEVCDecodeSupported(),
+                   "Needs both MV-HEVC encoding and decoding"))
+    @MainActor func snapshotUsesTheImportedAssetWhenThePathIsReplaced() async throws {
+        let src = try TrackingScenario.hiddenStop.makeTake()
+        let take = try SpatialTake(source: .synthetic, kind: src.kind, center: src.center, extent: src.extent,
+                                   parameters: src.parameters, frames: Array(src.frames.prefix(5)))
+        let replay = PreparedReplay(take)
+        let dir = FileManager.default.temporaryDirectory
+        let url = dir.appendingPathComponent(UUID().uuidString + ".mov")
+        let replacement = dir.appendingPathComponent(UUID().uuidString + ".mov")
+        defer {
+            try? FileManager.default.removeItem(at: url)
+            try? FileManager.default.removeItem(at: replacement)
+        }
+        try await TakeMovie(replay, format: .spatial, width: 320).write(to: url)
+        try await TakeMovie(replay, format: .spatial, width: 640).write(to: replacement)
+        let file = ScopedFile(url)
+        let original = try await file.take()
+        let playback = try #require(MoviePlayback(file: file, duration: original.duration, format: .spatial))
+        #expect(playback.player.currentItem?.asset === file.movieAsset)
+        let frame = StereoMovieFrame(file: file, take: original, time: 0)
+        try Data(contentsOf: replacement).write(to: url, options: .atomic)
+        playback.close()
+        let before = try await frame.decode()
+        let after = try await StereoMovieFrame(file: ScopedFile(url), take: original, time: 0).decode()
+        #expect(before.left.width == 320 && after.left.width == 640)
     }
 
     @available(macOS 26.0, *)

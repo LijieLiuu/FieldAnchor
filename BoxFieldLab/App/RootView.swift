@@ -267,7 +267,8 @@ private struct StudioHeader: View {
             } else if args.contains("--demo-movie") || args.contains("--demo-frame") {
                 let file = ScopedFile(URL.documentsDirectory.appendingPathComponent("FieldAnchorDemo.mov"))
                 do {
-                    let clip = try await TakeMovie.inspect(file.url)
+                    guard let asset = file.movieAsset else { throw MovieProblem.unsupported }
+                    let clip = try await TakeMovie.inspect(asset: asset)
                     studio.install(PreparedReplay(clip.take), name: "Spatial replay", play: true, file: file, format: clip.format)
                     studio.originalVideo = true
                     if args.contains("--demo-frame") {

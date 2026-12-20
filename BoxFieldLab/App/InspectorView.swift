@@ -149,9 +149,9 @@ struct InspectorView: View {
                 Text(String(format: "%.6f s", t.poseSampleTime))
             }.accessibilityElement(children: .combine)
             HStack {
-                Text(String(format: "Pose +%.2f ms", t.offsetMS))
+                Text(String(format: "Pose +%.3f ms", t.offsetMS))
                 Spacer()
-                Text(String(format: "%.6f s", t.time))
+                Text(String(format: "%.6f s", t.playheadSeconds))
             }.accessibilityElement(children: .combine)
             if studio.parameters != saved {
                 Text("Metrics use your current filter. The original keeps its recorded settings.")

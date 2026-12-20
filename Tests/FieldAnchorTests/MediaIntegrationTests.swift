@@ -34,7 +34,7 @@ struct MediaIntegrationTests {
         let replay = PreparedReplay(try fixture())
         // Exercise the presentation gate with a local item on Macs without stereo encoding.
         try await TakeMovie(replay, format: .standard, width: 320).write(to: url)
-        let movie = MoviePlayback(file: ScopedFile(url), duration: replay.duration, format: .spatial)
+        let movie = try #require(MoviePlayback(file: ScopedFile(url), duration: replay.duration, format: .spatial))
         let a = UUID(), b = UUID()
         movie.claimPortal(a)
         movie.claimPortal(b)

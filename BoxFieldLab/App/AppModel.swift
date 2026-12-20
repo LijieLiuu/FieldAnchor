@@ -330,6 +330,7 @@ final class AppModel {
                 self.detachMovie()
                 self.issue = MovieProblem.playback.localizedDescription
             }
+            if movie == nil { issue = MovieProblem.unsupported.localizedDescription }
         }
         showVideo = true
         originalVideo = false

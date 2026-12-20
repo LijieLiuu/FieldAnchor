@@ -126,8 +126,8 @@ final class StudioFiles {
         try Task.checkCancellation()
         let take: SpatialTake
         var format: TakeMovie.Format?
-        if file.url.pathExtension.lowercased() == "mov" {
-            let checked = try await TakeMovie.inspect(file.url)
+        if let asset = file.movieAsset {
+            let checked = try await TakeMovie.inspect(asset: asset)
             take = checked.take
             format = checked.format
         } else { take = try await file.take() }

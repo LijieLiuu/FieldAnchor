@@ -113,7 +113,7 @@ struct MovieTests {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".mov")
         defer { try? FileManager.default.removeItem(at: url) }
         try await TakeMovie(replay, format: .standard, width: 320).write(to: url)
-        let playback = MoviePlayback(file: ScopedFile(url), duration: replay.duration)
+        let playback = try #require(MoviePlayback(file: ScopedFile(url), duration: replay.duration))
         defer { playback.close() }
         playback.setRate(0.25)
         playback.play()
@@ -157,7 +157,7 @@ struct MovieTests {
         try await TakeMovie(replay, format: .standard, width: 640).write(to: url)
         let file = ScopedFile(url)
         let take = try await file.take()
-        let playback = MoviePlayback(file: file, duration: take.duration)
+        let playback = try #require(MoviePlayback(file: file, duration: take.duration))
         defer { playback.close() }
         playback.seek(0.05)
         await Task.yield()

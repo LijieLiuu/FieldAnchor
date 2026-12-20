@@ -7,11 +7,15 @@ import Observation
 /// after the file picker has been dismissed. Bundled and temporary files need none.
 final class ScopedFile: Sendable {
     let url: URL
+    // One loaded asset per file grant. Reopening the path for a frame
+    // could silently select a replacement export of the very same take.
+    let movieAsset: AVURLAsset?
     private let scoped: Bool
 
     init(_ url: URL) {
         self.url = url
         scoped = url.startAccessingSecurityScopedResource()
+        movieAsset = url.isFileURL && url.pathExtension.lowercased() == "mov" ? TakeMovie.asset(url) : nil
     }
 
     deinit {
@@ -20,7 +24,7 @@ final class ScopedFile: Sendable {
 
     func take() async throws -> SpatialTake {
         try Task.checkCancellation()
-        if url.pathExtension.lowercased() == "mov" { return try await TakeMovie.read(url) }
+        if let movieAsset { return try await TakeMovie.inspect(asset: movieAsset).take }
         guard url.isFileURL, url.pathExtension.lowercased() == "json" else { throw MovieProblem.unsupported }
         guard try url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true else {
             throw MovieProblem.unsupported
@@ -55,13 +59,14 @@ final class MoviePlayback {
     @ObservationIgnored private var chase: Task<Void, Never>?
     @ObservationIgnored private(set) var issuedSeeks = 0
 
-    init(file: ScopedFile, duration: Double, format: TakeMovie.Format = .standard,
-         onFailure: @escaping @MainActor () -> Void = {}) {
+    init?(file: ScopedFile, duration: Double, format: TakeMovie.Format = .standard,
+          onFailure: @escaping @MainActor () -> Void = {}) {
+        guard let asset = file.movieAsset else { return nil }
         self.onFailure = onFailure
         self.format = format
         self.file = file
         self.duration = duration
-        let item = AVPlayerItem(asset: TakeMovie.asset(file.url))
+        let item = AVPlayerItem(asset: asset)
         player = AVPlayer(playerItem: item)
         player.actionAtItemEnd = .pause
         player.isMuted = true

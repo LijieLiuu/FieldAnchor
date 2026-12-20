@@ -55,7 +55,7 @@ struct StereoView: View {
                     Spacer()
                     VStack(alignment: .trailing, spacing: 3) {
                         Text(String(format: "Original   %.6f s", t.poseSampleTime))
-                        Text(String(format: "Playhead   %.6f s", t.time)).foregroundStyle(StudioTheme.cyan)
+                        Text(String(format: "Playhead   %.6f s", t.playheadSeconds)).foregroundStyle(StudioTheme.cyan)
                     }.font(StudioTheme.mono)
                     Spacer()
                     Button("Done", action: back).keyboardShortcut(.cancelAction)
