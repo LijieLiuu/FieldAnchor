@@ -141,7 +141,7 @@ final class AppModel {
         comparison = ReplayAnalysis(PreparedReplay(take))
     }
 
-    var preset: StabilizerPreset? { StabilizerPreset.allCases.first { $0.parameters == parameters } }
+    var preset: StabilizerPreset? { StabilizerPreset.allCases.first { $0.response(for: parameters) == parameters } }
     var playing: Bool { mode == .replayScenario && (movie?.playing ?? transport.playing) }
     var rate: Double { movie?.rate ?? transport.rate }
     var isReplay: Bool { mode == .replayScenario }
@@ -156,13 +156,27 @@ final class AppModel {
 
     /// Until an ARKit anchor arrives the filter's placeholder has no
     /// object identity. Describe the requested target in both windows.
-    var targetLabel: String {
+    var targetKind: TrackedObjectKind? {
         #if os(visionOS)
-        if isHardware && frame.state.trackingState == .notSeen {
-            return reference?.label ?? "Any reference"
-        }
+        if isHardware && frame.state.trackingState == .notSeen { return reference }
         #endif
-        return frame.state.kind.label
+        return frame.state.kind
+    }
+
+    var targetLabel: String { targetKind?.label ?? "Any reference" }
+
+    var orientationLabel: String {
+        if parameters.keepsTilt(for: targetKind) { return "Full 3D" }
+        return targetKind == nil ? "By object" : "Upright"
+    }
+
+    /// Angle between the observed object's up vector and world up. Never
+    /// present a rejected jump, missing report or forecast as a fresh tilt.
+    var ignoredTiltDegrees: Float? {
+        guard !parameters.keepsTilt(for: targetKind), !frame.rejectedObservation,
+              frame.state.trackingState == .tracked else { return nil }
+        let y = frame.state.rawWorldTransform.columns.1.y
+        return radiansToDegrees(acos(min(1, max(-1, y))))
     }
 
     func beginOpening(in window: StudioFiles) {

@@ -202,6 +202,29 @@ import simd
         return PreparedReplay(take)
     }
 
+    @Test func responsePresetsPreserveTheObjectOrientationSetting() throws {
+        let studio = AppModel()
+        studio.install(try tiltedBox(.pi / 6), name: "Tilted box")
+        for preset in StabilizerPreset.allCases {
+            studio.apply(preset.response(for: studio.parameters))
+            #expect(studio.preset == preset && studio.parameters.fullOrientation)
+            #expect(studio.ignoredTiltDegrees == nil && studio.orientationLabel == "Full 3D")
+            let correction = try #require(studio.frame.state.centerCorrectionMM)
+            #expect(correction < 0.001)
+        }
+        studio.apply(.defaults)
+        let tilt = try #require(studio.ignoredTiltDegrees)
+        let center = try #require(studio.frame.state.centerCorrectionMM)
+        #expect(abs(tilt - 30) < 0.01 && studio.orientationLabel == "Upright")
+        #expect(studio.frame.state.correctionMM == 0)
+        #expect(abs(center - 84.72) < 0.02)
+        studio.startDemo(.rotation)
+        #expect(!studio.parameters.fullOrientation && studio.orientationLabel == "Full 3D")
+        #expect(studio.ignoredTiltDegrees == nil)
+        studio.startDemo(.blind)
+        #expect(studio.frame.state.trackingState == .temporarilyLost && studio.ignoredTiltDegrees == nil)
+    }
+
     @Test(arguments: [false, true])
     func retuningRespectsAutomaticAndManualFraming(manual: Bool) throws {
         let studio = AppModel()

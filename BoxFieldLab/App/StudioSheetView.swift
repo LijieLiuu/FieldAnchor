@@ -91,8 +91,8 @@ struct StudioSheetView: View {
             .foregroundStyle(StudioTheme.muted)
         HStack {
             ForEach(StabilizerPreset.allCases) { preset in
-                Button(preset.label) { draft = preset.parameters }
-                    .buttonStyle(StudioButton(selected: draft == preset.parameters))
+                Button(preset.label) { draft = preset.response(for: draft) }
+                    .buttonStyle(StudioButton(selected: draft == preset.response(for: draft)))
             }
             Spacer()
             Button("Reset") { draft = .defaults }
@@ -105,12 +105,12 @@ struct StudioSheetView: View {
         control("Prediction horizon", $draft.predictionLeadTime, 0...0.25, scale: 1000, unit: "ms")
         control("Anchor prediction cap", $draft.maxPredictionStepMeters, 0...StabilizerParameters.maximumCorrectionMeters, scale: 1000, unit: "mm")
         SectionTitle("Rotation and loss")
-        Toggle("Full 3D orientation for all objects", isOn: $draft.fullOrientation)
-        Text("Phones always retain tilt. Enable full orientation when tilting a box or keyboard. Upright mode rejects brief heading flips on symmetric objects.")
+        Toggle("Full 3D orientation for boxes and keyboards", isOn: $draft.fullOrientation)
+        Text("Phones always keep tilt. Upright mode rejects brief heading flips on symmetric objects. Response presets keep your orientation setting. Reset restores the defaults.")
             .font(StudioTheme.small).foregroundStyle(StudioTheme.muted)
         control("Rotation gain", $draft.yawLerpFactor, 0.01...1)
         control("Flip threshold", $draft.yawFlipThresholdRadians, 0.1...Float.pi, scale: 180 / .pi, unit: "°")
-            .disabled(draft.fullOrientation)
+            .disabled(draft.keepsTilt(for: studio.targetKind))
         control("Loss timeout", $draft.temporaryLossDuration, 0.1...2, scale: 1000, unit: "ms")
     }
 

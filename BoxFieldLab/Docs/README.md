@@ -41,6 +41,8 @@ With Xcode 27 (Swift 6.4) and visionOS 27, **Moving object** requests high-rate 
 
 **Treat rotational symmetry explicitly.** The upright prior is useful on a box or keyboard. A brief near-half-turn can be rejected while still accepting a good translation. A consistent turn can be confirmed. Phones always retain tilt. Full orientation uses a normalized quaternion difference and body-local angular rate. A forecast increment multiplies the corrected orientation on the right and is limited to 0.1 rad. Heading is omitted when projecting the forward axis into the horizontal plane is ill-conditioned. The full rotation error still has meaning there.
 
+A response preset preserves the selected orientation policy. Reset restores the default policy, and the built-in examples and evaluation rows start from their specified configurations. With the upright policy, an accepted box or keyboard pose tilted at least 10° shows a hint in the inspector. That threshold only controls the hint. In a synthetic 30° pitch of a box with its center 163.675 mm above the origin, projecting to upright preserves the origin but moves the center by 84.72 mm. This is a geometric difference from the raw transform. Hardware accuracy needs an independent reference.
+
 **Sample for the requested instant.** Let `a` be the age of the last accepted observation, `H` the prediction horizon and `L = 0.35 H`. The forecast time rises linearly until L, then eases toward H.
 
 ```text

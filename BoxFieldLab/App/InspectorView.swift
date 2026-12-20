@@ -207,14 +207,14 @@ struct InspectorView: View {
     private var filterControls: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
-                SectionTitle(studio.preset == nil ? "Custom filter" : "Filter")
+                SectionTitle((studio.preset == nil ? "Custom" : "Filter") + " · " + studio.orientationLabel)
                 Spacer()
                 Button { sheet = .tuning } label: { Label("Tune", systemImage: "slider.horizontal.3") }
                     .buttonStyle(StudioButton(compact: true))
             }
             HStack(spacing: 4) {
                 ForEach(StabilizerPreset.allCases) { preset in
-                    Button(preset.label) { studio.apply(preset.parameters) }
+                    Button(preset.label) { studio.apply(preset.response(for: studio.parameters)) }
                         .buttonStyle(StudioButton(selected: studio.preset == preset, compact: true))
                         .minimumScaleFactor(0.85)
                         .accessibilityAddTraits(studio.preset == preset ? .isSelected : [])
@@ -224,6 +224,11 @@ struct InspectorView: View {
                         studio.parameters.predictionLeadTime * 1000, studio.parameters.maxPredictionStepMeters * 1000,
                         studio.parameters.temporaryLossDuration))
                 .font(StudioTheme.small).foregroundStyle(StudioTheme.muted).lineLimit(1).minimumScaleFactor(0.85)
+            if let tilt = studio.ignoredTiltDegrees, tilt >= 10 {
+                Text(String(format: "Upright ignores %.0f° of tilt. Open Tune to keep full 3D orientation.", tilt))
+                    .foregroundStyle(StudioTheme.amber).font(StudioTheme.small)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }.disabled(studio.live.recordingActive)
     }
 

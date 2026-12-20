@@ -179,6 +179,10 @@ struct StabilizerParameters: Sendable, Equatable, Codable {
 
     static let maximumCorrectionMeters: Float = 0.2
     static let defaults = StabilizerParameters()
+
+    func keepsTilt(for kind: TrackedObjectKind?) -> Bool {
+        fullOrientation || kind == .phone
+    }
 }
 
 enum StabilizerPreset: String, CaseIterable, Identifiable, Sendable {
@@ -197,6 +201,14 @@ enum StabilizerPreset: String, CaseIterable, Identifiable, Sendable {
         case .responsive:
             return "Responsive"
         }
+    }
+
+    /// A response preset controls motion gains and timing. Changing it
+    /// shouldn't silently rotate a tilted reference back to world up.
+    func response(for current: StabilizerParameters) -> StabilizerParameters {
+        var response = parameters
+        response.fullOrientation = current.fullOrientation
+        return response
     }
 
     var parameters: StabilizerParameters {

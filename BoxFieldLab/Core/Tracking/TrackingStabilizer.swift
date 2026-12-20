@@ -286,7 +286,7 @@ struct TrackingStabilizer: Sendable {
         )
     }
 
-    private var preservesTilt: Bool { kind == .phone || parameters.fullOrientation }
+    private var preservesTilt: Bool { parameters.keepsTilt(for: kind) }
 
     /// Gains are specified at 30 Hz. Convert smoothing weights to the actual
     /// interval and raise bandwidth on coherent motion instead of amplifying jitter.
