@@ -5,6 +5,42 @@ import simd
 
 @Suite("Desktop studio transitions")
 @MainActor struct StudioTests {
+    @Test func aTuningSheetCannotChangeAReplacementTakeOrAnotherWindowsSettings() {
+        let studio = AppModel()
+        studio.startDemo(.rotation)
+        let draft = StabilizerPreset.smooth.parameters
+        let first = TuningSelection(studio)
+        studio.startDemo(.rotation)
+        #expect(first.parameters == studio.parameters)
+        #expect(!first.isCurrent(in: studio))
+        first.apply(draft, to: studio)
+        #expect(studio.parameters == .defaults)
+
+        let otherWindow = TuningSelection(studio)
+        var updated = studio.parameters
+        updated.turnModel = .sustained
+        studio.apply(updated)
+        #expect(!otherWindow.isCurrent(in: studio))
+        otherWindow.apply(draft, to: studio)
+        #expect(studio.parameters == updated && studio.replay.parameters == updated)
+    }
+
+    @Test func tuningSurvivesSeekingButStopsAtAnInputChange() {
+        let studio = AppModel()
+        studio.startDemo(.rotation)
+        let edit = TuningSelection(studio)
+        studio.seek(2.1)
+        #expect(edit.isCurrent(in: studio))
+        edit.apply(StabilizerPreset.smooth.parameters, to: studio)
+        #expect(studio.parameters == StabilizerPreset.smooth.parameters)
+        let another = TuningSelection(studio)
+        studio.select(.manualScripted)
+        #expect(!another.isCurrent(in: studio))
+        another.apply(.defaults, to: studio)
+        #expect(studio.parameters == StabilizerPreset.smooth.parameters)
+        studio.disappear()
+    }
+
     @Test func aRetainedBackgroundWindowCannotHideRecoveryOrResumePlayback() {
         let studio = AppModel()
         let a = UUID(), b = UUID()

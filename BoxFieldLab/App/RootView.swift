@@ -64,8 +64,37 @@ struct SectionTitle: View {
     }
 }
 
+/// Windows share the estimator. A draft belongs to the take, input and settings
+/// that the person was editing when they opened Tune, even during presentation.
+struct TuningSelection: Equatable {
+    private let takeID: UUID
+    private let mode: TrackingInputMode
+    let parameters: StabilizerParameters
+    #if os(visionOS)
+    private let reference: TrackedObjectKind?
+    #endif
+
+    @MainActor init(_ studio: AppModel) {
+        takeID = studio.takeID
+        mode = studio.mode
+        parameters = studio.parameters
+        #if os(visionOS)
+        reference = studio.reference
+        #endif
+    }
+
+    @MainActor func isCurrent(in studio: AppModel) -> Bool {
+        !studio.live.recordingActive && self == Self(studio)
+    }
+
+    @MainActor func apply(_ draft: StabilizerParameters, to studio: AppModel) {
+        guard isCurrent(in: studio) else { return }
+        studio.apply(draft)
+    }
+}
+
 enum StudioSheet: Identifiable {
-    case tuning, evaluation, diagnostics, export(ExportSelection), movieFrame(StereoMovieFrame), help
+    case tuning(TuningSelection), evaluation, diagnostics, export(ExportSelection), movieFrame(StereoMovieFrame), help
     case importedPhoto(ImportedPhoto)
     case time(takeID: UUID, seconds: Double)
 

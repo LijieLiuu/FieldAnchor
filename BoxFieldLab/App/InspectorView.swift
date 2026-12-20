@@ -210,7 +210,7 @@ struct InspectorView: View {
             HStack {
                 SectionTitle((studio.preset == nil ? "Custom" : "Filter") + " · " + studio.orientationLabel)
                 Spacer()
-                Button { sheet = .tuning } label: { Label("Tune", systemImage: "slider.horizontal.3") }
+                Button { sheet = .tuning(TuningSelection(studio)) } label: { Label("Tune", systemImage: "slider.horizontal.3") }
                     .buttonStyle(StudioButton(compact: true))
             }
             HStack(spacing: 4) {
@@ -256,6 +256,11 @@ struct InspectorView: View {
                         .font(StudioTheme.small).foregroundStyle(StudioTheme.muted)
                         .fixedSize(horizontal: false, vertical: true)
                 }
+            }
+            if !studio.isReplay {
+                Text("Changing the filter restarts tracking history and clears live probes and diagnostics.")
+                    .font(StudioTheme.small).foregroundStyle(StudioTheme.muted)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             if let tilt = studio.ignoredTiltDegrees, tilt >= 10 {
                 Text(String(format: "Upright ignores %.0f° of tilt. Open Tune to keep full 3D orientation.", tilt))

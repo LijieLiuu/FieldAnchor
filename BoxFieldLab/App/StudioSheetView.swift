@@ -19,9 +19,9 @@ struct StudioSheetView: View {
     private let actionSpacing: CGFloat = 8
     #endif
 
-    private var tuningActive: Bool {
-        if case .tuning = section { return true }
-        return false
+    private var edit: TuningSelection? {
+        if case let .tuning(selection) = section { return selection }
+        return nil
     }
 
     var body: some View {
@@ -51,12 +51,16 @@ struct StudioSheetView: View {
             HStack {
                 Text(section.title).font(.title2.bold())
                 Spacer()
-                Button(tuningActive ? "Cancel" : "Done") { dismiss() }
+                Button(edit != nil ? "Cancel" : "Done") { dismiss() }
                     .buttonStyle(StudioButton()).keyboardShortcut(.cancelAction)
-                if tuningActive {
-                    Button("Apply") { studio.apply(draft); dismiss() }
-                        .buttonStyle(StudioButton(prominent: true)).disabled(!draft.isValid)
-                        .keyboardShortcut(.defaultAction)
+                if let edit {
+                    Button("Apply") {
+                        edit.apply(draft, to: studio)
+                        dismiss()
+                    }
+                    .buttonStyle(StudioButton(prominent: true))
+                    .disabled(!draft.isValid || !edit.isCurrent(in: studio))
+                    .keyboardShortcut(.defaultAction)
                 }
             }
             Divider()
@@ -76,9 +80,12 @@ struct StudioSheetView: View {
             }
         }
         .onAppear {
-            draft = studio.parameters
+            if let edit { draft = edit.parameters }
             evaluatedScenario = studio.scenario ?? .hiddenStop
             if case .evaluation = section, studio.results.isEmpty { studio.evaluate() }
+        }
+        .onChange(of: edit?.isCurrent(in: studio), initial: true) { _, current in
+            if current == false { dismiss() }
         }
         .font(StudioTheme.body).buttonStyle(StudioButton())
         .padding(25).frame(width: 685, height: 584)
