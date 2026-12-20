@@ -27,6 +27,16 @@ struct StereoInspection: Sendable {
     /// the rays miss or the integer-pixel shift is too small to resolve.
     func estimatedDepth(for match: Match) -> Double? {
         guard match.disparity > 1, abs(match.verticalOffset) <= 1 else { return nil }
+        if adjustment > 0 {
+            // FieldAnchor fits visible geometry inside 0.60d...1.82d,
+            // including the grid. Its window shift is ceil-rounded to a
+            // ten-thousandth of the width at 0.60d. Allow one pixel of
+            // matching error. This is a confidence check for this rig only.
+            let width = Double(left.width)
+            let near = width * adjustment
+            let far = width * (adjustment - 0.0001) * 0.60 / 1.82
+            guard match.disparity >= far - 1, match.disparity <= near + 1 else { return nil }
+        }
         return focalPixels * baselineMeters / match.disparity
     }
 

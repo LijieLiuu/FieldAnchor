@@ -59,7 +59,7 @@ import Foundation
         let encoded = DispatchTime.now().uptimeNanoseconds
         let pair = try await StereoInspection.analyze(data)
         let analyzed = DispatchTime.now().uptimeNanoseconds
-        let camera = StageCamera(movie: replay, fps: TakeMovie.fps, including: frame.time)
+        let camera = StageCamera(movie: replay, including: frame.time)
         let size = CGSize(width: width, height: width * 9 / 16)
         let left = camera.projection(in: size, eye: .left)
         let right = camera.projection(in: size, eye: .right)

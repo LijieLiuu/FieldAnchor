@@ -43,7 +43,7 @@ struct GeometryTests {
             let take = try SpatialTake(source: .arkit, kind: kind, center: [0, 0.08, 0], extent: extent,
                                        parameters: .defaults, frames: frames)
             let replay = PreparedReplay(take)
-            let camera = StageCamera(movie: replay, fps: 30, captions: captions, including: 1)
+            let camera = StageCamera(movie: replay, captions: captions, including: 1)
             for eye in [StageCamera.Eye.left, .right] {
                 let view = camera.projection(in: size, eye: eye)
                 var minimumX = CGFloat.infinity
@@ -80,11 +80,11 @@ struct GeometryTests {
         let noisy = try replay(spike: 0.5)
         #expect(noisy.sample(at: 0.5).decision == .outlier)
         for t: Double? in [nil, 0.5] {
-            #expect(StageCamera(movie: noisy, fps: 30, including: t) == StageCamera(movie: control, fps: 30, including: t))
+            #expect(StageCamera(movie: noisy, including: t) == StageCamera(movie: control, including: t))
         }
         // The annotated movie and editor still have to show the outlier.
-        #expect(StageCamera(movie: noisy, fps: 30, captions: true).distance >
-                StageCamera(movie: control, fps: 30, captions: true).distance)
+        #expect(StageCamera(movie: noisy, captions: true).distance >
+                StageCamera(movie: control, captions: true).distance)
         #expect(StageCamera(preview: noisy).distance > StageCamera(preview: control).distance)
     }
 

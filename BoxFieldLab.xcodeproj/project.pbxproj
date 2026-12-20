@@ -7,6 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		CE9468A15BA78A3C326CB766 /* MovieFrameTime.swift in Sources */ = {isa = PBXBuildFile; fileRef = 765126A8E955ECDD73267488 /* MovieFrameTime.swift */; };
 		C5F96C6B4FA260C6F41BC04B /* MovieFrame.swift in Sources */ = {isa = PBXBuildFile; fileRef = AD1FC062C6EBB819774938DF /* MovieFrame.swift */; };
 		1CF6A2B0C1D71E18AB472776 /* StereoInspection.swift in Sources */ = {isa = PBXBuildFile; fileRef = 844AB48E45578DDF142A7ADC /* StereoInspection.swift */; };
 		0F60993362212D831C1AE853 /* StereoView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BEAE9357367B8601C39D4AB3 /* StereoView.swift */; };
@@ -45,6 +46,7 @@
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
+		765126A8E955ECDD73267488 /* MovieFrameTime.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MovieFrameTime.swift; sourceTree = "<group>"; };
 		AD1FC062C6EBB819774938DF /* MovieFrame.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MovieFrame.swift; sourceTree = "<group>"; };
 		844AB48E45578DDF142A7ADC /* StereoInspection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StereoInspection.swift; sourceTree = "<group>"; };
 		BEAE9357367B8601C39D4AB3 /* StereoView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StereoView.swift; sourceTree = "<group>"; };
@@ -167,6 +169,7 @@
 		A40000010000000000000006 /* Rendering */ = {
 			isa = PBXGroup;
 			children = (
+				765126A8E955ECDD73267488 /* MovieFrameTime.swift */,
 				AD1FC062C6EBB819774938DF /* MovieFrame.swift */,
 				844AB48E45578DDF142A7ADC /* StereoInspection.swift */,
 				357FBADE45B925417F35E3AF /* SpatialPhoto.swift */,
@@ -285,6 +288,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				CE9468A15BA78A3C326CB766 /* MovieFrameTime.swift in Sources */,
 				C5F96C6B4FA260C6F41BC04B /* MovieFrame.swift in Sources */,
 				1CF6A2B0C1D71E18AB472776 /* StereoInspection.swift in Sources */,
 				0F60993362212D831C1AE853 /* StereoView.swift in Sources */,

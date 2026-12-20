@@ -52,8 +52,8 @@ struct MediaIntegrationTests {
     @Test func roundedImageBoundariesCoverTheEntireMinute() {
         for i in 1..<1800 {
             let us = Int((Double(i) * 1_000_000 / 30).rounded())
-            let before = TakeMovie.seekTime(for: Double(us - 1) / 1_000_000, duration: 60)
-            let at = TakeMovie.seekTime(for: Double(us) / 1_000_000, duration: 60)
+            let before = MovieFrameTime.seekTime(for: Double(us - 1) / 1_000_000, duration: 60)
+            let at = MovieFrameTime.seekTime(for: Double(us) / 1_000_000, duration: 60)
             #expect(before.value == Int64(i * 2000 - 1))
             #expect(at.value == Int64(i * 2000))
         }

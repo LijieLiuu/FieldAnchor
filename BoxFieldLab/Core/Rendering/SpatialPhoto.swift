@@ -28,7 +28,7 @@ enum SpatialPhoto {
             throw Problem.pose
         }
         guard isSupported else { throw Problem.unavailable }
-        let camera = StageCamera(movie: replay, fps: TakeMovie.fps, including: time)
+        let camera = StageCamera(movie: replay, including: time)
         let size = CGSize(width: width, height: width * 9 / 16)
         let data = NSMutableData()
         let primary = [kCGImagePropertyPrimaryImage: 0] as CFDictionary

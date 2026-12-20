@@ -122,7 +122,7 @@ struct MakeDemo {
                 generator.requestedTimeToleranceAfter = .zero
                 let times = scenario?.cues.map(\.time) ?? [0.0, 30.0, 59.95]
                 for (i, cue) in times.enumerated() {
-                    let time = TakeMovie.seekTime(for: cue, duration: take.duration).convertScale(30, method: .roundTowardNegativeInfinity)
+                    let time = MovieFrameTime(at: cue, duration: take.duration).pts
                     let sample = try await generator.image(at: time)
                     let name = url("-\(i+1).png")
                     guard let destination = CGImageDestinationCreateWithURL(name as CFURL, UTType.png.identifier as CFString, 1, nil) else {

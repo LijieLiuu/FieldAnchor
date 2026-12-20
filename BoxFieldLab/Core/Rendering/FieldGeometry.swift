@@ -103,12 +103,10 @@ struct StageCamera: Sendable, Equatable {
 
     /// Fit every encoded instant in both eyes before locking stereo metadata.
     /// This is presentation-only and never feeds the estimator.
-    init(movie replay: PreparedReplay, fps: Int32, captions: Bool = false, including instant: Double? = nil) {
-        let rate = Double(max(1, fps))
+    init(movie replay: PreparedReplay, captions: Bool = false, including instant: Double? = nil) {
         let width = replay.take.extent.max()
-        let times = (0..<Int(ceil(replay.duration * rate))).lazy.map {
-            (Double($0) / rate * 1_000_000).rounded() / 1_000_000
-        }
+        let count = MovieFrameTime.frameCount(until: MovieFrameTime.timestamp(replay.duration))
+        let times = (0..<count).lazy.map { MovieFrameTime.poseTime(for: $0) }
         var cursor = 0
         if !captions {
             // Clean stereo never draws the raw or reference pose. A single

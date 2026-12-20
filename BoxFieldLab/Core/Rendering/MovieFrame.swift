@@ -2,28 +2,12 @@ import AVFoundation
 import CoreImage
 import VideoToolbox
 
-/// The authored image containing an exact pose time. This does not measure
-/// when AVPlayer or the display actually presented the image.
-struct MovieFrameTime: Equatable, Sendable {
-    let index: Int
-    let count: Int
-    let time: Double
-    var pts: CMTime { CMTime(value: Int64(index), timescale: TakeMovie.fps) }
-    // The author rounded each presentation sample to the nearest take tick.
-    var poseSampleTime: Double { (pts.seconds * 1_000_000).rounded() / 1_000_000 }
-    var offsetMS: Double { max(0, time - poseSampleTime) * 1_000 }
-
-    init(at time: Double, duration: Double) {
-        self.time = min(duration, max(0, time))
-        let seek = TakeMovie.seekTime(for: self.time, duration: duration)
-        index = Int(seek.convertScale(TakeMovie.fps, method: .roundTowardNegativeInfinity).value)
-        count = Int(TakeMovie.timestamp(duration).convertScale(TakeMovie.fps, method: .roundTowardPositiveInfinity).value)
-    }
-}
-
 /// Retain the local file grant, not the AVPlayer. A different window can
 /// close the movie or change the reconstruction while this frame is inspected.
 struct StereoMovieFrame: Sendable {
+    // CIContext is thread-safe and caches command queues and compiled kernels.
+    private static let context = CIContext(options: [.cacheIntermediates: false])
+
     enum Problem: String, LocalizedError {
         case decoder = "This device cannot decode both eyes of an MV-HEVC movie."
         case changed = "The movie changed since it was opened. Reopen it to inspect this frame."
@@ -61,7 +45,7 @@ struct StereoMovieFrame: Sendable {
         // Decode just the requested presentation interval. The decoder may
         // need earlier reference images from the same group of pictures.
         let pts = timing.pts
-        let end = min(pts + CMTime(value: 1, timescale: TakeMovie.fps), TakeMovie.timestamp(take.duration))
+        let end = min(pts + CMTime(value: 1, timescale: MovieFrameTime.fps), MovieFrameTime.timestamp(take.duration))
         reader.timeRange = CMTimeRange(start: pts, end: end)
         let settings: [String: Any] = [
             kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
@@ -79,7 +63,6 @@ struct StereoMovieFrame: Sendable {
         try Task.checkCancellation()
 
         let width = Int(description.dimensions.width), height = Int(description.dimensions.height)
-        let context = CIContext(options: [.cacheIntermediates: false])
         guard let rgb = CGColorSpace(name: CGColorSpace.sRGB) else { throw Problem.frame }
         func image(left: Bool) throws -> CGImage {
             try Task.checkCancellation()
@@ -92,7 +75,7 @@ struct StereoMovieFrame: Sendable {
             return try surface.withUnsafeBuffer { raw in
                 let frame = CIImage(cvPixelBuffer: raw)
                 guard frame.extent == CGRect(x: 0, y: 0, width: width, height: height),
-                      let result = context.createCGImage(frame, from: frame.extent, format: .RGBA8,
+                      let result = Self.context.createCGImage(frame, from: frame.extent, format: .RGBA8,
                                                          colorSpace: rgb, deferred: false)
                 else { throw Problem.frame }
                 return result

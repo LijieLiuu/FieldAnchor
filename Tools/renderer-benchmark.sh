@@ -17,6 +17,6 @@ xcrun swiftc -swift-version 6 -target "$(uname -m)-apple-macos15.0" -O -whole-mo
     -module-cache-path "$scratch/modules" \
     BoxFieldLab/Core/Utilities/TransformMath.swift \
     BoxFieldLab/Core/Tracking/{TrackedObjectModels,TrackingStabilizer,SpatialTake,Replay,ReplayAnalysis,Simulation}.swift \
-    BoxFieldLab/Core/Rendering/{FieldGeometry,StagePainter,FieldRenderer}.swift \
+    BoxFieldLab/Core/Rendering/{MovieFrameTime,FieldGeometry,StagePainter,FieldRenderer}.swift \
     "$scratch/Archived.swift" Tools/RendererBenchmark.swift -o "$scratch/compare"
 "$scratch/compare"

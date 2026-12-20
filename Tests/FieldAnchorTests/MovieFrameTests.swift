@@ -12,6 +12,10 @@ struct MovieFrameTests {
             let before = MovieFrameTime(at: time - 1e-6, duration: 60)
             let current = MovieFrameTime(at: time, duration: 60)
             #expect(before.index == index - 1 && before.offsetMS > 33)
+            // Scrubbing may stop a single representable value before the
+            // arrival. Replay holds the preceding pose up to the exact tick.
+            #expect(MovieFrameTime(at: time.nextDown, duration: 60).index == index - 1)
+            #expect(MovieFrameTime(at: time.nextUp, duration: 60).index == index)
             #expect(current.index == index && current.offsetMS == 0)
             #expect(current.count == 1800 && current.poseSampleTime == time)
         }
@@ -25,6 +29,25 @@ struct MovieFrameTests {
         #expect(exact.count == 3 && exact.index == 2)
         #expect(tail.count == 4 && tail.index == 3)
         #expect(abs(tail.offsetMS - 0.009) < 1e-8)
+    }
+
+    @Test func aRoundedAwayPoseDoesNotMoveTheCamera() throws {
+        func replay(end: Int, motion: Float) throws -> PreparedReplay {
+            let start = SpatialTake.Pose(position: .zero, rotation: [0, 0, 0, 1])
+            let moved = SpatialTake.Pose(position: [0, motion, 0], rotation: start.rotation)
+            return PreparedReplay(try SpatialTake(source: .arkit, kind: .box, center: [0, 0.05, 0],
+                extent: [0.15, 0.1, 0.15], parameters: .defaults, frames: [
+                    .init(timeUs: 0, event: .pose, observation: start, reference: nil),
+                    .init(timeUs: 100_000, event: .pose, observation: moved, reference: nil),
+                    .init(timeUs: end, event: .end, observation: nil, reference: nil)
+                ]))
+        }
+        let still = try replay(end: 100_008, motion: 0)
+        let rounded = try replay(end: 100_008, motion: 0.04)
+        let lastTick = try replay(end: 100_009, motion: 0.04)
+        #expect(StageCamera(movie: still) == StageCamera(movie: rounded))
+        #expect(StageCamera(movie: still) != StageCamera(movie: lastTick))
+        #expect(StageCamera(movie: rounded, including: 0.1) == StageCamera(movie: lastTick))
     }
 
     @Test @MainActor func frameSelectionKeepsTheOriginalTakeAfterRetuningOrSwitchingWindows() throws {

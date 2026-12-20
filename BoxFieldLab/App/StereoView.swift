@@ -211,9 +211,11 @@ struct StereoView: View {
                         if let z = pair.estimatedDepth(for: match) {
                             Text(String(format: "Estimated render depth   %.2f m", z))
                         } else {
-                            Text(abs(match.verticalOffset) > 1 ? "Depth uncertain · vertical mismatch" :
-                                    "Depth uncertain · weak disparity")
-                                .foregroundStyle(StudioTheme.amber)
+                            Group {
+                                if abs(match.verticalOffset) > 1 { Text("Depth uncertain · vertical mismatch") }
+                                else if match.disparity <= 1 { Text("Depth uncertain · weak disparity") }
+                                else { Text("Depth uncertain · outside scene") }
+                            }.foregroundStyle(StudioTheme.amber)
                         }
                     }.font(StudioTheme.mono)
                     Text(String(format: "Median Δx   %.1f px       P95 |Δy|   %.1f px", median, p95))

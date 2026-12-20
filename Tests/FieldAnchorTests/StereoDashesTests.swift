@@ -16,7 +16,7 @@ struct StereoDashesTests {
     @Test(arguments: [TrackingScenario.yawFlipStress, .hiddenStop, .phoneLift])
     func everyDashEndpointCorrespondsAcrossEyes(_ scenario: TrackingScenario) throws {
         let replay = PreparedReplay(try scenario.makeTake())
-        let camera = StageCamera(movie: replay, fps: TakeMovie.fps)
+        let camera = StageCamera(movie: replay)
         let size = CGSize(width: 1280, height: 720)
         let corners: [SIMD3<Float>] = [
             [-1,-1,-1], [1,-1,-1], [1,1,-1], [-1,1,-1],

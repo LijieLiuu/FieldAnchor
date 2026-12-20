@@ -27,29 +27,8 @@ struct TakeMovie: Sendable {
     private static func key(for take: SpatialTake) -> String {
         take.version == 1 ? metadataKey : dualClockKey
     }
-    static let fps: Int32 = 30
-    static let timeScale: Int32 = 60_000
     private static let baselineMicrometers = UInt32((StageCamera.baselineMeters * 1_000_000).rounded())
     private static let fieldOfViewMillidegrees = UInt32((StageCamera.horizontalFOV * 1_000).rounded())
-
-    /// Both the author and player convert from the take's microsecond clock
-    /// using the same rounding rule. CMTime(seconds:) can truncate a frame edge.
-    static func timestamp(_ seconds: Double) -> CMTime {
-        let microseconds = CMTime(value: Int64((seconds * 1_000_000).rounded()), timescale: 1_000_000)
-        return CMTimeConvertScale(microseconds, timescale: timeScale, method: .roundHalfAwayFromZero)
-    }
-    /// The first authored PTS at or after a sensor event can be up to one
-    /// frame away. Constrain a seek to the image containing the event so a
-    /// rounded 60 kHz seek never leaks the next image before its pose.
-    static func seekTime(for seconds: Double, duration: Double) -> CMTime {
-        let t = min(max(0, seconds), duration)
-        let us = Int64((t * 1_000_000).nextUp.rounded(.down))
-        // The renderer samples frame i at round(i / fps * 1e6) microseconds.
-        let index = (2 * us + 1) * Int64(fps) / 2_000_000
-        let lastTick = (index + 1) * Int64(timeScale / fps) - 1
-        let tick = min(timestamp(t).value, lastTick, timestamp(duration).value - 1)
-        return CMTime(value: max(0, tick), timescale: timeScale)
-    }
 
     static let maximumFileBytes = 180 * 1024 * 1024
     let replay: PreparedReplay
@@ -82,9 +61,9 @@ struct TakeMovie: Sendable {
               cursor.stepInPresentationOrder(byCount: -1) == 0 else { return false }
         // The validated take bounds this to 1,800 samples, including a
         // final image that may be displayed for as little as one tick.
-        let count = end.convertScale(fps, method: .roundTowardPositiveInfinity).value
+        let count = MovieFrameTime.frameCount(until: end)
         for index in 0..<count {
-            guard cursor.presentationTimeStamp == CMTime(value: index, timescale: fps) else { return false }
+            guard cursor.presentationTimeStamp == CMTime(value: Int64(index), timescale: MovieFrameTime.fps) else { return false }
             let advanced = cursor.stepInPresentationOrder(byCount: 1)
             guard advanced == (index + 1 == count ? 0 : 1) else { return false }
         }
@@ -140,7 +119,7 @@ struct TakeMovie: Sendable {
         let videos = try await asset.loadTracks(withMediaType: .video)
         guard videos.count == 1, let track = videos.first else { throw MovieProblem.unsupported }
         let range = try await track.load(.timeRange)
-        let end = timestamp(take.duration)
+        let end = MovieFrameTime.timestamp(take.duration)
         try Task.checkCancellation()
         guard take.duration >= 0.1, range.start == .zero, duration == end, range.duration == end,
               hasExpectedCadence(track, end: end) else { throw MovieProblem.duration }
@@ -171,8 +150,8 @@ struct TakeMovie: Sendable {
 
     private func settings(camera: StageCamera) -> [String: Any] {
         var compression: [String: Any] = [
-            AVVideoExpectedSourceFrameRateKey: Self.fps,
-            AVVideoMaxKeyFrameIntervalKey: Self.fps,
+            AVVideoExpectedSourceFrameRateKey: MovieFrameTime.fps,
+            AVVideoMaxKeyFrameIntervalKey: MovieFrameTime.fps,
             AVVideoAverageBitRateKey: format == .spatial ? 10_000_000 : 6_000_000
         ]
         if format == .spatial {
@@ -272,12 +251,12 @@ struct TakeMovie: Sendable {
             }
         }
         writer.metadata = [metadata]
-        writer.movieTimeScale = Self.timeScale
-        let camera = StageCamera(movie: replay, fps: Self.fps, captions: format == .standard)
+        writer.movieTimeScale = MovieFrameTime.timeScale
+        let camera = StageCamera(movie: replay, captions: format == .standard)
         let settings = settings(camera: camera)
         guard writer.canApply(outputSettings: settings, forMediaType: .video) else { throw MovieProblem.writer }
         let input = AVAssetWriterInput(mediaType: .video, outputSettings: settings)
-        input.mediaTimeScale = Self.timeScale
+        input.mediaTimeScale = MovieFrameTime.timeScale
         guard writer.canAdd(input) else { throw MovieProblem.writer }
         var attributes = CVPixelBufferCreationAttributes(pixelFormatType: .init(rawValue: kCVPixelFormatType_32BGRA),
                                                          size: .init(width: width, height: height))
@@ -287,16 +266,16 @@ struct TakeMovie: Sendable {
         try writer.start()
         writer.startSession(atSourceTime: .zero)
         guard let pool = mono?.pixelBufferPool ?? stereo?.pixelBufferPool else { throw MovieProblem.pixels }
-        let endTime = Self.timestamp(take.duration)
-        let frames = Int(CMTimeConvertScale(endTime, timescale: Self.fps,
-                                            method: .roundTowardPositiveInfinity).value)
+        let endTime = MovieFrameTime.timestamp(take.duration)
+        let frames = MovieFrameTime.frameCount(until: endTime)
         // The floor grid has stereo disparity. Each eye reuses its own image.
         let primary = StagePainter.Backdrop()
         let right = StagePainter.Backdrop()
+        var cursor = 0
         for i in 0..<frames {
             try Task.checkCancellation()
-            let pts = CMTime(value: Int64(i), timescale: Self.fps)
-            let frame = replay.sample(at: (pts.seconds * 1_000_000).rounded() / 1_000_000)
+            let pts = CMTime(value: Int64(i), timescale: MovieFrameTime.fps)
+            let frame = replay.sample(at: MovieFrameTime.poseTime(for: i), cursor: &cursor)
             if let mono {
                 let pixels = try autoreleasepool {
                     try render(frame, camera: camera, eye: .center, backdrop: primary, pool: pool)

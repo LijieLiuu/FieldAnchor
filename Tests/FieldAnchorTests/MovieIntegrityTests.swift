@@ -162,7 +162,7 @@ struct MovieIntegrityTests {
     @Test(.enabled(if: VTIsStereoMVHEVCEncodeSupported(), "Requires spatial MV-HEVC encoding"))
     func checksCameraValuesBeforeStereoPlayback() async throws {
         let replay = PreparedReplay(try fixture())
-        let adjustment = StageCamera(movie: replay, fps: 30).disparityAdjustment
+        let adjustment = StageCamera(movie: replay).disparityAdjustment
         let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".mov")
         defer { try? FileManager.default.removeItem(at: url) }
         try await TakeMovie(replay, format: .spatial, width: 640).write(to: url)

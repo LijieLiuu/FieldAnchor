@@ -49,7 +49,7 @@ struct SpatialPhotoTests {
         #expect(group[kCGImagePropertyGroupImageIndexLeft] as? Int == 0)
         #expect(group[kCGImagePropertyGroupImageIndexRight] as? Int == 1)
         let adjustment = try #require(group[kCGImagePropertyGroupImageDisparityAdjustment] as? Int)
-        let rig = StageCamera(movie: replay, fps: TakeMovie.fps, including: t)
+        let rig = StageCamera(movie: replay, including: t)
         #expect(adjustment > 0 && adjustment == Int(rig.disparityAdjustment))
 
         var centers: [CGPoint] = []

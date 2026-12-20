@@ -21,7 +21,7 @@ import Foundation
             ("left_eye", movie, 1, .left),
             ("right_eye", movie, 1, .right)
         ] {
-            let camera = eye == .center ? StageCamera(preview: replay) : StageCamera(movie: replay, fps: 30)
+            let camera = eye == .center ? StageCamera(preview: replay) : StageCamera(movie: replay)
             let w = Int(size.width * scale)
             let h = Int(size.height * scale)
             func surface() -> CGContext {

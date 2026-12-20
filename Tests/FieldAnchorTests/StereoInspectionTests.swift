@@ -116,6 +116,21 @@ struct StereoInspectionTests {
         #expect(bad.verticalP95 == 3 && bad.medianDisparity == 4)
     }
 
+    @Test func withholdsImplausibleDepthWithoutChangingMeasuredShifts() throws {
+        let image = try #require(CGContext(data: nil, width: 1920, height: 16, bitsPerComponent: 8,
+                                          bytesPerRow: 1920, space: CGColorSpaceCreateDeviceGray(),
+                                          bitmapInfo: 0)?.makeImage())
+        // Intersect a feature on the wrong field line. Bidirectional
+        // matching can still return a small vertical residual.
+        let matches = [6.0, 11, 20, 35, 36].map {
+            StereoInspection.Match(leftPoint: .init(x: 100, y: 8), rightPoint: .init(x: 100 - $0, y: 7))
+        }
+        let pair = StereoInspection(left: image, right: image, matches: matches, focalPixels: 1884,
+                                    baselineMeters: 0.012, adjustment: 0.0178)
+        #expect(pair.matches.map { pair.estimatedDepth(for: $0) != nil } == [false, true, true, true, false])
+        #expect(pair.matches.count == 5 && pair.medianDisparity == 20 && pair.verticalP95 == 1)
+    }
+
     @Test func validatesInputAndHonorsCancellation() async {
         await #expect(throws: StereoInspection.Problem.invalid) {
             try await StereoInspection.analyze(Data())
@@ -135,7 +150,7 @@ struct StereoInspectionTests {
         let result = try await StereoInspection.analyze(data)
         #expect(result.left.width == 640 && result.right.width == 640)
         #expect(result.left.height == 360 && result.right.height == 360)
-        let rig = StageCamera(movie: replay, fps: TakeMovie.fps, including: t)
+        let rig = StageCamera(movie: replay, including: t)
         let view = rig.projection(in: CGSize(width: 640, height: 360))
         #expect(abs(result.focalPixels - Double(view.focal)) < 0.001)
         #expect(abs(result.baselineMeters - 0.012) < 1e-6)

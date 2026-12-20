@@ -38,7 +38,7 @@ struct MovieTests {
         if format == .spatial {
             #expect(info[kCMFormatDescriptionExtension_StereoCameraBaseline as String] as? Int == 12_000)
             #expect(info[kCMFormatDescriptionExtension_HorizontalFieldOfView as String] as? Int == 54_000)
-            let rig = StageCamera(movie: replay, fps: TakeMovie.fps)
+            let rig = StageCamera(movie: replay)
             #expect(info[kCMFormatDescriptionExtension_HorizontalDisparityAdjustment as String] as? Int32 == rig.disparityAdjustment)
         }
         if format == .standard || VTIsStereoMVHEVCDecodeSupported() {

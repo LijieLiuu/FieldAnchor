@@ -111,7 +111,7 @@ final class MoviePlayback {
     private var reachedEnd: Bool {
         if let event = target ?? heldTime { return event >= duration }
         let current = player.currentTime()
-        return current.isNumeric && current >= TakeMovie.timestamp(duration)
+        return current.isNumeric && current >= MovieFrameTime.timestamp(duration)
     }
 
     func play() {
@@ -143,7 +143,7 @@ final class MoviePlayback {
         chase = Task { [weak self] in
             while let self, let desired = self.target, !Task.isCancelled {
                 self.issuedSeeks += 1
-                let value = TakeMovie.seekTime(for: desired, duration: self.duration)
+                let value = MovieFrameTime.seekTime(for: desired, duration: self.duration)
                 let finished = await self.player.seek(to: value, toleranceBefore: .zero, toleranceAfter: .zero)
                 guard !self.closed, !Task.isCancelled else { return }
                 if self.target != desired { continue }

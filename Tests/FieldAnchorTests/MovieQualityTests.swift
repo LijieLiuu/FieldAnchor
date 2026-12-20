@@ -83,7 +83,7 @@ struct MovieQualityTests {
         let expected = try surface()
         expected.translateBy(x: 0, y: CGFloat(height))
         expected.scaleBy(x: 1, y: -1)
-        let camera = StageCamera(movie: replay, fps: 30, captions: format == .standard)
+        let camera = StageCamera(movie: replay, captions: format == .standard)
         let painter = StagePainter(expected, size: size, camera: camera,
                                    eye: format == .standard ? .center : .left,
                                    frame: replay.sample(at: 0), parameters: replay.parameters,
