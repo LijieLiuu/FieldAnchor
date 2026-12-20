@@ -4,7 +4,7 @@
 
 A useful estimator should reduce jitter while preserving registration as reports arrive late. It also needs to fail predictably. On a synthetic moving target, stale input was often the largest source of error. During a long occlusion the biggest uncertainty was whether the target had stopped. Try **⌘2** and **⌘1** to see both cases.
 
-These measurements use an Apple M2 Pro Mac, macOS 26.7.3, Xcode 27.3 and Swift 6.4.4. Motion inputs are synthetic. The [CSV snapshots](Measurements) for tracking, rendering and photo quality use the estimator and rendering code at `44ef3eb`. The studio comparison uses the Mac model at `ee33b3f`. The mesh study uses the shipped reference geometry and the tool at `d1fa164`. The movie and stress checks below also ran at `1e8e198`. Re-run for the exact revision and machine you care about. Physical registration, motion-to-photon latency, frame rate, power and comfort need [separate device measurements](HARDWARE_VALIDATION_CHECKLIST.md).
+These measurements use an Apple M2 Pro Mac, macOS 26.7.3, Xcode 27.3 and Swift 6.4.4. Motion inputs are synthetic. The [CSV snapshots](Measurements) for tracking and rendering use the estimator and rendering code at `44ef3eb`. The photo and studio comparisons use `b898d1a`. The mesh study uses the shipped reference geometry and the tool at `d1fa164`. The movie and stress checks below also ran at `1e8e198`. Re-run for the exact revision and machine you care about. Physical registration, motion-to-photon latency, frame rate, power and comfort need [separate device measurements](HARDWARE_VALIDATION_CHECKLIST.md).
 
 ## Reproduce
 
@@ -152,14 +152,22 @@ The filter costs more per observation. Median time over twelve batches of 10,000
 
 | Input | Horizon | Step cap | Full preset | Prepared install |
 | --- | ---: | ---: | ---: | ---: |
-| Hidden stop from file, 241 events | 0.437 → 0.344 | 0.405 → 0.331 | 0.417 → 0.423 | 0.043 → 0.031 |
-| Smooth box | 10.775 → 7.634 | 10.924 → 7.841 | 11.031 → 11.296 | 1.044 → 0.703 |
-| Generated phone without reference | 7.886 → 4.409 | 8.146 → 4.730 | 8.161 → 8.568 | 0.983 → 0.738 |
-| Synthetic phone with reference | 11.914 → 8.851 | 12.125 → 8.988 | 12.302 → 12.546 | 1.257 → 0.945 |
+| Hidden stop from file, 241 events | 0.434 → 0.357 | 0.404 → 0.337 | 0.403 → 0.413 | 0.053 → 0.038 |
+| Smooth box | 10.355 → 5.328 | 10.360 → 5.449 | 10.361 → 8.742 | 1.018 → 0.687 |
+| Generated phone without reference | 7.575 → 3.586 | 7.647 → 3.679 | 7.644 → 7.124 | 0.948 → 0.712 |
+| Synthetic phone with reference | 11.404 → 5.960 | 11.439 → 6.081 | 11.430 → 9.495 | 1.212 → 0.916 |
 
 The last three fixtures contain 8,192 events over 60 s. The first follows the [stress generator](../../Tools/MakeDemo.swift), the second adds a fixed 17 ms delay and the last has delivery jitter and full 3D motion. Two optimized binaries ran in alternating order, original then revised, revised then original. Each cell averages two medians of 31 operations after three warmups, with the simulator closed. All 36 operation and camera combinations matched checksums over four passes. The harness separately checks framing and selected poses. Results exclude SwiftUI drawing, movie decoding, ARKit and display latency.
 
-A first implementation copied and reconfigured every checkpoint, adding about 0.2 ms and 4,980,736 bytes of payload per full array. Sharing the array avoids this cost. In a separate parity check, 117 chained retunes matched reconstruction from scratch at 969,876 sampled states. The revised random seek medians averaged below 0.7 μs per jump in 512-jump batches. A full preset still rebuilds the motion history. With automatic refitting, the synthetic phone's full preset time increased 2%. With manual framing it fell from 12.330 to 11.612 ms. Both can exceed an 11.1 ms interval. [Retune tests](../../Tests/FieldAnchorTests/ReplayTests.swift) cover exact event boundaries, intermediate poses, framing and preservation of the original snapshot.
+A first implementation copied and reconfigured every checkpoint, adding about 0.2 ms and 4,980,736 bytes of payload per full array. Sharing the array avoids this cost. In a separate parity check, 117 chained retunes matched reconstruction from scratch at 969,876 sampled states. The revised random seek medians averaged below 0.7 μs per jump in 512-jump batches. A full preset still rebuilds the motion history. With automatic refitting, the two revised synthetic phone runs measured P95 of 9.698 and 9.700 ms. These model timings leave little headroom for drawing in an 11.1 ms interval. The short example's preset edit became slightly slower. [Retune tests](../../Tests/FieldAnchorTests/ReplayTests.swift) cover exact event boundaries, intermediate poses, framing and preservation of the original snapshot.
+
+### Why four groups?
+
+An [intermediate build](https://github.com/LijieLiuu/FieldAnchor/blob/e29fd582184f6391c0277f50fa056978c1f15dc0/BoxFieldLab/Docs/Measurements/studio.csv) sped up display edits, but auto-framing added about 2% to a full synthetic phone preset edit. Profiling identified repeated independent statistics over the same immutable samples. Each statistic sorts values before accumulating. Keeping the existing summation order preserves its floating-point behavior.
+
+In a separate comparison of the same model with sequential, four-group and eleven-way statistics, we ran the three optimized binaries in both orders after warmup. The full synthetic phone edit took 11.866, 9.466 and 9.370 ms respectively. Over the complete benchmark process, user plus system CPU time increased by 2.4% with four groups and 6.7% with eleven. We chose four. Headset power requires separate measurements. Below 2,048 display samples the same computations run inline. No extra work is scheduled during live tracking.
+
+Across 540 generated reports the four-group variant reproduced all summary, waveform and marker comparisons from the sequential implementation, covering 628,036 grid points and 1,068,368 waveform points. The [cutoff test](../../Tests/FieldAnchorTests/AnalysisConcurrencyTests.swift) independently calculates all 11 distributions for 2,047, 2,048 and 2,049 samples. A separate ThreadSanitizer run of 88 concurrent analyses reported no race in that workload.
 
 ### Checking profiler visibility
 
@@ -167,9 +175,11 @@ An optimized offscreen Mac run with synthetic takes and a reopened movie produce
 
 ## Decoded media
 
-[Spatial photos](Measurements/stereo.csv) cover the ten takes at fixed instants, cues and fades, at widths 320, 640 and 1920. Of 228 requests, nine were correctly refused with no visible pose. Of 219 encoded pairs, 197 produced matches. The remaining 22 were fading. There were no nonpositive shifts. **3,975 of 4,071 matches** had absolute vertical residual at most one pixel. All 96 larger residuals occurred at 1920 wide, where 1,722 of 1,818 were within one pixel. The maximum analytic center reprojection residual was under 0.000085 px. This checks the virtual camera math. It says nothing about match correctness on repeated lines.
+[Spatial photos](Measurements/stereo.csv) cover the ten takes at fixed instants, cues and fades, at widths 320, 640 and 1920. Of 231 requests, nine had no visible pose and three fell below the still-only opacity threshold. Of 219 encoded pairs, 197 produced matches. The remaining 22 were fading. Twenty-one had no qualifying texture and one had candidates but no accepted match. The [coverage check](MEDIA.md#what-the-orange-rings-measure) kept **4,071 of 5,882 attempted patches**. There were no nonpositive shifts. **3,975 of 4,071 matches** had absolute vertical residual at most one pixel. All 96 larger residuals occurred at 1920 wide, where 1,722 of 1,818 were within one pixel. The maximum analytic center reprojection residual was under 0.000085 px. This checks the virtual camera math. It says nothing about match correctness on repeated lines.
 
-At 1920 × 1080 the 73 encodes averaged 640,944 bytes. Median encoding and inspection times were 89.15 and 48.73 ms. Pool squared error across decoded left and right sRGB luma values before taking the logarithm. PSNR was 53.69 dB overall and 47.83 dB on pixels with source luma ≥ 128. Reporting the bright subset limits the influence of the dark background.
+At 1920 × 1080 the 73 encodes averaged 640,944 bytes. Median encoding and inspection times were 86.77 and 48.80 ms. Pool squared error across decoded left and right sRGB luma values before taking the logarithm. PSNR was 53.69 dB overall and 47.83 dB on pixels with source luma ≥ 128. Reporting the bright subset limits the influence of the dark background.
+
+At 4.216666 s in Hidden stop the floating-point estimate still had positive opacity. Both 1920 × 1080 eye buffers were already identical to the empty scene at 4.216667 s. At 4.183333 s a full-strength stroke could still contribute 0.504 of one 8-bit level. Varying opacity showed why counting changed pixels after lossy encoding can mislead. At approximately 1/1,024 opacity, 9,861 left-eye pixels changed before encoding and 98,891 after decoding against the corresponding empty background. The still threshold is a display policy. It cannot guarantee a useful match or that a viewer can see a faint feature.
 
 Several development comparisons informed the defaults.
 
