@@ -102,7 +102,7 @@ struct ImmersiveTrackingView: View {
     }
 
     private func reopenControls() {
-        guard studio.space == .open, !studio.hasVisibleWindow else { return }
+        guard !studio.hasVisibleWindow, studio.space == .open || studio.space == .closing else { return }
         openWindow(id: "studio")
     }
 }

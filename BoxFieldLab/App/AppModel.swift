@@ -595,6 +595,16 @@ final class AppModel {
         if hasVisibleWindow { restartInput(resetCamera: !isReplay) }
     }
 
+    func closeSpace(using dismiss: DismissImmersiveSpaceAction) async {
+        guard hasVisibleWindow, space == .open, let owner = renderer.presentation else { return }
+        space = .closing
+        await dismiss()
+        // The last controls window can disappear during dismissal. If the
+        // system kept this scene open, leave its controls usable. Only the
+        // scene's own disappearance is authoritative for teardown.
+        if space == .closing && renderer.presentation == owner { space = .open }
+    }
+
     func uninstalled() {
         sceneInstalled = false
         space = .closed

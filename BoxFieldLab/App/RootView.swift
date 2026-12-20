@@ -269,8 +269,7 @@ private struct StudioHeader: View {
     #if os(visionOS)
     private func toggleSpace() async {
         if studio.space == .open {
-            studio.space = .closing
-            await dismissImmersiveSpace()
+            await studio.closeSpace(using: dismissImmersiveSpace)
         } else if studio.space == .closed {
             studio.space = .opening
             let result = await openImmersiveSpace(id: AppModel.immersiveSpaceID)
@@ -330,10 +329,7 @@ private struct SpaceControls: View {
                     .accessibilityValue(studio.options.showSection ? "On" : "Off")
                 Button("Inspector") { studio.compact = false }
                 Button("Exit space") {
-                    Task {
-                        studio.space = .closing
-                        await dismiss()
-                    }
+                    Task { await studio.closeSpace(using: dismiss) }
                 }
             }
             if studio.isReplay, let placement = studio.replayPlacement.label {
