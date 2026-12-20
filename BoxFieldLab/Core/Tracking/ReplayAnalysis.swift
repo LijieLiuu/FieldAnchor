@@ -63,6 +63,7 @@ struct ReplayAnalysis: Sendable {
         let angleCorrection: Float?
         let heldError: Float?
         let heldAngle: Float?
+        let poseAgeMS: Float?
     }
 
     enum Metric: String, CaseIterable {
@@ -70,9 +71,16 @@ struct ReplayAnalysis: Sendable {
         case angleError = "Angle error"
         case correction = "Position correction"
         case angleCorrection = "Angle correction"
+        case age = "Pose age"
 
         var requiresReference: Bool { self == .error || self == .angleError }
-        var unit: String { self == .angleError || self == .angleCorrection ? "°" : "mm" }
+        var unit: String {
+            switch self {
+            case .angleError, .angleCorrection: "°"
+            case .age: "ms"
+            default: "mm"
+            }
+        }
 
         func value(_ point: Point) -> Float? {
             switch self {
@@ -80,6 +88,7 @@ struct ReplayAnalysis: Sendable {
             case .angleError: point.angleError
             case .correction: point.correction
             case .angleCorrection: point.angleCorrection
+            case .age: point.poseAgeMS
             }
         }
 
@@ -97,6 +106,7 @@ struct ReplayAnalysis: Sendable {
             case .angleError: analysis.angularError.peak
             case .correction: analysis.correction.peak
             case .angleCorrection: analysis.angleCorrection.peak
+            case .age: analysis.poseAgeMS.peak
             }
             let baseline: Float? = switch self {
             case .error: max(analysis.heldTracked.peak ?? 0, analysis.heldGap.peak ?? 0)
@@ -122,6 +132,8 @@ struct ReplayAnalysis: Sendable {
     let heldTracked: Statistics
     let heldGap: Statistics
     let heldAngle: Statistics
+    let poseAgeMS: Statistics
+    let deliveryOffsetMS: Statistics
     let correction: Statistics
     let angleCorrection: Statistics
     let yawCorrection: Statistics
@@ -184,7 +196,8 @@ struct ReplayAnalysis: Sendable {
             if let angle = frame.state.yawCorrectionDegrees { yaw.append(angle) }
             points.append(.init(time: time, state: state, correction: frame.state.correctionMM,
                                 error: frame.positionErrorMM, angleError: error, angleCorrection: correction,
-                                heldError: baselineMM, heldAngle: baselineAngle))
+                                heldError: baselineMM, heldAngle: baselineAngle,
+                                poseAgeMS: frame.state.hasPose ? frame.age.map { Float($0 * 1000) } : nil))
         }
         var rejects = 0
         var outliers = 0
@@ -219,6 +232,10 @@ struct ReplayAnalysis: Sendable {
         self.heldTracked = Statistics(points.compactMap { $0.state == .tracked ? $0.heldError : nil })
         self.heldGap = Statistics(points.compactMap { $0.state == .temporarilyLost ? $0.heldError : nil })
         self.heldAngle = Statistics(points.compactMap(\.heldAngle))
+        self.poseAgeMS = Statistics(points.compactMap(\.poseAgeMS))
+        self.deliveryOffsetMS = Statistics(replay.take.frames.compactMap { frame in
+            frame.deliveryOffsetUs.map { Float($0) / 1000 }
+        })
         self.correction = Statistics(points.compactMap(\.correction))
         self.angleCorrection = Statistics(corrections)
         self.yawCorrection = Statistics(yaw)
@@ -226,7 +243,9 @@ struct ReplayAnalysis: Sendable {
 
     /// CSV never represents an absent measurement or unavailable reference as zero.
     static func csv(_ replay: PreparedReplay) -> String {
-        var text = "event_us,source,event,decision,state,age_seconds,observed_x_m,observed_y_m,observed_z_m,display_x_m,display_y_m,display_z_m,correction_mm,yaw_correction_deg,angle_correction_deg,reference_error_mm,reference_angle_deg\n"
+        var text = "event_us,source,event,decision,state,age_seconds,observed_x_m,observed_y_m,observed_z_m,display_x_m,display_y_m,display_z_m,correction_mm,yaw_correction_deg,angle_correction_deg,reference_error_mm,reference_angle_deg"
+        if replay.take.timing != nil { text += ",sensor_us,delivery_offset_us,clock" }
+        text += "\n"
         func coordinates(_ point: SIMD3<Float>?) -> [String] {
             guard let point else { return ["", "", ""] }
             return [String(point.x), String(point.y), String(point.z)]
@@ -245,6 +264,9 @@ struct ReplayAnalysis: Sendable {
                     csvValue(measured ? state.yawCorrectionDegrees : nil),
                     csvValue(measured ? state.angleCorrectionDegrees : nil),
                     csvValue(frame.positionErrorMM), csvValue(frame.angularErrorDegrees)]
+            if let timing = replay.take.timing {
+                row += [csvValue(event.sensorTimeUs), csvValue(event.deliveryOffsetUs), timing.rawValue]
+            }
             text += row.joined(separator: ",") + "\n"
         }
         return text
@@ -272,6 +294,15 @@ struct ValidationResult: Identifiable, Sendable {
             problems.append("End pose missing")
         }
         switch scenario {
+        case .delayedSlide:
+            if report.gaps > 0 || report.lostCount > 0 { problems.append("Unexpected loss") }
+            if (report.observedError.rms ?? .infinity) >= (report.heldTracked.rms ?? 0) {
+                problems.append("No gain over holding delayed observations")
+            }
+            if (replay.sample(at: 1.5).positionErrorMM ?? .infinity) > 3 ||
+               (replay.sample(at: 4.5).positionErrorMM ?? .infinity) > 10 {
+                problems.append("Delayed delivery prediction")
+            }
         case .phoneLift:
             if report.outliers != 1 || replay.sample(at: 3.5).decision != .outlier {
                 problems.append("Rotation impulse")

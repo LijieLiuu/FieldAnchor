@@ -21,6 +21,11 @@ struct TakeMovie: Sendable {
     }
 
     static let metadataKey = "com.fieldanchor.spatial-take.v1"
+    private static let dualClockKey = "com.fieldanchor.spatial-take.v2"
+
+    private static func key(for take: SpatialTake) -> String {
+        take.version == 1 ? metadataKey : dualClockKey
+    }
     static let fps: Int32 = 30
     static let timeScale: Int32 = 60_000
     private static let baselineMicrometers = UInt32((StageCamera.baselineMeters * 1_000_000).rounded())
@@ -110,11 +115,14 @@ struct TakeMovie: Sendable {
         }
         let asset = Self.asset(url)
         let entries = try await asset.loadMetadata(for: .quickTimeMetadata)
-        let matching = entries.filter { $0.key as? String == metadataKey }
+        let matching = entries.filter {
+            ($0.key as? String)?.hasPrefix("com.fieldanchor.spatial-take.v") == true
+        }
         guard matching.count == 1, let entry = matching.first,
               let value = try await entry.load(.stringValue),
               value.utf8.count <= SpatialTake.maximumFileBytes else { throw MovieProblem.unsupported }
         let take = try SpatialTake.decode(Data(value.utf8))
+        guard entry.key as? String == key(for: take) else { throw MovieProblem.unsupported }
         let duration = try await asset.load(.duration)
         let videos = try await asset.loadTracks(withMediaType: .video)
         guard videos.count == 1, let track = videos.first else { throw MovieProblem.unsupported }
@@ -214,7 +222,7 @@ struct TakeMovie: Sendable {
         let take = try replay.take.withParameters(replay.parameters)
         let metadata = AVMutableMetadataItem()
         metadata.keySpace = .quickTimeMetadata
-        metadata.key = Self.metadataKey as NSString
+        metadata.key = Self.key(for: take) as NSString
         metadata.value = String(decoding: try take.encode(), as: UTF8.self) as NSString
         metadata.dataType = kCMMetadataBaseDataType_UTF8 as String
         let writer = try AVAssetWriter(outputURL: url, fileType: .mov)

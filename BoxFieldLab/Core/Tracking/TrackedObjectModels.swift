@@ -31,6 +31,7 @@ enum TrackingScenario: String, CaseIterable, Identifiable, Sendable {
     case hiddenStop
     case hiddenMotion
     case phoneLift
+    case delayedSlide
     case steadyOrbit
     case microJitter
     case yawFlipStress
@@ -45,6 +46,7 @@ enum TrackingScenario: String, CaseIterable, Identifiable, Sendable {
         case .hiddenStop: return "Hidden stop"
         case .hiddenMotion: return "Hidden motion"
         case .phoneLift: return "Phone lift"
+        case .delayedSlide: return "Delivery delay"
         case .steadyOrbit:
             return "Steady Orbit"
         case .microJitter:
@@ -65,6 +67,7 @@ enum TrackingScenario: String, CaseIterable, Identifiable, Sendable {
         case .hiddenStop: return "The box stops just as tracking disappears. A second loss hides a 120° turn."
         case .hiddenMotion: return "The box keeps moving behind the occluder. Both takes have identical observations through 2.50 s."
         case .phoneLift: return "Lift and turn a phone on three axes. A false rotation tests the jump detector before a brief dropout."
+        case .delayedSlide: return "The box moves at 300 mm/s on both passes. Reports arrive 40 ms late on the way out and 80 ms late on return."
         case .steadyOrbit:
             return "Slow clean motion for baseline checks."
         case .microJitter:

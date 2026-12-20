@@ -44,12 +44,12 @@ struct PreparedReplay: Sendable {
         // Take files contain a single local track. No original UUID is needed.
         let id = UUID()
         checkpoints = take.frames.map { frame in
-            let t = frame.seconds
+            let t = frame.sensorSeconds
             let decision: TrackingDecision
             if let pose = frame.observation {
                 decision = filter.ingest(.init(kind: take.kind, observationID: id, timestamp: t,
                     rawWorldTransform: pose.matrix, rawBoundingBoxCenter: take.center,
-                    rawBoundingBoxExtent: take.extent, isCurrentlyDetected: true))
+                    rawBoundingBoxExtent: take.extent, isCurrentlyDetected: true), receivedAt: frame.seconds)
             } else if frame.event == .end {
                 decision = .ignored
             } else if frame.event == .removed {
@@ -75,7 +75,9 @@ struct PreparedReplay: Sendable {
         let t = time.isFinite ? min(duration, max(time, 0)) : 0
         let i = index(at: t)
         let checkpoint = checkpoints[i]
-        let state = checkpoint.filter.sample(at: t)
+        // Only delivered events may affect the pose. If a provider has
+        // stamped one just ahead of host time, mirror live zero-lead sampling.
+        let state = checkpoint.filter.sample(at: max(t, checkpoint.filter.lastSourceTime ?? t))
         let frame = take.frames[i]
         var reference = frame.reference?.matrix
         // Interpolate the known synthetic trajectory only. The causal display path

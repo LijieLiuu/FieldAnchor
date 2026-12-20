@@ -14,17 +14,19 @@ struct TrackingStabilizer: Sendable {
     private var kind: TrackedObjectKind = .box
     private var last: RawTrackedObservation?
     private var eventTime = -Double.infinity
+    private var acceptedDelivery: TimeInterval?
     private var wasRemoved = false
     private var missing = false
     private var cadence = 1.0 / 30
     private var position = SIMD3<Float>.zero
     private var velocity = SIMD3<Float>.zero
     private var smoothedVelocity = SIMD3<Float>.zero
+    private var innovationScale: Float = 0.0045
     // Body-local angular rate. Upright objects use only the Y component.
     private var angularVelocity = SIMD3<Float>.zero
     private var angularResponse: Float {
         let speed = simd_length(angularVelocity)
-        return preservesTilt ? ramp(speed, 0.1, 1) : ramp(speed, 0.15, 0.5)
+        return preservesTilt ? ramp(speed, 0.1, 1) : ramp(speed, 0.1, 0.4)
     }
     private var display = matrix_identity_float4x4
     private var motion: Float = 0
@@ -46,11 +48,16 @@ struct TrackingStabilizer: Sendable {
     /// Allow several normal inter-sample intervals, but never trust a silent stream indefinitely.
     private var staleAfter: TimeInterval { min(0.25, max(0.1, cadence * 2.5)) }
 
-    private func lifecycle(at time: TimeInterval) -> TrackingLifecycleState {
+    private func lifecycle(at time: TimeInterval, receivedAt: TimeInterval? = nil) -> TrackingLifecycleState {
         guard let last else { return .notSeen }
         let age = time - last.timestamp
         if wasRemoved || age > parameters.temporaryLossDuration { return .lost }
-        return missing || age > staleAfter ? .temporarilyLost : .tracked
+        // A steady stream with 80 ms of delivery delay is not an outage on
+        // every third display tick. Measure silence from the accepted report's
+        // arrival, but give no pose more than 250 ms of unmarked age.
+        let silence = (receivedAt ?? time) - (acceptedDelivery ?? last.timestamp)
+        let stale = age > 0.25 || min(age, silence) > staleAfter
+        return missing || stale ? .temporarilyLost : .tracked
     }
 
     @discardableResult
@@ -78,14 +85,15 @@ struct TrackingStabilizer: Sendable {
     }
 
     @discardableResult
-    mutating func ingest(_ input: RawTrackedObservation) -> TrackingDecision {
+    mutating func ingest(_ input: RawTrackedObservation, receivedAt: TimeInterval? = nil) -> TrackingDecision {
         let time = input.timestamp
+        if let receivedAt, !receivedAt.isFinite { return .ignored }
         guard time.isFinite, time >= eventTime else { return .ignored }
         if !input.isCurrentlyDetected {
             guard input.observationID == activeID else { return .ignored }
             return miss(at: time)
         }
-        let status = lifecycle(at: time)
+        let status = lifecycle(at: time, receivedAt: receivedAt)
         // Loss wins a tie for the same identity. Once that track expires, an
         // unrelated visible anchor at the same provider tick may take over.
         let takeover = status == .lost && input.observationID != last?.observationID
@@ -145,6 +153,7 @@ struct TrackingStabilizer: Sendable {
         pendingJump = nil
         kind = input.kind
         last = input
+        acceptedDelivery = receivedAt
         eventTime = time
         missing = false
         wasRemoved = false
@@ -155,6 +164,7 @@ struct TrackingStabilizer: Sendable {
             position = input.rawWorldTransform.translation
             velocity = relockVelocity
             smoothedVelocity = relockVelocity
+            innovationScale = 0.0045
             angularVelocity = .zero
             // A slower relocation needs one further coherent observation
             // before it is extrapolated. Fast pickups can resume sooner.
@@ -214,25 +224,47 @@ struct TrackingStabilizer: Sendable {
     private mutating func correctPosition(_ measured: SIMD3<Float>, dt: Float) -> SIMD3<Float> {
         let prior = position + velocity * dt
         let residual = measured - prior
-        let noise = max(parameters.positionDeadbandMeters, 0.0045)
-        let speedWeight = max(motion * exp(-dt * 5), ramp(simd_length(smoothedVelocity), 0.015, 0.08))
-        let innovationWeight = ramp(simd_length(residual), noise * 2.5, noise * 6)
-        let response = max(speedWeight, innovationWeight)
+        let magnitude = simd_length(residual)
+        let speed = simd_length(smoothedVelocity)
+        // Lag the scale by one event. A single maneuver must not raise its
+        // own threshold, and no run of noisy poses can expand it indefinitely.
+        let noise = max(parameters.positionDeadbandMeters, 0.0045, innovationScale)
+        let velocityGain = weight(0.3, dt: dt)
+        // A difference quotient amplifies noise most at small intervals.
+        // Reduce its influence when recent innovations are consistently large.
+        let jitter = ramp(noise, 0.0045, 0.010) * (1 - velocityGain)
+        let speedWeight = max(motion * exp(-dt * 5), ramp(speed, 3 * noise, 15 * noise))
+
+        // Repeated movement along the innovation direction supports a pickup.
+        // At cruising speed incremental accelerations need no extra boost.
+        let rate = simd_length(velocity)
+        let alignment = simd_dot(velocity, residual) / max(1e-6, rate * magnitude)
+        let direction = ramp(alignment, 0.4, 0.95)
+        let aligned = direction * ramp(rate, 0, 0.03)
+        let moving = ramp(speed, 0.06, 0.25)
+        let threshold = noise * (1 - 0.6 * aligned * (1 - moving) * (1 - jitter))
+        let innovation = ramp(magnitude, threshold * 2.5, threshold * 6)
+        let response = max(speedWeight, innovation)
+
         let nominalAlpha = mix(parameters.predictionAlpha, 0.72, response)
-        let alpha = weight(nominalAlpha, dt: dt)
-        // A residual along the velocity vector supports an increase in speed.
-        // Let the estimate respond before the smoothed speed catches up.
-        let alignment = simd_dot(velocity, residual) / max(1e-6, simd_length(velocity) * simd_length(residual))
-        let acceleration = innovationWeight * ramp(alignment, 0.4, 0.95)
-        let fastBeta = 0.32 + 0.38 * max(acceleration, ramp(simd_length(smoothedVelocity), 0.06, 0.25))
-        let beta = min(1.2 * alpha, mix(parameters.predictionBeta, fastBeta, response) *
-                       pow(alpha / max(nominalAlpha, 0.001), 2))
+        let baseAlpha = weight(nominalAlpha, dt: dt)
+        let fastBeta = 0.32 + 0.38 * max(innovation * direction, moving * (1 - 0.5 * jitter))
+        let baseBeta = min(1.2 * baseAlpha, mix(parameters.predictionBeta, fastBeta, response) *
+                           pow(baseAlpha / max(nominalAlpha, 0.001), 2))
+        // For corroborated, large innovations, approach the gain of two
+        // corrections (1 - (1 - g)²). Preserve the small-dt limit and any
+        // sparse-source velocity gain already above one.
+        let maneuver = innovation * max(aligned, moving)
+        let roughness = min(0.010, 0.8 * magnitude) * (1 - velocityGain * maneuver)
+        innovationScale += (roughness - innovationScale) * weight(0.1, dt: dt)
+        let alpha = baseAlpha + maneuver * baseAlpha * (1 - baseAlpha)
+        let beta = baseBeta + maneuver * baseBeta * max(0, 1 - baseBeta)
         position = prior + residual * alpha
         velocity = limit(velocity + residual * (beta / max(dt, 0.0005)), length: 3)
         // Smooth the bandwidth control signal independently of the actual
         // velocity, so one noisy difference cannot switch to fast-motion gains.
-        smoothedVelocity += (velocity - smoothedVelocity) * weight(0.3, dt: dt)
-        motion = max(speedWeight, ramp(simd_length(smoothedVelocity), 0.015, 0.08))
+        smoothedVelocity += (velocity - smoothedVelocity) * velocityGain
+        motion = max(speedWeight, ramp(simd_length(smoothedVelocity), 3 * noise, 15 * noise))
 
         let previous = display.translation
         let projected = previous + velocity * (motion * dt)
@@ -283,10 +315,15 @@ struct TrackingStabilizer: Sendable {
             return .yawRejected
         }
         turnCandidate = nil
-        let gain = mix(parameters.yawLerpFactor, 0.92, max(angularResponse, ramp(abs(delta), 0.025, 0.07)))
-        let step = delta * weight(gain, dt: dt)
-        let measuredRate = min(5, max(-5, step / max(0.0005, dt)))
-        angularVelocity.y += (measuredRate - angularVelocity.y) * weight(0.5, dt: dt)
+        // Apply a temporal prior on the shortest arc. It may help a slow
+        // turn, but it cannot overshoot or counteract a measured reversal.
+        let response = max(angularResponse, ramp(abs(delta), 0.04, 0.1))
+        let alpha = weight(mix(parameters.yawLerpFactor, 0.8, response), dt: dt)
+        let predicted = angularVelocity.y * dt * ramp(abs(angularVelocity.y), 0.02, 0.1)
+        let prior = min(max(0, delta), max(min(0, delta), predicted))
+        let step = mix(prior, delta, alpha)
+        let rate = min(5, max(-5, step / max(0.0005, dt)))
+        angularVelocity.y += (rate - angularVelocity.y) * weight(mix(0.2, 0.6, response), dt: dt)
         display = .worldUp(position: .zero, yaw: previous + step)
         return .corrected
     }

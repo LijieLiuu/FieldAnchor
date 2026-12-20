@@ -99,31 +99,34 @@ struct LiveTracking {
         log.removeAll(keepingCapacity: true)
     }
 
-    mutating func consume(_ event: SensorEvent) {
+    mutating func consume(_ event: SensorEvent, receivedAt: Double? = nil, mappedClock: Bool = false) {
         let priorID = filter.activeID
         let result: TrackingDecision
         let time: TimeInterval
         switch event {
         case let .update(input):
-            result = filter.ingest(input)
+            result = filter.ingest(input, receivedAt: receivedAt)
             time = input.timestamp
         case let .removed(id, timestamp):
             result = filter.remove(id: id, at: timestamp)
             time = timestamp
         }
         guard result != .ignored else { return }
+        let delivery = receivedAt ?? time
         if result == .outlier || result == .yawRejected { rejected += 1 }
         if result != decision, result != .corrected {
-            log.append(.init(id: count, time: time, decision: result))
+            log.append(.init(id: count, time: delivery, decision: result))
             if log.count > 40 { log.removeFirst() }
         }
         decision = result
         count += 1
-        if priorID != filter.activeID { previewOrigin = nil }
+        // Even a hidden terminal sample must remain in the preview's local
+        // frame. Choose a new origin only once a replacement anchor arrives.
+        if let current = filter.activeID, priorID != current { previewOrigin = nil }
         // Capture through the exact deadline. A later report must never
         // replace the endpoint, even if it rounds to the same microsecond.
-        if armed || (recorder.map { time > $0.deadline } ?? false) {
-            endIfNeeded(at: time)
+        if armed || (recorder.map { delivery > $0.deadline } ?? false) {
+            endIfNeeded(at: delivery)
         }
         do {
             switch event {
@@ -133,27 +136,28 @@ struct LiveTracking {
                 }
                 if let pending {
                     guard pending.expectedID == nil || pending.expectedID == input.observationID else {
-                        stopRecording(at: time, reason: SpatialTake.Problem.identity.localizedDescription)
+                        stopRecording(at: delivery, reason: SpatialTake.Problem.identity.localizedDescription)
                         return
                     }
                     guard input.isCurrentlyDetected, time >= (pending.requestedAt ?? -.infinity),
                           result != .outlier, result != .yawRejected else { return }
-                    recorder = try TakeRecorder(first: input, parameters: filter.parameters)
+                    recorder = try TakeRecorder(first: input, parameters: filter.parameters,
+                                                receivedAt: receivedAt, mappedClock: mappedClock)
                     self.pending = nil
                 } else if let id = recorder?.id, id != input.observationID {
-                    stopRecording(at: time, reason: SpatialTake.Problem.identity.localizedDescription)
+                    stopRecording(at: delivery, reason: SpatialTake.Problem.identity.localizedDescription)
                 } else {
-                    try recorder?.append(input)
-                    endIfNeeded(at: time)
+                    try recorder?.append(input, receivedAt: receivedAt)
+                    endIfNeeded(at: delivery)
                 }
             case .removed:
                 guard recordingActive else { return }
-                try recorder?.mark(.removed, at: time)
-                stopRecording(at: time, reason: armed ? "Anchor removed before capture." :
+                try recorder?.mark(.removed, at: time, receivedAt: receivedAt)
+                stopRecording(at: delivery, reason: armed ? "Anchor removed before capture." :
                                 "The recorded anchor was removed.")
             }
         } catch {
-            stopRecording(at: time, reason: error.localizedDescription)
+            stopRecording(at: delivery, reason: error.localizedDescription)
             notice = error.localizedDescription
         }
     }
@@ -161,7 +165,7 @@ struct LiveTracking {
     func sample(at now: Double, relative: Bool) -> ReplayFrame {
         // A delivered pose may be timestamped just ahead of this process's
         // clock. Show it with zero forecast until the local clock catches up.
-        // Offline replay has no such exception to sensor-time causality.
+        // Replay uses the same rule, but only after the recorded delivery.
         let pose = filter.sample(at: max(now, filter.lastSourceTime ?? now))
         let state: StabilizedTrackedState
         if relative, let previewOrigin {

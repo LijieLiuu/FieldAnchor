@@ -8,7 +8,7 @@ extension TrackingScenario {
         case .phoneLift: 7.5
         case .microJitter: 11
         case .yawFlipStress: 5.5
-        case .temporaryLoss: 6
+        case .temporaryLoss, .delayedSlide: 6
         case .hardLoss: 7
         case .reacquireOffset: 7.5
         case .steadyOrbit: 12
@@ -20,6 +20,7 @@ extension TrackingScenario {
         case .hiddenStop, .hiddenMotion:
             [(1.6, "Moving"), (2.5, "Blind interval"), (4.5, "Lost"), (4.7, "120° return")]
         case .phoneLift: [(1.6, "Pickup"), (2.9, "Tilt"), (3.5, "Bad pose"), (5.2, "Gap")]
+        case .delayedSlide: [(1.5, "40 ms out"), (2.6, "Stopped"), (4.5, "80 ms back"), (5.5, "Settled")]
         case .microJitter: [(1, "Settled"), (5.5, "Noise")]
         case .yawFlipStress: [(2, "Turning"), (2.6, "Flip"), (3, "Recovery")]
         case .temporaryLoss: [(3.7, "Visible"), (4.15, "Gap"), (4.3, "Return")]
@@ -34,6 +35,16 @@ extension TrackingScenario {
         let count = Int((duration * Double(hz)).rounded())
         let frames = (0...count).map { i -> SpatialTake.Frame in
             let t = Double(i) / Double(hz)
+            if self == .delayedSlide {
+                // Space deliveries uniformly. Change the source offset while
+                // the object is stationary, keeping both clocks monotonic.
+                let delivered = Int((t * 1_000_000).rounded())
+                let delay = 40_000 + Int((40_000 * ease(t - 2.5)).rounded())
+                let measured = delivered - delay
+                return .init(timeUs: delivered, event: .pose,
+                             observation: signal(at: Double(measured) / 1_000_000).measured,
+                             reference: signal(at: Double(delivered) / 1_000_000).truth, sensorTimeUs: measured)
+            }
             let sample = signal(at: t)
             return SpatialTake.Frame(timeUs: Int((t * 1_000_000).rounded()),
                 event: sample.visible ? .pose : .unavailable,
@@ -44,7 +55,8 @@ extension TrackingScenario {
                 extent: [0.080, 0.162, 0.012], parameters: parameters, frames: frames)
         }
         return try SpatialTake(source: .synthetic, kind: .box, center: [0, 0.06, 0],
-            extent: [0.18, 0.12, 0.18], parameters: parameters, frames: frames)
+            extent: [0.18, 0.12, 0.18], parameters: parameters, frames: frames,
+            timing: self == .delayedSlide ? .simulated : nil)
     }
 
     private struct Signal {
@@ -79,6 +91,16 @@ extension TrackingScenario {
             signal.position = [-0.15 + travel * (1 - reset), 0, -0.06 * turn * (1 - reset)]
             signal.yaw = 2 * .pi / 3 * turn * (1 - reset)
             signal.visible = !(t > 2 && t <= 2.5) && !(t >= 3.5 && t < 4.7)
+        case .delayedSlide:
+            // Trapezoidal velocity. A 200 ms acceleration ramp is followed
+            // by one second at constant speed on each 360 mm traverse.
+            func travel(_ seconds: Double) -> Double {
+                let t = min(1.4, max(0, seconds))
+                if t < 0.2 { return 0.75 * t * t }
+                if t > 1.2 { return 0.36 - 0.75 * (1.4 - t) * (1.4 - t) }
+                return 0.3 * (t - 0.1)
+            }
+            signal.position.x = Float(-0.18 + travel(t - 0.7) - travel(t - 3.7))
         case .phoneLift:
             // Lift the phone from a desk and tilt it toward the viewer. Use
             // smooth, zero-velocity endpoints so the loop doesn't jump.

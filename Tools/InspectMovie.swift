@@ -13,7 +13,12 @@ private struct Failure: LocalizedError {
 }
 
 private struct Timeline: Decodable {
-    struct Event: Decodable { let timeUs: Int }
+    struct Event: Decodable {
+        let timeUs: Int
+        let sensorTimeUs: Int?
+        let event: String
+    }
+    let timing: String?
     let version: Int
     let frames: [Event]
     var endUs: Int { frames.last?.timeUs ?? 0 }
@@ -37,7 +42,7 @@ struct InspectMovie {
 
     private static func timeline(_ asset: AVAsset, expected: URL?) async throws -> Timeline {
         let items = try await asset.loadMetadata(for: .quickTimeMetadata).filter {
-            $0.key as? String == "com.fieldanchor.spatial-take.v1"
+            ($0.key as? String)?.hasPrefix("com.fieldanchor.spatial-take.v") == true
         }
         guard items.count == 1, let value = try await items[0].load(.stringValue),
               value.utf8.count <= 4 * 1024 * 1024 else { throw Failure("Missing or ambiguous take metadata.") }
@@ -49,10 +54,21 @@ struct InspectMovie {
             }
         }
         let take = try JSONDecoder().decode(Timeline.self, from: data)
-        guard take.version == 1, (2...8192).contains(take.frames.count),
+        guard take.version == (take.timing == nil ? 1 : 2),
+              items[0].key as? String == "com.fieldanchor.spatial-take.v\(take.version)",
+              (2...8192).contains(take.frames.count),
               take.frames[0].timeUs == 0, (100_000...60_000_000).contains(take.endUs),
               zip(take.frames, take.frames.dropFirst()).allSatisfy({ $0.timeUs < $1.timeUs })
         else { throw Failure("Invalid pose timeline.") }
+        var lastTime = Int.min
+        for frame in take.frames {
+            if take.version == 2 && frame.event != "end" {
+                guard let source = frame.sensorTimeUs, source >= lastTime,
+                      (frame.timeUs - 2_000_000...frame.timeUs + 150_000).contains(source)
+                else { throw Failure("Invalid update clock.") }
+                lastTime = source
+            } else if frame.sensorTimeUs != nil { throw Failure("Unexpected update timestamp.") }
+        }
         return take
     }
 

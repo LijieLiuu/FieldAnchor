@@ -39,7 +39,7 @@ func inspect(archive: ZIPReader) -> String:
     var checksum := HashingContext.new()
     checksum.start(HashingContext.HASH_SHA256)
     checksum.update(source)
-    if checksum.finish().hex_encode() != timeline.takeSHA256 or take.version != 1 or timeline.version != 1:
+    if checksum.finish().hex_encode() != timeline.takeSHA256 or take.version not in [1, 2] or timeline.version != 1:
         return "Mismatched take or unsupported version."
     var model: Dictionary = meta.models[0]
     var field: Dictionary = model.fields[0]

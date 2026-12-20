@@ -1,11 +1,13 @@
 import Foundation
 import simd
 
-/// Version 1 stores relative, right-handed, Y-up poses in meters with XYZW unit
-/// quaternions. Times are integer microseconds from the start of the take.
+/// Relative, right-handed, Y-up poses in meters with XYZW unit quaternions.
+/// V1 uses the source clock for everything. V2 separately preserves when the
+/// app received each update. Both clocks are relative to the first delivery.
 /// Camera pixels, world origin, absolute timestamps and ARKit UUIDs are never encoded.
 struct SpatialTake: Codable, Sendable, Equatable {
     enum Source: String, Codable { case synthetic, arkit }
+    enum Timing: String, Codable { case provider, aligned, simulated }
     enum Event: String, Codable { case pose, unavailable, removed, end }
 
     struct Pose: Codable, Sendable, Equatable {
@@ -36,7 +38,19 @@ struct SpatialTake: Codable, Sendable, Equatable {
         let event: Event
         let observation: Pose?
         let reference: Pose?
+        // Signed because the first measurement often predates the first delivery.
+        let sensorTimeUs: Int?
         var seconds: Double { Double(timeUs) / 1_000_000 }
+        var sensorSeconds: Double { Double(sensorTimeUs ?? timeUs) / 1_000_000 }
+        var deliveryOffsetUs: Int? { sensorTimeUs.map { timeUs - $0 } }
+
+        init(timeUs: Int, event: Event, observation: Pose?, reference: Pose?, sensorTimeUs: Int? = nil) {
+            self.timeUs = timeUs
+            self.event = event
+            self.observation = observation
+            self.reference = reference
+            self.sensorTimeUs = sensorTimeUs
+        }
     }
 
     static let stageOrigin = SIMD3<Float>(0, 1.32, -1.2)
@@ -44,6 +58,7 @@ struct SpatialTake: Codable, Sendable, Equatable {
     static let maximumFrameCount = 8_192
     static let maximumFileBytes = 4 * 1024 * 1024
     let version: Int
+    let timing: Timing?
     let source: Source
     let kind: TrackedObjectKind
     let center: SIMD3<Float>
@@ -54,8 +69,9 @@ struct SpatialTake: Codable, Sendable, Equatable {
     var duration: Double { frames.last?.seconds ?? 0 }
 
     init(source: Source, kind: TrackedObjectKind, center: SIMD3<Float>, extent: SIMD3<Float>,
-         parameters: StabilizerParameters, frames: [Frame]) throws {
-        version = 1
+         parameters: StabilizerParameters, frames: [Frame], timing: Timing? = nil) throws {
+        version = timing == nil ? 1 : 2
+        self.timing = timing
         self.source = source
         self.kind = kind
         self.center = center
@@ -67,18 +83,20 @@ struct SpatialTake: Codable, Sendable, Equatable {
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        guard try c.decode(Int.self, forKey: .version) == 1 else { throw Problem.version }
+        let version = try c.decode(Int.self, forKey: .version)
+        let timing = try c.decodeIfPresent(Timing.self, forKey: .timing)
+        guard version == (timing == nil ? 1 : 2) else { throw Problem.version }
         try self.init(source: c.decode(Source.self, forKey: .source),
                       kind: c.decode(TrackedObjectKind.self, forKey: .kind),
                       center: c.decode(SIMD3<Float>.self, forKey: .center),
                       extent: c.decode(SIMD3<Float>.self, forKey: .extent),
                       parameters: c.decode(StabilizerParameters.self, forKey: .parameters),
-                      frames: c.decode([Frame].self, forKey: .frames))
+                      frames: c.decode([Frame].self, forKey: .frames), timing: timing)
     }
 
     func withParameters(_ updated: StabilizerParameters) throws -> SpatialTake {
         try Self(source: source, kind: kind, center: center, extent: extent,
-                 parameters: updated, frames: frames)
+                 parameters: updated, frames: frames, timing: timing)
     }
 
     enum Problem: String, LocalizedError {
@@ -86,13 +104,15 @@ struct SpatialTake: Codable, Sendable, Equatable {
         case version = "This take needs a different version of FieldAnchor."
         case duration = "A take needs at least two events, up to 60 seconds and 8,192 events."
         case sequence = "The take must start with a pose at zero and use increasing timestamps."
+        case timing = "The update and delivery clocks are missing, out of order or too far apart."
         case invalid = "A pose, object dimension or filter setting is out of range."
         case identity = "Recording stopped when the tracked object changed."
         var errorDescription: String? { rawValue }
     }
 
     func validate() throws {
-        guard version == 1 else { throw Problem.version }
+        guard version == (timing == nil ? 1 : 2) else { throw Problem.version }
+        if let timing, (source == .synthetic) != (timing == .simulated) { throw Problem.timing }
         guard (2...Self.maximumFrameCount).contains(frames.count),
               let first = frames.first, let last = frames.last,
               last.timeUs <= Self.maximumDurationUs else { throw Problem.duration }
@@ -100,13 +120,24 @@ struct SpatialTake: Codable, Sendable, Equatable {
         guard simd_length(center) < 2, extent.min() > 0.0001, simd_length(extent) < 3,
               parameters.isValid else { throw Problem.invalid }
         var previous = -1
+        var prior: Frame?
         for frame in frames {
             guard frame.timeUs > previous else { throw Problem.sequence }
             guard (frame.event != .end || frame.timeUs == last.timeUs),
                   (frame.event == .pose) == (frame.observation != nil),
                   frame.observation?.valid != false, frame.reference?.valid != false,
                   (source == .synthetic) == (frame.reference != nil) else { throw Problem.invalid }
+            if timing != nil, frame.event != .end {
+                // Bound before subtraction so an untrusted Int.min cannot overflow.
+                guard let t = frame.sensorTimeUs, (frame.timeUs - 2_000_000...frame.timeUs + 150_000).contains(t)
+                else { throw Problem.timing }
+                if let prior, let last = prior.sensorTimeUs {
+                    let loss = frame.event == .removed || (frame.event == .unavailable && prior.event == .pose)
+                    guard prior.event != .removed, t > last || (t == last && loss) else { throw Problem.timing }
+                }
+            } else if frame.sensorTimeUs != nil { throw Problem.timing }
             previous = frame.timeUs
+            prior = frame
         }
     }
 
@@ -141,17 +172,20 @@ struct TakeRecorder {
     private let first: RawTrackedObservation
     private let parameters: StabilizerParameters
     private var lastSourceTime = -Double.infinity
+    private var lastDelivery = -Double.infinity
+    private let timing: SpatialTake.Timing?
     private(set) var frames: [SpatialTake.Frame] = []
     var id: UUID { first.observationID }
     var duration: Double { frames.last?.seconds ?? 0 }
-    var start: Double { first.timestamp }
+    let start: Double
     var deadline: Double { start + Double(SpatialTake.maximumDurationUs) / 1_000_000 }
     var isFull: Bool {
         frames.count >= SpatialTake.maximumFrameCount ||
         frames.last?.timeUs == SpatialTake.maximumDurationUs
     }
 
-    init(first: RawTrackedObservation, parameters: StabilizerParameters) throws {
+    init(first: RawTrackedObservation, parameters: StabilizerParameters, receivedAt: Double? = nil,
+         mappedClock: Bool = false) throws {
         guard first.isCurrentlyDetected, first.isUsable, parameters.isValid,
               simd_length(first.rawBoundingBoxCenter) < 2, first.rawBoundingBoxExtent.min() > 0.0001,
               simd_length(first.rawBoundingBoxExtent) < 3 else {
@@ -159,38 +193,53 @@ struct TakeRecorder {
         }
         self.first = first
         self.parameters = parameters
-        try append(first)
+        start = receivedAt ?? first.timestamp
+        timing = receivedAt == nil ? nil : (mappedClock ? .aligned : .provider)
+        try append(first, receivedAt: receivedAt)
     }
 
-    mutating func append(_ input: RawTrackedObservation) throws {
+    mutating func append(_ input: RawTrackedObservation, receivedAt: Double? = nil) throws {
         guard input.observationID == id, input.kind == first.kind else { throw SpatialTake.Problem.identity }
-        guard input.isCurrentlyDetected else { return try mark(.unavailable, at: input.timestamp) }
+        guard input.isCurrentlyDetected else { return try mark(.unavailable, at: input.timestamp, receivedAt: receivedAt) }
         guard input.isUsable else { throw SpatialTake.Problem.invalid }
         let pose = SpatialTake.Pose(transform: input.rawWorldTransform, origin: first.rawWorldTransform.translation)
         guard pose.valid else { throw SpatialTake.Problem.invalid }
-        try record(at: input.timestamp, event: .pose, pose: pose)
+        try record(at: input.timestamp, receivedAt: receivedAt, event: .pose, pose: pose)
     }
 
-    mutating func mark(_ event: SpatialTake.Event, at time: Double) throws {
+    mutating func mark(_ event: SpatialTake.Event, at time: Double, receivedAt: Double? = nil) throws {
         guard event == .unavailable || event == .removed else { throw SpatialTake.Problem.invalid }
-        try record(at: time, event: event, pose: nil)
+        try record(at: time, receivedAt: receivedAt, event: event, pose: nil)
     }
 
-    private mutating func record(at time: Double, event: SpatialTake.Event, pose: SpatialTake.Pose?) throws {
-        guard time.isFinite, time >= start else { throw SpatialTake.Problem.sequence }
-        guard time <= deadline, !isFull else { throw SpatialTake.Problem.duration }
-        guard time >= lastSourceTime else { return }
-        var timeUs = min(SpatialTake.maximumDurationUs, Int(((time - start) * 1_000_000).rounded()))
+    private mutating func record(at time: Double, receivedAt: Double? = nil,
+                                 event: SpatialTake.Event, pose: SpatialTake.Pose?) throws {
+        let delivery = receivedAt ?? time
+        guard delivery.isFinite, time.isFinite, delivery >= start else { throw SpatialTake.Problem.sequence }
+        guard delivery <= deadline, !isFull else { throw SpatialTake.Problem.duration }
+        guard delivery >= lastDelivery, event == .end || time >= lastSourceTime else { return }
+        guard event == .end || (timing == nil) == (receivedAt == nil) else { throw SpatialTake.Problem.timing }
+        var timeUs = min(SpatialTake.maximumDurationUs, Int(((delivery - start) * 1_000_000).rounded()))
+        var sensorTimeUs: Int?
+        if receivedAt != nil {
+            guard (delivery - 2...delivery + 0.15).contains(time) else { throw SpatialTake.Problem.timing }
+            var sample = Int(((time - start) * 1_000_000).rounded())
+            if let prior = frames.last?.sensorTimeUs {
+                sample = max(sample, prior + (time > lastSourceTime ? 1 : 0))
+            }
+            sensorTimeUs = sample
+        }
         if let previous = frames.last {
-            if time == lastSourceTime {
+            if time == lastSourceTime && event != .end {
                 // A terminal removal wins a tie, except that v1 must begin
                 // with a pose. Ignore duplicate poses and repeated notices.
-                if event == .removed && previous.timeUs != 0 {
+                if timing == nil && event == .removed && previous.timeUs != 0 {
                     frames[frames.count - 1] = .init(timeUs: previous.timeUs, event: event,
                                                      observation: nil, reference: nil)
                     return
                 }
-                guard previous.event == .pose && (event == .unavailable || event == .removed) else { return }
+                guard (previous.event == .pose && event == .unavailable) ||
+                      (previous.event != .removed && event == .removed) else { return }
             }
             // Preserve a pose before a simultaneous miss since it drives
             // prediction during the gap. Order sub-microsecond arrivals by
@@ -198,7 +247,11 @@ struct TakeRecorder {
             if event == .end && timeUs <= previous.timeUs { return }
             timeUs = max(timeUs, previous.timeUs + 1)
         }
-        frames.append(.init(timeUs: timeUs, event: event, observation: pose, reference: nil))
+        if let sensorTimeUs, !(timeUs - 2_000_000...timeUs + 150_000).contains(sensorTimeUs) {
+            throw SpatialTake.Problem.timing
+        }
+        frames.append(.init(timeUs: timeUs, event: event, observation: pose, reference: nil, sensorTimeUs: sensorTimeUs))
+        lastDelivery = delivery
         lastSourceTime = time
     }
 
@@ -210,6 +263,6 @@ struct TakeRecorder {
             try copy.record(at: min(time, deadline), event: .end, pose: nil)
         }
         return try SpatialTake(source: .arkit, kind: first.kind, center: first.rawBoundingBoxCenter,
-                               extent: first.rawBoundingBoxExtent, parameters: parameters, frames: copy.frames)
+                               extent: first.rawBoundingBoxExtent, parameters: parameters, frames: copy.frames, timing: timing)
     }
 }
