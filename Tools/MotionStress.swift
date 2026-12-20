@@ -271,16 +271,26 @@ private struct Score {
 @main
 private enum MotionStress {
     static let presets = StabilizerPreset.allCases
+    // Leave the original columns and bytes alone for existing experiments.
+    static let turns = CommandLine.arguments.dropFirst().contains("--turns")
+    static let extraHeader = turns ? ",turn_model" : ""
+    static let extraField = turns ? ",sustained" : ""
+
+    static func estimator(_ preset: StabilizerPreset) -> TrackingStabilizer {
+        var parameters = preset.parameters
+        if turns { parameters.turnModel = .sustained }
+        return TrackingStabilizer(parameters: parameters)
+    }
 
     static func main() throws {
         let args = CommandLine.arguments.dropFirst()
         let sparse = args.contains("--sparse")
         let attachment = args.contains("--attachment")
-        let values = args.filter { $0 != "--attachment" && $0 != "--sparse" }
+        let values = args.filter { $0 != "--attachment" && $0 != "--sparse" && $0 != "--turns" }
         let trials: UInt64 = sparse ? 30 : 12
         guard Set(args).count == args.count, values.count <= 1,
               let seed = UInt64(values.first ?? "1"), seed <= UInt64.max - trials else {
-            FileHandle.standardError.write(Data("Usage: bash Tools/motion-stress.sh [first-seed] [--sparse] [--attachment]\n".utf8))
+            FileHandle.standardError.write(Data("Usage: bash Tools/motion-stress.sh [first-seed] [--sparse] [--attachment] [--turns]\n".utf8))
             exit(2)
         }
         let seeds = seed..<(seed + trials)
@@ -289,9 +299,9 @@ private enum MotionStress {
             let coverage = names.map { "\($0)_visible" }
             let errors = (["held"] + names).map { "\($0)_rms_mm,\($0)_p95_mm,\($0)_peak_mm" }
             print("motion,hz,first_seed,trials,target,center_y_mm,total,paired,union," +
-                  (coverage + errors).joined(separator: ","))
+                  (coverage + errors).joined(separator: ",") + extraHeader)
         } else {
-            print("motion,hz,scored,held_rms_mm,held_p95_mm,held_peak_mm,kalman_rms_mm,kalman_p95_mm,kalman_peak_mm,display_rms_mm,display_p95_mm,display_peak_mm,held_angle_rms_deg,display_angle_rms_deg,temporary,lost,stale,first_seed,ungated_rms_mm,ungated_p95_mm,ungated_peak_mm")
+            print("motion,hz,scored,held_rms_mm,held_p95_mm,held_peak_mm,kalman_rms_mm,kalman_p95_mm,kalman_peak_mm,display_rms_mm,display_p95_mm,display_peak_mm,held_angle_rms_deg,display_angle_rms_deg,temporary,lost,stale,first_seed,ungated_rms_mm,ungated_p95_mm,ungated_peak_mm" + extraHeader)
         }
         for motion in sparse ? Motion.sparse : Motion.standard {
             for hz in sparse ? [5, 8, 15] : [15, 30, 60, 90] {
@@ -312,7 +322,7 @@ private enum MotionStress {
         var union = 0
         for seed in seeds {
             let events = motion.stream(hz: hz, seed: seed, duration: duration, sparse: sparse, geometry: shape)
-            var filters = presets.map { TrackingStabilizer(parameters: $0.parameters) }
+            var filters = presets.map(estimator)
             var centers = Array(repeating: Vector.zero, count: filters.count)
             var cursor = 0
             var latestTime = -Double.infinity
@@ -354,7 +364,7 @@ private enum MotionStress {
         let coverage = visible.map(String.init).joined(separator: ",")
         let errors = ([held] + scores).map(\.summary).joined(separator: ",")
         print("\(motion.rawValue),\(hz),\(seeds.lowerBound),\(seeds.count),\(shape.kind.rawValue),"
-            + "\(Int((shape.center.y * 1000).rounded())),\(total),\(paired),\(union),\(coverage),\(errors)")
+            + "\(Int((shape.center.y * 1000).rounded())),\(total),\(paired),\(union),\(coverage),\(errors)" + extraField)
     }
 
     static func run(_ motion: Motion, hz: Int, seeds: Range<UInt64>, sparse: Bool) {
@@ -368,7 +378,7 @@ private enum MotionStress {
         var lost = 0
         for seed in seeds {
             let events = motion.stream(hz: hz, seed: seed, duration: duration, sparse: sparse)
-            var filter = TrackingStabilizer()
+            var filter = estimator(.balanced)
             // The same covariance model with and without its jump gate.
             // The gate can suppress legitimate motion at sparse input rates.
             var reference = Kalman(gated: true)
@@ -420,6 +430,6 @@ private enum MotionStress {
         let heldAngle = String(format: "%.3f", sqrt(held.angleSquared / Double(count)))
         let angle = String(format: "%.3f", sqrt(display.angleSquared / Double(count)))
         print("\(motion.rawValue),\(hz),\(count),\(held.summary),\(kalman.summary),\(display.summary),"
-            + "\(heldAngle),\(angle),\(temporary),\(lost),\(stale),\(seeds.lowerBound),\(ungated.summary)")
+            + "\(heldAngle),\(angle),\(temporary),\(lost),\(stale),\(seeds.lowerBound),\(ungated.summary)" + extraField)
     }
 }

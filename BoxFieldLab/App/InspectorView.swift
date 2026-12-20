@@ -246,9 +246,9 @@ struct InspectorView: View {
                 .accessibilityHint("Respond faster to consistent rotation in full 3D. Saved takes use version 3 when on.")
                 if full3D, studio.isReplay, studio.replay.take.source == .synthetic,
                    let angle = studio.analysis.angularError.rms {
-                    Text(String(format: "Angle RMS  %.2f°  ·  Visible poses", angle))
+                    Text(String(format: "Angle RMS  %.2f°  ·  Tracked + gaps", angle))
                         .font(StudioTheme.small).monospacedDigit().foregroundStyle(StudioTheme.muted)
-                        .accessibilityLabel(String(format: "Root mean square angle error for visible poses, %.2f degrees", angle))
+                        .accessibilityLabel(String(format: "Root mean square angle error while tracked or predicting through gaps, %.2f degrees", angle))
                         .help("Sampled across the replay at 90 Hz, including predictions during short gaps. Lost poses are excluded.")
                         .accessibilityHint("Sampled across the replay at 90 hertz. Includes short gaps and excludes lost poses.")
                 } else {

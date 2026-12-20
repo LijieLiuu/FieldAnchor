@@ -1,5 +1,11 @@
 # Third-Party Notices
 
+## Benchmark data
+
+The optical motion results use the [TUM RGB-D benchmark](https://cvg.cit.tum.de/data/datasets/rgbd-dataset) by J. Sturm, N. Engelhard, F. Endres, W. Burgard and D. Cremers, IROS 2012. The data are available under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The [motion study](MOTION.md) identifies the six Freiburg 1 recordings and explains the coordinate changes, simulated schedule, perturbations and virtual attachment. Generated clips include a separate credit file.
+
+The photographed stereo measurements use [Middlebury 2001](https://vision.middlebury.edu/stereo/data/scenes2001/) Sawtooth and Venus, created by Daniel Scharstein, Padma Ugbabe and Rick Szeliski. See the [study and citation](BENCHMARKS.md#photographed-stereo-scenes). The repository contains numerical results. Original motion and image data are obtained separately.
+
 ## Box.referenceObject
 
 This project bundles a box reference object derived from:
