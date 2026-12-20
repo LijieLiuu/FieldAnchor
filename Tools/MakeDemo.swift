@@ -59,11 +59,23 @@ struct MakeDemo {
         try ReplayAnalysis.csv(replay).write(to: url(".csv"), atomically: true, encoding: .utf8)
         let results = try await ValidationResult.runAll()
         try ValidationResult.csv(results).write(to: folder.appendingPathComponent("Evaluation.csv"), atomically: true, encoding: .utf8)
-        let instant = scenario == .phoneLift ? 2.9 : 1.5
+        let failed = results.filter { !$0.issues.isEmpty }.map(\.id)
+        guard results.count == ValidationResult.pairCount, failed.isEmpty else {
+            throw Failure(reason: "Evaluation incomplete or failed. See Evaluation.csv. \(failed.joined(separator: ", "))")
+        }
+        print("Synthetic evaluation   \(results.count)/\(ValidationResult.pairCount) passed")
+        // Use the same high-contrast stereo pose as the fifth guided example.
+        let instant = scenario == .phoneLift ? 2.9 : 1.6
         if SpatialPhoto.isSupported {
             let image = try await SpatialPhoto.encode(replay, at: instant)
             try image.write(to: url(".heic"), options: .atomic)
-            print("Spatial HEIC   \(instant) s   \(image.count) bytes")
+            let pair = try await StereoInspection.analyze(image)
+            print("Spatial HEIC   \(instant) s   \(image.count) bytes   \(pair.matches.count) matched features")
+            if let shift = pair.medianDisparity, let vertical = pair.verticalP95 {
+                print("Decoded stereo   median Δx \(shift) px   P95 |Δy| \(vertical) px")
+            }
+        } else {
+            print("HEIC encoding unavailable. Skipping the photo.")
         }
         let volume = try await FieldArchive.encode(replay)
         try volume.write(to: url(".zip"), options: .atomic)
