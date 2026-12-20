@@ -30,7 +30,7 @@ struct TrackingStabilizer: Sendable {
     }
     private var display = matrix_identity_float4x4
     private var motion: Float = 0
-    private var pendingJump: RawTrackedObservation?
+    private var pendingJump: (observation: RawTrackedObservation, delivery: TimeInterval)?
     private var turnCandidate: (yaw: Float, start: TimeInterval)?
 
     init(parameters: StabilizerParameters = .defaults) {
@@ -50,13 +50,12 @@ struct TrackingStabilizer: Sendable {
 
     private func lifecycle(at time: TimeInterval, receivedAt: TimeInterval? = nil) -> TrackingLifecycleState {
         guard let last else { return .notSeen }
-        let age = time - last.timestamp
-        if wasRemoved || age > parameters.temporaryLossDuration { return .lost }
+        if wasRemoved || time > last.timestamp + parameters.temporaryLossDuration { return .lost }
         // A steady stream with 80 ms of delivery delay is not an outage on
         // every third display tick. Measure silence from the accepted report's
         // arrival, but give no pose more than 250 ms of unmarked age.
-        let silence = (receivedAt ?? time) - (acceptedDelivery ?? last.timestamp)
-        let stale = age > 0.25 || min(age, silence) > staleAfter
+        let silent = (receivedAt ?? time) > (acceptedDelivery ?? last.timestamp) + staleAfter
+        let stale = time > last.timestamp + 0.25 || (silent && time > last.timestamp + staleAfter)
         return missing || stale ? .temporarilyLost : .tracked
     }
 
@@ -124,11 +123,11 @@ struct TrackingStabilizer: Sendable {
                     0.4 + 7 * Float(seconds)
             }
             if delta > 0.05 + speedAllowance * Float(dt) || rotationJump(from: display, after: dt) {
-                guard let prior = pendingJump,
+                guard let prior = pendingJump?.observation,
                       simd_distance(input.rawWorldTransform.translation, prior.rawWorldTransform.translation) <
                         0.04 + Float(time - prior.timestamp) * 2.5,
                       !rotationJump(from: prior.rawWorldTransform, after: time - prior.timestamp) else {
-                    pendingJump = input
+                    pendingJump = (input, receivedAt ?? time)
                     eventTime = time
                     return .outlier
                 }
@@ -139,7 +138,7 @@ struct TrackingStabilizer: Sendable {
         // Check the last two observed displacements even when their combined
         // duration exceeds the motion timeout (e.g. 0.4 s for a 5 Hz source).
         var relockVelocity = SIMD3<Float>.zero
-        if resetMotion, !acquired, status != .lost, !missing, let prior = pendingJump {
+        if resetMotion, !acquired, status != .lost, !missing, let prior = pendingJump?.observation {
             let interval = Float(time - prior.timestamp)
             let first = prior.rawWorldTransform.translation - position
             let step = input.rawWorldTransform.translation - prior.rawWorldTransform.translation
@@ -208,7 +207,7 @@ struct TrackingStabilizer: Sendable {
             // Diagnostics show the reported pose, even when the jump gate
             // rejected it. Only the accepted pose controls prediction and age.
             kind: kind, timestamp: time,
-            rawWorldTransform: pendingJump.flatMap { $0.timestamp <= time ? $0.rawWorldTransform : nil }
+            rawWorldTransform: pendingJump.flatMap { $0.delivery <= time ? $0.observation.rawWorldTransform : nil }
                 ?? last.rawWorldTransform,
             displayWorldTransform: shown,
             rawBoundingBoxCenter: last.rawBoundingBoxCenter,

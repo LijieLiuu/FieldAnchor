@@ -122,7 +122,7 @@ struct SpatialTake: Codable, Sendable, Equatable {
         var previous = -1
         var prior: Frame?
         for frame in frames {
-            guard frame.timeUs > previous else { throw Problem.sequence }
+            guard frame.timeUs > previous, frame.timeUs <= Self.maximumDurationUs else { throw Problem.sequence }
             guard (frame.event != .end || frame.timeUs == last.timeUs),
                   (frame.event == .pose) == (frame.observation != nil),
                   frame.observation?.valid != false, frame.reference?.valid != false,

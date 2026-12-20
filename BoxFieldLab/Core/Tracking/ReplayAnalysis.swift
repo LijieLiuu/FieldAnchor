@@ -152,8 +152,6 @@ struct ReplayAnalysis: Sendable {
         var markers: [Marker] = []
         var angles: [Float] = []
         var corrections: [Float] = []
-        var nextEvent = 0
-        var held: simd_float4x4?
         var yaw: [Float] = []
         var previous = TrackingLifecycleState.notSeen
         var lost = 0.0
@@ -177,17 +175,9 @@ struct ReplayAnalysis: Sendable {
             // instants as the estimator. Never infer truth on a recording.
             var baselineMM: Float?
             var baselineAngle: Float?
-            if let reference = frame.reference {
-                while nextEvent <= frame.index {
-                    let event = replay.take.frames[nextEvent]
-                    if let pose = event.observation { held = pose.matrix }
-                    if event.event == .removed { held = nil }
-                    nextEvent += 1
-                }
-                if frame.state.hasPose, let held {
-                    baselineMM = simd_distance(held.translation, reference.translation) * 1000
-                    baselineAngle = radiansToDegrees(angularDistance(simd_quatf(held), simd_quatf(reference)))
-                }
+            if let reference = frame.reference, let held = replay.heldObservation(for: frame) {
+                baselineMM = simd_distance(held.translation, reference.translation) * 1000
+                baselineAngle = radiansToDegrees(angularDistance(simd_quatf(held), simd_quatf(reference)))
             }
             let error = frame.angularErrorDegrees
             let correction = frame.state.angleCorrectionDegrees

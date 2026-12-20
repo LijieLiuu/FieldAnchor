@@ -19,6 +19,7 @@ private struct Timeline: Decodable {
         let event: String
     }
     let timing: String?
+    let source: String
     let version: Int
     let frames: [Event]
     var endUs: Int { frames.last?.timeUs ?? 0 }
@@ -56,17 +57,29 @@ struct InspectMovie {
         let take = try JSONDecoder().decode(Timeline.self, from: data)
         guard take.version == (take.timing == nil ? 1 : 2),
               items[0].key as? String == "com.fieldanchor.spatial-take.v\(take.version)",
-              (2...8192).contains(take.frames.count),
-              take.frames[0].timeUs == 0, (100_000...60_000_000).contains(take.endUs),
+              ["synthetic", "arkit"].contains(take.source), (2...8192).contains(take.frames.count),
+              take.frames[0].timeUs == 0, take.frames[0].event == "pose", (100_000...60_000_000).contains(take.endUs),
               zip(take.frames, take.frames.dropFirst()).allSatisfy({ $0.timeUs < $1.timeUs })
         else { throw Failure("Invalid pose timeline.") }
-        var lastTime = Int.min
+        if let timing = take.timing {
+            let supported = take.source == "synthetic" ? timing == "simulated" :
+                take.source == "arkit" && ["provider", "aligned"].contains(timing)
+            guard supported else { throw Failure("Unknown take clock.") }
+        }
+        var prior: Timeline.Event?
         for frame in take.frames {
+            guard ["pose", "removed", "unavailable", "end"].contains(frame.event),
+                  frame.event != "end" || frame.timeUs == take.endUs else { throw Failure("Invalid pose event.") }
             if take.version == 2 && frame.event != "end" {
-                guard let source = frame.sensorTimeUs, source >= lastTime,
+                guard let source = frame.sensorTimeUs,
                       (frame.timeUs - 2_000_000...frame.timeUs + 150_000).contains(source)
                 else { throw Failure("Invalid update clock.") }
-                lastTime = source
+                if let prior, let previous = prior.sensorTimeUs {
+                    let loss = frame.event == "removed" || (frame.event == "unavailable" && prior.event == "pose")
+                    guard prior.event != "removed", source > previous || (source == previous && loss)
+                    else { throw Failure("Out-of-order update.") }
+                }
+                prior = frame
             } else if frame.sensorTimeUs != nil { throw Failure("Unexpected update timestamp.") }
         }
         return take

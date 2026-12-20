@@ -29,6 +29,7 @@ struct PreparedReplay: Sendable {
     struct Checkpoint: Sendable {
         let filter: TrackingStabilizer
         let decision: TrackingDecision
+        let heldIndex: Int?
     }
 
     let take: SpatialTake
@@ -43,22 +44,32 @@ struct PreparedReplay: Sendable {
         var filter = TrackingStabilizer(parameters: settings)
         // Take files contain a single local track. No original UUID is needed.
         let id = UUID()
-        checkpoints = take.frames.map { frame in
+        var heldIndex: Int?
+        checkpoints = take.frames.enumerated().map { index, frame in
             let t = frame.sensorSeconds
             let decision: TrackingDecision
             if let pose = frame.observation {
+                heldIndex = index
                 decision = filter.ingest(.init(kind: take.kind, observationID: id, timestamp: t,
                     rawWorldTransform: pose.matrix, rawBoundingBoxCenter: take.center,
                     rawBoundingBoxExtent: take.extent, isCurrentlyDetected: true), receivedAt: frame.seconds)
             } else if frame.event == .end {
                 decision = .ignored
             } else if frame.event == .removed {
+                heldIndex = nil
                 decision = filter.remove(id: id, at: t)
             } else {
                 decision = filter.miss(at: t)
             }
-            return Checkpoint(filter: filter, decision: decision)
+            return Checkpoint(filter: filter, decision: decision, heldIndex: heldIndex)
         }
+    }
+
+    /// Zero-order hold retains the latest report (including outliers) across
+    /// misses. Use the same baseline for chart samples and exact-time seeks.
+    func heldObservation(for frame: ReplayFrame) -> simd_float4x4? {
+        guard frame.state.hasPose, let index = checkpoints[frame.index].heldIndex else { return nil }
+        return take.frames[index].observation?.matrix
     }
 
     func index(at time: TimeInterval) -> Int {

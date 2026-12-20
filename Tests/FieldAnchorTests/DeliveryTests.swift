@@ -87,6 +87,30 @@ struct DeliveryTests {
         #expect(try late.finish(at: 64).frames.last?.event == .end)
     }
 
+    @Test func earlyTimestampDoesNotHideADeliveredOutlierOrArmBeforeTap() throws {
+        var live = LiveTracking(parameters: .defaults)
+        live.arm(at: 0.08)
+        live.consume(.update(observation(0.11)), receivedAt: 0.06)
+        #expect(live.armed)
+
+        var recorder = try TakeRecorder(first: observation(0), parameters: .defaults, receivedAt: 0)
+        try recorder.append(observation(0.08, x: 0.102), receivedAt: 0.04)
+        let replay = PreparedReplay(try recorder.finish(at: 0.15))
+        #expect(replay.sample(at: 0.039999).state.rawWorldTransform.translation.x == 0)
+        let sample = replay.sample(at: 0.04)
+        #expect(sample.decision == .outlier && sample.state.lastSeenTimestamp == 0)
+        #expect(abs((sample.state.correctionMM ?? 0) - 102) < 0.001)
+        #expect(sample.state.displayWorldTransform.translation.x == 0)
+    }
+
+    @Test(arguments: [0.0, 1.0, 128.3, 70_000.0])
+    func staleBoundaryIsInclusiveAcrossEpochs(start: Double) {
+        var filter = TrackingStabilizer()
+        filter.ingest(observation(start), receivedAt: start)
+        #expect(filter.sample(at: start + 0.1).trackingState == .tracked)
+        #expect(filter.sample(at: start + 0.100001).trackingState == .temporarilyLost)
+    }
+
     @Test func tiedNoticeDoesNotRewriteAnEarlierDelivery() throws {
         var recorder = try TakeRecorder(first: observation(10), parameters: .defaults, receivedAt: 10)
         try recorder.append(observation(10.1), receivedAt: 10.12)
@@ -101,11 +125,31 @@ struct DeliveryTests {
         #expect(replay.sample(at: 0.13).state.trackingState == .lost)
     }
 
+    @Test func heldBaselineSurvivesMissAndEndsAtRemoval() throws {
+        let first = SpatialTake.Pose(position: .zero, rotation: [0, 0, 0, 1])
+        let next = SpatialTake.Pose(position: [0.03, 0, 0], rotation: first.rotation)
+        let take = try SpatialTake(source: .synthetic, kind: .box, center: .zero, extent: .init(repeating: 0.1),
+                                   parameters: .defaults, frames: [
+            .init(timeUs: 0, event: .pose, observation: first, reference: first, sensorTimeUs: -40_000),
+            .init(timeUs: 100_000, event: .unavailable, observation: nil, reference: next, sensorTimeUs: 60_000),
+            .init(timeUs: 200_000, event: .removed, observation: nil, reference: next, sensorTimeUs: 160_000)
+        ], timing: .simulated)
+        let replay = PreparedReplay(take)
+        #expect(replay.heldObservation(for: replay.sample(at: 0.2)) == nil)
+        let miss = replay.sample(at: 0.1)
+        let held = try #require(replay.heldObservation(for: miss))
+        let reference = try #require(miss.reference)
+        let baseline = simd_distance(held.translation, reference.translation) * 1000
+        #expect(abs(baseline - 30) < 0.001)
+        #expect(ReplayAnalysis(replay).points[9].heldError == baseline)
+    }
+
     @Test func rejectsAmbiguousVersionsAndUnboundedSourceValues() throws {
         let take = try TrackingScenario.delayedSlide.makeTake()
         let base = String(decoding: try take.encode(), as: UTF8.self)
         let mutations: [(String, String)] = [
             (#""version":2"#, #""version":1"#),
+            (#""timeUs":33333}"#, #""timeUs":9223372036854775807}"#),
             (#""timing":"simulated""#, #""timing":"aligned""#),
             (#""sensorTimeUs":-40000"#, #""sensorTimeUs":150001"#),
             (#""sensorTimeUs":-40000"#, #""sensorTimeUs":-9223372036854775808"#),
@@ -124,6 +168,19 @@ struct DeliveryTests {
         #expect(!json.contains("sensorTimeUs") && !json.contains("timing"))
         let mixed = json.replacingOccurrences(of: #""timeUs":0"#, with: #""timeUs":0,"sensorTimeUs":0"#)
         #expect(throws: SpatialTake.Problem.timing) { try SpatialTake.decode(Data(mixed.utf8)) }
+    }
+
+    @Test @MainActor func backwardStepCannotSkipAShortEvent() throws {
+        var recorder = try TakeRecorder(first: observation(0), parameters: .defaults, receivedAt: 0)
+        try recorder.append(observation(0.1), receivedAt: 0.1)
+        try recorder.mark(.unavailable, at: 0.1, receivedAt: 0.1)
+        let studio = AppModel()
+        studio.install(PreparedReplay(try recorder.finish(at: 0.15)), name: "Ties")
+        studio.seek(0.100060)
+        studio.step(-1)
+        #expect(studio.frame.time == 0.100001 && studio.frame.decision == .missed)
+        studio.step(-1)
+        #expect(studio.frame.time == 0.1 && studio.frame.state.trackingState == .tracked)
     }
 
     @Test func steadyDelayNeverMakesOneGapPerPacketAndStaleDataExpires() throws {

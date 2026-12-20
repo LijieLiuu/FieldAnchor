@@ -139,7 +139,7 @@ struct LiveTracking {
                         stopRecording(at: delivery, reason: SpatialTake.Problem.identity.localizedDescription)
                         return
                     }
-                    guard input.isCurrentlyDetected, time >= (pending.requestedAt ?? -.infinity),
+                    guard input.isCurrentlyDetected, min(time, delivery) >= (pending.requestedAt ?? -.infinity),
                           result != .outlier, result != .yawRejected else { return }
                     recorder = try TakeRecorder(first: input, parameters: filter.parameters,
                                                 receivedAt: receivedAt, mappedClock: mappedClock)

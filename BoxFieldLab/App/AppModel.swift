@@ -295,7 +295,7 @@ final class AppModel {
         pause()
         var index = frame.index
         if direction > 0 { index += 1 }
-        else if abs(replay.take.frames[index].seconds - frame.time) < 0.0001 { index -= 1 }
+        else if replay.take.frames[index].seconds == frame.time { index -= 1 }
         seek(replay.take.frames[min(replay.take.frames.count - 1, max(0, index))].seconds)
     }
 

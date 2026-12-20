@@ -205,8 +205,8 @@ private struct Telemetry: View {
                 if frame.reference != nil {
                     metric("Position error", frame.positionErrorMM, "mm", color: StudioTheme.cyan)
                     if studio.replay.take.timing == .simulated, let reference = frame.reference {
-                        let last = studio.replay.take.frames[frame.index].observation
-                        let error = last.map { simd_distance($0.matrix.translation, reference.translation) * 1000 }
+                        let held = studio.replay.heldObservation(for: frame)
+                        let error = held.map { simd_distance($0.translation, reference.translation) * 1000 }
                         metric("Hold error", error, "mm")
                     } else { metric("Angle error", frame.angularErrorDegrees, "°") }
                 } else {
