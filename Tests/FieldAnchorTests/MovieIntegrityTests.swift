@@ -14,9 +14,10 @@ struct MovieIntegrityTests {
     }
 
     /// Supply the same valid pose metadata for every clip. A separate
-    /// writer lets these tests retime samples without app-side validation.
+    /// writer lets these tests retime or reframe samples without app-side validation.
     @available(macOS 26, *)
-    private func write(_ take: SpatialTake, frames: [Int64], end: Int64, to url: URL) async throws {
+    private func write(_ take: SpatialTake, frames: [Int64], end: Int64, to url: URL,
+                       stretch: Bool = false, crop: Bool = false) async throws {
         let entry = AVMutableMetadataItem()
         entry.keySpace = .quickTimeMetadata
         entry.key = TakeMovie.metadataKey as NSString
@@ -25,9 +26,21 @@ struct MovieIntegrityTests {
         let writer = try AVAssetWriter(outputURL: url, fileType: .mov)
         writer.metadata = [entry]
         writer.movieTimeScale = 60_000
-        let input = AVAssetWriterInput(mediaType: .video, outputSettings: [
+        var settings: [String: Any] = [
             AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: 320, AVVideoHeightKey: 180
-        ])
+        ]
+        if stretch {
+            settings[AVVideoPixelAspectRatioKey] = [
+                AVVideoPixelAspectRatioHorizontalSpacingKey: 2, AVVideoPixelAspectRatioVerticalSpacingKey: 1
+            ]
+        }
+        if crop {
+            settings[AVVideoCleanApertureKey] = [
+                AVVideoCleanApertureWidthKey: 160, AVVideoCleanApertureHeightKey: 180,
+                AVVideoCleanApertureHorizontalOffsetKey: 50, AVVideoCleanApertureVerticalOffsetKey: 0
+            ]
+        }
+        let input = AVAssetWriterInput(mediaType: .video, outputSettings: settings)
         input.mediaTimeScale = 60_000
         let attributes = CVPixelBufferCreationAttributes(pixelFormatType: .init(rawValue: kCVPixelFormatType_32BGRA),
                                                          size: .init(width: 320, height: 180))
@@ -46,6 +59,26 @@ struct MovieIntegrityTests {
         receiver.finish()
         await writer.finishWriting()
         try #require(writer.status == .completed)
+    }
+
+    @available(macOS 26, *)
+    @Test func rejectsReframedMoviesEvenWhenThePresentationSizeIsUnchanged() async throws {
+        let take = try fixture()
+        let pts: [Int64] = [0, 2000, 4000, 6000, 8000, 10000]
+        for (stretch, crop) in [(true, false), (false, true), (true, true)] {
+            let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".mov")
+            defer { try? FileManager.default.removeItem(at: url) }
+            try await write(take, frames: pts, end: 12000, to: url, stretch: stretch, crop: crop)
+            let tracks = try await TakeMovie.asset(url).loadTracks(withMediaType: .video)
+            let track = try #require(tracks.first)
+            let descriptions = try await track.load(.formatDescriptions)
+            let video = try #require(descriptions.first)
+            #expect(video.dimensions.width == 320 && video.dimensions.height == 180)
+            let width = (crop ? 160 : 320) * (stretch ? 2 : 1)
+            #expect(video.presentationDimensions() == CGSize(width: width, height: 180))
+            #expect(video.cleanAperture(originIsAtTopLeft: true).minX == (crop ? 130 : 0))
+            await #expect(throws: MovieProblem.unsupported) { try await TakeMovie.inspect(url) }
+        }
     }
 
     @available(macOS 26, *)
@@ -73,18 +106,53 @@ struct MovieIntegrityTests {
         }
     }
 
+    @Test func cancelledInspectionStopsBeforeOpeningTheFile() async {
+        let missing = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".mov")
+        let request = Task {
+            withUnsafeCurrentTask { $0?.cancel() }
+            return try await TakeMovie.inspect(missing)
+        }
+        await #expect(throws: CancellationError.self) { try await request.value }
+    }
+
     /// Replace exactly one fixed-width field in a generated QuickTime box.
     /// The compressed pictures, timestamps and pose metadata stay intact.
     private func replacing(_ key: String, old: Int32, new: Int32, in data: Data) throws -> Data {
         func bytes(_ value: Int32) -> Data { withUnsafeBytes(of: value.bigEndian) { Data($0) } }
         let flags = key == "hfov" ? Data() : bytes(0)
-        let header = bytes(Int32(12 + flags.count)) + Data(key.utf8) + flags
+        // The clean aperture dimensions box has a height after the width.
+        let length = 12 + flags.count + (key == "clef" ? 4 : 0)
+        let header = bytes(Int32(length)) + Data(key.utf8) + flags
         let target = header + bytes(old)
         let match = try #require(data.range(of: target))
         try #require(data.range(of: target, options: .backwards) == match)
         var copy = data
         copy.replaceSubrange(match, with: header + bytes(new))
         return copy
+    }
+
+    @available(macOS 26, *)
+    @Test func rejectsScaledTracksWithUnchangedSampleGeometry() async throws {
+        let replay = PreparedReplay(try fixture())
+        for format in [TakeMovie.Format.standard, .spatial] {
+            if format == .spatial && !VTIsStereoMVHEVCEncodeSupported() { continue }
+            let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".mov")
+            let copy = url.deletingPathExtension().appendingPathExtension("scaled.mov")
+            defer {
+                try? FileManager.default.removeItem(at: url)
+                try? FileManager.default.removeItem(at: copy)
+            }
+            try await TakeMovie(replay, format: format, width: 320).write(to: url)
+            // The track's clef width uses 16.16 fixed point, independent of the sample description.
+            try replacing("clef", old: 320 << 16, new: 640 << 16, in: Data(contentsOf: url)).write(to: copy)
+            let tracks = try await TakeMovie.asset(copy).loadTracks(withMediaType: .video)
+            let track = try #require(tracks.first)
+            let descriptions = try await track.load(.formatDescriptions)
+            let video = try #require(descriptions.first)
+            #expect(video.presentationDimensions() == CGSize(width: 320, height: 180))
+            #expect(try await track.load(.naturalSize) == CGSize(width: 640, height: 180))
+            await #expect(throws: MovieProblem.unsupported) { try await TakeMovie.inspect(copy) }
+        }
     }
 
     @available(macOS 26, *)

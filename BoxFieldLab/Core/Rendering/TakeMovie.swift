@@ -108,6 +108,7 @@ struct TakeMovie: Sendable {
     /// Accept a self-contained FieldAnchor file. Transcoding or trimming can
     /// invalidate the embedded motion's time axis, even with intact metadata.
     static func inspect(_ url: URL, expectedAdjustment: Int32? = nil) async throws -> (take: SpatialTake, format: Format) {
+        try Task.checkCancellation()
         guard url.isFileURL, url.pathExtension.lowercased() == "mov" else { throw MovieProblem.unsupported }
         let file = try url.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey])
         guard file.isRegularFile == true, let size = file.fileSize, size <= maximumFileBytes else {
@@ -115,19 +116,23 @@ struct TakeMovie: Sendable {
         }
         let asset = Self.asset(url)
         let entries = try await asset.loadMetadata(for: .quickTimeMetadata)
+        try Task.checkCancellation()
         let matching = entries.filter {
             ($0.key as? String)?.hasPrefix("com.fieldanchor.spatial-take.v") == true
         }
         guard matching.count == 1, let entry = matching.first,
               let value = try await entry.load(.stringValue),
               value.utf8.count <= SpatialTake.maximumFileBytes else { throw MovieProblem.unsupported }
+        try Task.checkCancellation()
         let take = try SpatialTake.decode(Data(value.utf8))
         guard entry.key as? String == key(for: take) else { throw MovieProblem.unsupported }
+        try Task.checkCancellation()
         let duration = try await asset.load(.duration)
         let videos = try await asset.loadTracks(withMediaType: .video)
         guard videos.count == 1, let track = videos.first else { throw MovieProblem.unsupported }
         let range = try await track.load(.timeRange)
         let end = timestamp(take.duration)
+        try Task.checkCancellation()
         guard take.duration >= 0.1, range.start == .zero, duration == end, range.duration == end,
               hasExpectedCadence(track, end: end) else { throw MovieProblem.duration }
         let formats = try await track.load(.formatDescriptions)
@@ -135,8 +140,14 @@ struct TakeMovie: Sendable {
               (320...1920).contains(video.dimensions.width),
               Int64(video.dimensions.width) * 9 == Int64(video.dimensions.height) * 16,
               try await asset.load(.isPlayable) else { throw MovieProblem.unsupported }
-        let transform = try await track.load(.preferredTransform)
-        guard transform.isIdentity else { throw MovieProblem.unsupported }
+        // The projection uses the whole encoded raster with square pixels.
+        // A crop and a stretch can cancel out in the final presentation size.
+        let raster = CGSize(width: Int(video.dimensions.width), height: Int(video.dimensions.height))
+        guard video.cleanAperture(originIsAtTopLeft: true) == CGRect(origin: .zero, size: raster),
+              video.presentationDimensions(usePixelAspectRatio: true, useCleanAperture: false) == raster,
+              try await track.load(.naturalSize) == raster,
+              try await track.load(.preferredTransform).isIdentity else { throw MovieProblem.unsupported }
+        try Task.checkCancellation()
         let options = await AVAssetPlaybackAssistant(asset: asset).playbackConfigurationOptions
         if #available(macOS 26, visionOS 26, *), options.contains(.nonRectilinearProjection) {
             throw MovieProblem.unsupported

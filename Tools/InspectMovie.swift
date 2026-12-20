@@ -125,6 +125,12 @@ struct InspectMovie {
         }
         let width = Int(format.dimensions.width), height = Int(format.dimensions.height)
         guard (320...1920).contains(width), height * 16 == width * 9 else { throw Failure("Unexpected dimensions.") }
+        let raster = CGSize(width: width, height: height)
+        guard format.cleanAperture(originIsAtTopLeft: true) == CGRect(origin: .zero, size: raster),
+              format.presentationDimensions(usePixelAspectRatio: true, useCleanAperture: false) == raster,
+              try await track.load(.naturalSize) == raster else {
+            throw Failure("Expected an uncropped frame, square pixels and an unscaled video track.")
+        }
         print("\(url.lastPathComponent)   \(width)×\(height)   \(duration.seconds) s   \(take.frames.count) pose events")
         print(expected == nil ? "Embedded timeline checked" : "Embedded JSON matches sidecar byte for byte")
         print("Color tags   BT.709 primaries, transfer function and YCbCr matrix")
