@@ -28,6 +28,7 @@ extension ReplayAnalysis.Metric {
 struct TransportView: View {
     @Bindable var studio: AppModel
     @Environment(\.accessibilityDifferentiateWithoutColor) private var hatchLoss
+    @Binding var sheet: StudioSheet?
     @State private var scrubbing = false
     @State private var resume = false
     #if os(visionOS)
@@ -123,9 +124,25 @@ struct TransportView: View {
                     .buttonStyle(StudioButton(selected: studio.transport.loops, compact: true))
                     .accessibilityLabel("Repeat")
                     .accessibilityValue(studio.transport.loops ? "On" : "Off")
-                Text(String(format: "%05.2f / %05.2f s", studio.frame.time, studio.replay.duration))
-                    .font(StudioTheme.mono).foregroundStyle(StudioTheme.muted)
-                    .padding(.leading, 4)
+                Button { sheet = .editingTime(studio) } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: "clock").foregroundStyle(StudioTheme.cyan)
+                        ViewThatFits(in: .horizontal) {
+                            if !studio.playing {
+                                Text("\(ReplayTime.text(studio.frame.time)) / \(String(format: "%05.2f", studio.replay.duration)) s")
+                                Text("\(ReplayTime.text(studio.frame.time)) s")
+                            }
+                            Text(String(format: "%05.2f / %05.2f s", studio.frame.time, studio.replay.duration))
+                            Text(String(format: "%05.2f s", studio.frame.time))
+                        }.font(StudioTheme.mono)
+                    }
+                }
+                .keyboardShortcut("g", modifiers: .command)
+                .help("Go to time…")
+                .accessibilityLabel("Go to time")
+                .accessibilityValue(studio.playing ?
+                    String(format: "%.3f of %.3f seconds", studio.frame.time, studio.replay.duration) :
+                    "\(ReplayTime.text(studio.frame.time)) of \(ReplayTime.text(studio.replay.duration)) seconds")
                 Spacer(minLength: 3)
                 Menu {
                     ForEach([0.25,0.5,1,1.5,2], id: \.self) { rate in
@@ -151,6 +168,84 @@ struct TransportView: View {
     }
 
     private func rateLabel(_ rate: Double) -> String { String(format: "%.2g×", rate) }
+}
+
+/// The timeline can land between two frames. Preview the image containing the
+/// proposed time before committing a single seek to the shared player.
+struct TimeEditor: View {
+    let studio: AppModel
+    let takeID: UUID
+    @Environment(\.dismiss) private var dismiss
+    @FocusState private var editing: Bool
+    @State private var selection: TextSelection?
+    @State private var text: String
+
+    init(studio: AppModel, takeID: UUID, seconds: Double) {
+        self.studio = studio
+        self.takeID = takeID
+        _text = State(initialValue: ReplayTime.text(seconds))
+    }
+
+    private var hint: String {
+        let end = ReplayTime.text(studio.replay.duration)
+        return target == nil ? "Enter 0 to \(end) s with up to 6 decimals." :
+            "0 to \(end) s · Up to 6 decimal places"
+    }
+
+    private var target: Double? { ReplayTime.parse(text, duration: studio.replay.duration) }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("Go to time").font(.headline)
+            HStack {
+                TextField("Seconds", text: $text, selection: $selection)
+                    .font(.body.monospacedDigit()).textFieldStyle(.roundedBorder)
+                    .focused($editing).onSubmit { commit() }
+                    .accessibilityHint(hint)
+                Text("seconds").foregroundStyle(.secondary)
+            }
+            Text(hint)
+                .font(StudioTheme.small).foregroundStyle(target == nil ? StudioTheme.amber : StudioTheme.muted)
+                .fixedSize(horizontal: false, vertical: true)
+            if let movie = studio.movie {
+                let image = target.map { MovieFrameTime(at: $0, duration: movie.duration) }
+                HStack {
+                    Text(image.map { "Frame \($0.index + 1)" } ?? "Frame —")
+                    Spacer()
+                    Text(image.map { String(format: "Pose +%.3f ms", $0.offsetMS) } ?? "Pose —")
+                }.font(StudioTheme.mono).accessibilityElement(children: .combine)
+                Button {
+                    if let image { text = ReplayTime.text(image.poseSampleTime) }
+                } label: {
+                    Text(image.map { "Use frame start · \(ReplayTime.text($0.poseSampleTime)) s" } ?? "Use frame start")
+                        .frame(maxWidth: .infinity)
+                }.buttonStyle(StudioButton(compact: true))
+                    .disabled(image == nil || target == image?.poseSampleTime)
+            }
+            HStack {
+                Spacer()
+                Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
+                Button("Go") { commit() }.keyboardShortcut(.defaultAction)
+                    .buttonStyle(StudioButton(prominent: true))
+                    .disabled(target == nil)
+            }
+        }
+        .buttonStyle(StudioButton()).padding(24).frame(width: 392)
+        .background(StudioTheme.dark)
+        .foregroundStyle(.white).tint(StudioTheme.cyan).preferredColorScheme(.dark)
+        .defaultFocus($editing, true)
+        .onChange(of: editing) { _, focused in
+            if focused { selection = TextSelection(range: text.startIndex..<text.endIndex) }
+        }
+        .onChange(of: studio.takeID, initial: true) { _, id in if id != takeID { dismiss() } }
+        .onChange(of: studio.isReplay, initial: true) { _, active in if !active { dismiss() } }
+    }
+
+    private func commit() {
+        guard let target else { return }
+        studio.go(to: target, in: takeID)
+        dismiss()
+    }
 }
 
 private struct KeyDot: View {

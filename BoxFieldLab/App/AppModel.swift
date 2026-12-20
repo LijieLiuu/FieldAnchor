@@ -46,6 +46,8 @@ final class AppModel {
         guard let comparison else { return current }
         return max(current, plotMetric.limit(for: comparison, compareHold: showingHold))
     }
+    // Edits made in another window may outlive the take that opened them.
+    private(set) var takeID = UUID()
     private(set) var transport: Transport
     private(set) var frame: ReplayFrame
     private(set) var movie: MoviePlayback?
@@ -311,6 +313,7 @@ final class AppModel {
         mode = .replayScenario
         self.scenario = scenario
         title = name
+        takeID = UUID()
         replay = prepared
         replayPlacement = ReplayPlacement(prepared.take)
         frame = prepared.sample(at: time)
@@ -392,6 +395,12 @@ final class AppModel {
         } else { transport.seek(to: time, at: now) }
         resetRendering()
         tick(at: now, force: true)
+    }
+
+    func go(to time: Double, in id: UUID) {
+        guard isReplay, !suspended, takeID == id, (0...replay.duration).contains(time) else { return }
+        pause()
+        seek(time)
     }
 
     func step(_ direction: Int) {

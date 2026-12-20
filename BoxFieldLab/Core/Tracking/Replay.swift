@@ -84,6 +84,20 @@ struct PreparedReplay: Sendable {
         return take.frames[index].observation?.matrix
     }
 
+    /// Change of the attached field between two reconstruction samples. Apply
+    /// the same filter at both times so changing settings cannot appear as motion.
+    func motion(from start: TimeInterval, to end: ReplayFrame) -> (centerMM: Float, degrees: Float)? {
+        let timeout = parameters.temporaryLossDuration
+        guard start <= end.time, end.state.opacity(lossDuration: timeout) > 0 else { return nil }
+        let earlier = sample(at: start).state
+        guard earlier.opacity(lossDuration: timeout) > 0 else { return nil }
+        let a = earlier.displayWorldTransform
+        let b = end.state.displayWorldTransform
+        let delta = simd_distance(a.transformPoint(take.center), b.transformPoint(take.center))
+        let angle = angularDistance(simd_quatf(a).normalized, simd_quatf(b).normalized)
+        return (delta * 1_000, radiansToDegrees(angle))
+    }
+
     func index(at time: TimeInterval) -> Int {
         var lo = 0
         var hi = take.frames.count
@@ -128,6 +142,37 @@ struct PreparedReplay: Sendable {
                 SpatialTake.stageOrigin + a.position + (b.position - a.position) * u)
         }
         return ReplayFrame(index: i, time: t, state: state, decision: checkpoint.decision, reference: reference)
+    }
+}
+
+/// User edits and media selection share the take's integer microsecond grid.
+enum ReplayTime {
+    /// Input is already bounded by the take. Avoid crossing an undelivered
+    /// event when the floating-point playhead is just before its timestamp.
+    static func elapsedMicroseconds(_ seconds: Double) -> Int64 {
+        let nearest = Int64((seconds * 1_000_000).rounded())
+        return Double(nearest) / 1_000_000 > seconds ? nearest - 1 : nearest
+    }
+
+    static func text(_ time: Double) -> String {
+        String(format: "%.6f", Double(elapsedMicroseconds(time)) / 1_000_000)
+    }
+
+    /// Accept either decimal separator. Parsing integer ticks avoids a
+    /// second rounding step, including at a terminal removal or frame edge.
+    static func parse(_ text: String, duration: Double) -> Double? {
+        let input = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !input.isEmpty, input.utf8.count <= 16 else { return nil }
+        let parts = input.split(omittingEmptySubsequences: false) { $0 == "." || $0 == "," }
+        guard parts.count <= 2, parts.allSatisfy({ $0.utf8.allSatisfy { (48...57).contains($0) } }),
+              let whole = Int64(parts[0].isEmpty ? "0" : parts[0]),
+              whole <= SpatialTake.maximumDurationUs / 1_000_000 else { return nil }
+        let fraction = parts.count == 2 ? parts[1] : ""
+        guard fraction.count <= 6, !parts[0].isEmpty || !fraction.isEmpty,
+              let micros = Int64(fraction + String(repeating: "0", count: 6 - fraction.count))
+        else { return nil }
+        let seconds = Double(whole * 1_000_000 + micros) / 1_000_000
+        return seconds <= duration ? seconds : nil
     }
 }
 

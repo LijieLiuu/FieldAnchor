@@ -66,10 +66,12 @@ struct SectionTitle: View {
 
 enum StudioSheet: Identifiable {
     case tuning, evaluation, diagnostics, export(ExportSelection), movieFrame(StereoMovieFrame), help
+    case time(takeID: UUID, seconds: Double)
 
     var id: String { title }
     var title: String {
         switch self {
+        case .time: "Go to time"
         case .tuning: "Tune the estimator"
         case .evaluation: "Evaluation"
         case .diagnostics: "Pose & events"
@@ -77,6 +79,12 @@ enum StudioSheet: Identifiable {
         case .movieFrame: "Original stereo frame"
         case .help: "A guide to FieldAnchor"
         }
+    }
+
+    @MainActor static func editingTime(_ studio: AppModel) -> Self? {
+        guard studio.isReplay else { return nil }
+        studio.pause()
+        return .time(takeID: studio.takeID, seconds: studio.frame.time)
     }
 
     @MainActor static func inspectingMovie(_ studio: AppModel) -> Self? {
@@ -188,7 +196,7 @@ struct RootView: View {
             HStack(alignment: .top, spacing: 16) {
                 VStack(spacing: 14) {
                     StageView(studio: studio)
-                    if studio.isReplay { TransportView(studio: studio) }
+                    if studio.isReplay { TransportView(studio: studio, sheet: $files.sheet).id(studio.takeID) }
                     else { LiveStrip(studio: studio) }
                 }
                 InspectorView(studio: studio, sheet: $files.sheet)

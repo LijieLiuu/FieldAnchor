@@ -26,7 +26,9 @@ struct StudioSheetView: View {
 
     var body: some View {
         Group {
-            if case let .movieFrame(selection) = section {
+            if case let .time(id, seconds) = section {
+                TimeEditor(studio: studio, takeID: id, seconds: seconds)
+            } else if case let .movieFrame(selection) = section {
                 StereoView(frame: .movie(selection), back: { dismiss() })
             } else if let photo {
                 StereoView(frame: photo, back: { self.photo = nil }, save: { data in
@@ -64,7 +66,7 @@ struct StudioSheetView: View {
                     case .diagnostics: diagnostics
                     case let .export(selection): exports(selection)
                     case .help: help
-                    case .movieFrame: EmptyView()
+                    case .movieFrame, .time: EmptyView()
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -441,10 +443,10 @@ struct StudioSheetView: View {
         Text("Drag to orbit, pinch to zoom and use the viewfinder to reset. Select Probe, then choose two points on the violet plane. The pins stay in the local XY plane, in units of the object's longest side.")
         Text("The model is an ideal dipole along local +X. Example pair compares two points at the same radius. The axial magnitude is twice the equatorial magnitude. Particle speed is illustrative.")
         SectionTitle("Review")
-        Text("Use Space to play or pause and the arrow keys to step between sensor events. Open a FieldAnchor movie to compare its encoded frames with a different filter.")
+        Text("Use Space to play or pause and the arrow keys to step between sensor events. Select the clock or press ⌘G to go to an exact time.")
         Text("Choose Inspect spatial photo to compare matching details in both decoded eyes. To inspect a different moment, use Export and Inspect stereo. Depth uses the focal length, camera separation and pixel shift. Faded frames may have too little contrast to match.")
         Text("Pose opacity describes how strongly the estimate is drawn. It fades as the last reliable observation ages.")
-        Text("Movies use 30 images per second. The last image can be shorter. The frame time marks its sample in the take. The playhead can land between images, down to a microsecond.")
+        Text("Movies use 30 images per second. The last image can be shorter. The clock can snap to a frame start. Since frame shows estimated center movement and rotation from that sample to the playhead, using the current filter at both times.")
         Text("In a spatial movie, Inspect stereo frame decodes the original left and right images. Export makes a new rendering at the playhead with your current filter.")
     }
 }

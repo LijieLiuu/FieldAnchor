@@ -30,14 +30,15 @@ Open **?** on either platform, or use the Mac **Demo** menu. Each shortcut resto
 | ⌘4 | Equal-radius probes | Inspect two pins on a local plane. For an ideal dipole, the axial magnitude at the same radius is twice the equatorial magnitude. |
 | ⌘5 | Inspect spatial photo | Compare matching details in both decoded eyes. Step through the feature matches and inspect calibration under **Left** or **Right**. |
 
-**Space** toggles playback. **Left** and **Right** step by event in a replay. Drag to orbit, pinch to zoom and reset with the viewfinder. **Evaluate** runs ten synthetic scenarios across three presets. **Shared samples** compares presets at the same visible instants in the same tracking state. A hard interval hidden by one filter can drop out for all three. Check sample counts and lost time alongside RMS.
+**Space** toggles playback. **Left** and **Right** step by event in a replay. Select the clock or use **⌘G** to go to a specific time in seconds with up to six decimal places. Drag to orbit, pinch to zoom and reset with the viewfinder. **Evaluate** runs ten synthetic scenarios across three presets. **Shared samples** compares presets at the same visible instants in the same tracking state. A hard interval hidden by one filter can drop out for all three. Check sample counts and lost time alongside RMS.
 
 ## Inspect an original movie
 
-1. Choose **Export** and save a **Spatial** QuickTime movie, or choose **Standard** for annotated H.264.
-2. **Open** the exported movie. AVPlayer now drives the playhead. Switch between **Original** and **Reconstruction**.
-3. Pause, step to an event and change the filter. The movie retains its original images. The measurements update at the selected time with the new filter.
-4. Drag the timeline a little between events until **Pose +… ms** shows a nonzero offset. On a stereo-capable device, **Inspect stereo frame** decodes both views from the original MV-HEVC sample. The header compares the image's sample time to the exact playhead. The photo inspector instead renders a new still at that instant.
+1. Start **Hidden stop** with **⌘1**. Choose **Export** and save a **Spatial** QuickTime movie, or choose **Standard** for annotated H.264.
+2. **Open** the exported movie. AVPlayer drives the playhead. Switch between the **Original** and the **Reconstruction**. On Mac the live player shows a 2D preview.
+3. Choose the clock (**⌘G**), enter **1.623456** and press **Go**. Frame 49 was authored at 1.600000 s. The model estimates 7.0 mm of movement in the intervening 23.456 ms.
+4. On a stereo-capable device, **Inspect stereo frame** decodes both views of the original MV-HEVC sample. The photo inspector renders a new still at the playhead.
+5. Use **Go to time → Use frame start → Go** to align the two times. Change the filter, then **Restore original filter**. The encoded images stay the same.
 
 ![Both eyes of an original spatial movie at a playhead between video samples](BoxFieldLab/Docs/Images/MovieFrame.jpg)
 

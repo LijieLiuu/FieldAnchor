@@ -118,7 +118,12 @@ struct InspectorView: View {
                         Button("Reconstruction") { studio.originalVideo = false }
                             .buttonStyle(StudioButton(selected: !studio.originalVideo, compact: true))
                             .accessibilityAddTraits(studio.originalVideo ? [] : .isSelected)
-                        Button("Original") { studio.originalVideo = true }
+                        #if os(macOS)
+                        let source = movie.format == .spatial ? "Original (2D)" : "Original"
+                        #else
+                        let source = "Original"
+                        #endif
+                        Button(source) { studio.originalVideo = true }
                             .buttonStyle(StudioButton(selected: studio.originalVideo, compact: true))
                             .accessibilityAddTraits(studio.originalVideo ? .isSelected : [])
                     }
@@ -153,10 +158,27 @@ struct InspectorView: View {
                 Spacer()
                 Text(String(format: "%.6f s", t.playheadSeconds))
             }.accessibilityElement(children: .combine)
+            let motion = studio.replay.motion(from: t.poseSampleTime, to: studio.frame)
+            HStack {
+                Text("Since frame")
+                Spacer()
+                Text(motion.map { String(format: "%.1f mm · %.1f°", $0.centerMM, $0.degrees) } ?? "—")
+            }
+            .foregroundStyle(StudioTheme.muted)
+            .lineLimit(1).minimumScaleFactor(0.82)
+            .help("Estimated center movement and rotation from the frame time to the playhead, using your current filter.")
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Estimated center movement and rotation since frame using current filter")
+            .accessibilityValue(motion.map {
+                "\(spokenMeasurement($0.centerMM, unit: "mm")), \(spokenMeasurement($0.degrees, unit: "°"))"
+            } ?? "Unavailable")
             if studio.parameters != saved {
-                Text("Metrics use your current filter. The original keeps its recorded settings.")
+                Text("Only the reconstruction and metrics use your new filter.")
                     .font(StudioTheme.small).foregroundStyle(StudioTheme.muted)
                     .fixedSize(horizontal: false, vertical: true)
+                Button { studio.apply(saved) } label: {
+                    Text("Restore original filter").frame(maxWidth: .infinity)
+                }.buttonStyle(StudioButton(compact: true))
             }
         }.font(StudioTheme.mono)
         if movie.format == .spatial, #available(macOS 26, visionOS 26, *) {

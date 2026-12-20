@@ -41,7 +41,11 @@ If the [pixel receiver](https://developer.apple.com/documentation/avfoundation/a
 
 [MovieFrameTime](../Core/Rendering/MovieFrameTime.swift) maps the microsecond take to media ticks. Image indices start at zero. The inspector labels image i as frame i + 1. The writer samples its pose at `round(i × 1,000,000 / 30)` μs. Count frames **after** rounding the duration to media ticks. A 100,008 μs clip ends at tick 6,000 with three images. A 100,009 μs clip has one more tick and a fourth image.
 
+Choose the clock or press **⌘G** to enter seconds. The editor accepts a decimal point or comma with up to six fractional digits. **Use frame start** changes the proposed time. **Go** issues a single paused seek. Switching takes in another window invalidates a pending edit.
+
 At a playhead of **1.623456 s**, frame 49 starts at **1.600000 s**. The poses are 23.456 ms apart. This label identifies an authored sample. AVPlayer's actual presentation timing and headset scanout can vary.
+
+**Since frame** compares the two reconstructed bounding centers and the shortest 3D rotation between their orientations. It uses the current filter at both times and leaves the result blank if either pose is unavailable. It describes estimated motion. The movie pixels supply neither pose. With the Hidden stop take, Balanced estimates 7.0 mm of movement. In Delivery delay at 4.523456 s it estimates 2.1 mm, while Smooth estimates 1.2 mm. **Restore original filter** reapplies the settings stored in the movie, including custom parameters, without reloading the asset.
 
 - [MoviePlayback](../Core/Rendering/MoviePlayback.swift) uses AVPlayer as the advancing clock. During a scrub it keeps one seek active and chases the newest target, following Apple's [QA1820](https://developer.apple.com/library/archive/qa/qa1820/_index.html). The original image is masked during pending seeks. Pausing preserves the exact event even if the player is parked on a coarser tick.
 - The last event may be an explicit removal after the final picture. The studio can show a lost pose while the original retains the last encoded image. Resuming at the exact end returns to the start. A pause just before the end resumes forward.

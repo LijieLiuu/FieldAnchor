@@ -149,6 +149,47 @@ struct MediaIntegrationTests {
     }
 
     @available(macOS 26.0, *)
+    @Test func exactTimeAndOriginalCustomFilterStayOnTheSameImage() async throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".mov")
+        defer { try? FileManager.default.removeItem(at: url) }
+        var custom = StabilizerParameters.defaults
+        custom.predictionBeta = 0.071
+        custom.predictionLeadTime = 0.051
+        let replay = PreparedReplay(try fixture().withParameters(custom))
+        try await TakeMovie(replay, format: .standard, width: 320).write(to: url)
+        let studio = AppModel()
+        defer { studio.disappear() }
+        studio.files.open(url, in: studio)
+        try await waitFor { studio.files.activity == nil }
+        let movie = try #require(studio.movie)
+        let id = studio.takeID
+        let seconds = try #require(ReplayTime.parse("0.143455", duration: movie.duration))
+        studio.play()
+        studio.go(to: seconds, in: id)
+        try await waitFor { movie.target == nil }
+        let count = movie.issuedSeeks
+        let center = studio.frame.state.displayWorldTransform.translation
+        studio.apply(StabilizerPreset.smooth.parameters)
+        #expect(studio.parameters != custom)
+        studio.apply(studio.replay.take.parameters)
+        #expect(studio.parameters == custom && studio.preset == nil)
+        #expect(studio.takeID == id && studio.movie === movie)
+        #expect(!movie.playing && movie.issuedSeeks == count)
+        #expect(studio.frame.time == seconds && studio.frame.state.hasPose)
+        #expect(studio.frame.state.displayWorldTransform.translation == center)
+        let image = MovieFrameTime(at: seconds, duration: movie.duration)
+        #expect(image.index == 4)
+        studio.go(to: image.poseSampleTime, in: id)
+        try await waitFor { movie.target == nil }
+        #expect(studio.frame.time == 0.133333)
+        #expect(movie.player.currentTime().convertScale(30, method: .roundTowardNegativeInfinity).value == 4)
+        studio.go(to: movie.duration, in: id)
+        try await waitFor { movie.target == nil }
+        #expect(!studio.frame.state.hasPose)
+        #expect(studio.replay.motion(from: image.poseSampleTime, to: studio.frame) == nil)
+    }
+
+    @available(macOS 26.0, *)
     @Test func notificationOnlyFailureBelongsToOneItemEvenWithDisplayPaused() async throws {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".mov")
         defer { try? FileManager.default.removeItem(at: url) }
