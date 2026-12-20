@@ -30,7 +30,14 @@ struct TrackingStabilizer: Sendable {
     // Converting an absolute clock to relative microseconds can put an
     // exact boundary one floating-point step to either side. Resolve ties
     // within half a replay tick. Keep event ordering and identity exact.
-    private static let halfTick = 0.5e-6
+    private static let tick = 1e-6
+    private static let halfTick = tick / 2
+    // An interval uses two rounded event times. Allow one microsecond
+    // at the gate's rate plus the pose rebase/rotation round-trip error.
+    private static let maxJumpSpeed: Float = 2.5
+    private static let maxJumpTurnRate: Float = 7
+    private static let distanceSlack: Float = 0.5e-6 + maxJumpSpeed * Float(tick)
+    private static let angleSlack: Float = 2e-6 + maxJumpTurnRate * Float(tick)
     private var angularResponse: Float {
         let speed = simd_length(angularVelocity)
         return preservesTilt ? ramp(speed, 0.1, 1) : ramp(speed, 0.15, 0.5)
@@ -118,13 +125,16 @@ struct TrackingStabilizer: Sendable {
         // At a learned 5 Hz cadence a dropped packet can leave 400 ms
         // between reports. Explicit loss still uses the shorter deadline.
         let resetAfter = missing ? 0.25 : min(0.5, max(0.25, cadence * 2.5))
-        var resetMotion = acquired || status == .lost || dt > resetAfter + Self.halfTick
+        // A learned threshold adds up to 2.5 ticks of interval error.
+        let adaptive = resetAfter > 0.25 + Self.halfTick && resetAfter < 0.5 - Self.halfTick
+        let resetSlack = adaptive ? 3.5 * Self.tick : Self.halfTick
+        var resetMotion = acquired || status == .lost || dt > resetAfter + resetSlack
         // A single near-half-turn on a symmetric object returning from a
         // short gap is ambiguous. Wait one report only when it exceeds the
         // modeled turn rate. Allow longer or smaller turns immediately.
         if resetMotion, status == .temporarilyLost, !preservesTilt, pendingJump == nil,
            abs(shortestAngleDifference(from: display.yawRadians, to: input.rawWorldTransform.yawRadians))
-                > max(parameters.yawFlipThresholdRadians, .pi * 0.875, Self.maxAngularRate * Float(dt)) {
+                > max(parameters.yawFlipThresholdRadians, .pi * 0.875, Self.maxAngularRate * Float(dt)) + Self.angleSlack {
             pendingJump = (input, receivedAt ?? time)
             eventTime = time
             return .outlier
@@ -141,7 +151,7 @@ struct TrackingStabilizer: Sendable {
             let speed = max(simd_length(smoothedVelocity), simd_length(velocity))
             let projected = max(abs(simd_dot(smoothedVelocity, residual)),
                                 abs(simd_dot(velocity, residual))) / max(delta, 1e-6)
-            let speedAllowance = min(2.5, 3 * mix(projected, speed, ramp(Float(dt), 0.06, 0.11)))
+            let speedAllowance = min(Self.maxJumpSpeed, 3 * mix(projected, speed, ramp(Float(dt), 0.06, 0.11)))
             var bound = 0.05 + speedAllowance * Float(dt)
             // At 5 Hz a pause can erase all current speed before a reversal.
             // Only widen the gate back along the recent path. Cap the whole
@@ -156,14 +166,14 @@ struct TrackingStabilizer: Sendable {
             // handles symmetry below without discarding valid translation.
             func rotationJump(from old: simd_float4x4, after seconds: Double) -> Bool {
                 preservesTilt && angularDistance(simd_quatf(old), simd_quatf(input.rawWorldTransform)) >
-                    0.4 + 7 * Float(seconds)
+                    0.4 + Self.maxJumpTurnRate * Float(seconds) + Self.angleSlack
             }
             // Rebasing a relative recording can move an exact 50 mm step
             // across the gate. Resolve submicrometer ties consistently.
             if delta > bound + 0.5e-6 || rotationJump(from: display, after: dt) {
                 guard let prior = pendingJump?.observation,
                       simd_distance(input.rawWorldTransform.translation, prior.rawWorldTransform.translation) <
-                        0.04 + Float(time - prior.timestamp) * 2.5,
+                        0.04 + Float(time - prior.timestamp) * Self.maxJumpSpeed + Self.distanceSlack,
                       !rotationJump(from: prior.rawWorldTransform, after: time - prior.timestamp) else {
                     pendingJump = (input, receivedAt ?? time)
                     eventTime = time
@@ -182,7 +192,8 @@ struct TrackingStabilizer: Sendable {
             let step = input.rawWorldTransform.translation - prior.rawWorldTransform.translation
             let distance = simd_length(step)
             if interval <= 0.25 + Float(Self.halfTick), simd_length(first) > 0.05, distance > 0.05,
-               distance <= 2.5 * interval, simd_dot(step, first) > 0.5 * distance * simd_length(first) {
+               distance <= Self.maxJumpSpeed * interval + Self.distanceSlack,
+               simd_dot(step, first) > 0.5 * distance * simd_length(first) {
                 relockVelocity = step / interval
                 cadence = 0.5 * dt
             }
