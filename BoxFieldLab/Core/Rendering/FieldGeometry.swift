@@ -72,20 +72,21 @@ struct StageCamera: Sendable, Equatable {
     }
 
     init(take: SpatialTake) {
+        self.init(centers: take.frames.lazy.compactMap { $0.observation?.matrix.transformPoint(take.center) },
+                  width: take.extent.max())
+    }
+
+    private init(centers: some Sequence<SIMD3<Float>>, width: Float) {
         var minimum = SIMD3<Float>(repeating: .infinity)
         var maximum = SIMD3<Float>(repeating: -.infinity)
-        // Fit the input's bounding centers once. This affects framing only.
-        for frame in take.frames {
-            if let pose = frame.observation {
-                let center = pose.matrix.transformPoint(take.center)
-                minimum = simd_min(minimum, center)
-                maximum = simd_max(maximum, center)
-            }
+        for center in centers {
+            minimum = simd_min(minimum, center)
+            maximum = simd_max(maximum, center)
         }
         focus = (minimum + maximum) * 0.5
         let span = maximum - minimum
-        distance = max(Self.minimumDistance, take.extent.max() * 4.65 + max(span.x, span.z) * 0.52 + span.y * 1.6,
-                       simd_length(span) * 1.4 + take.extent.max() * 2.6)
+        distance = max(Self.minimumDistance, width * 4.65 + max(span.x, span.z) * 0.52 + span.y * 1.6,
+                       simd_length(span) * 1.4 + width * 2.6)
     }
 
     /// Frame a window once, including the corrected pose. A rotated local
@@ -103,17 +104,39 @@ struct StageCamera: Sendable, Equatable {
     /// Fit every encoded instant in both eyes before locking stereo metadata.
     /// This is presentation-only and never feeds the estimator.
     init(movie replay: PreparedReplay, fps: Int32, captions: Bool = false, including instant: Double? = nil) {
+        let rate = Double(max(1, fps))
+        let width = replay.take.extent.max()
+        let times = (0..<Int(ceil(replay.duration * rate))).lazy.map {
+            (Double($0) / rate * 1_000_000).rounded() / 1_000_000
+        }
+        var cursor = 0
+        if !captions {
+            // Clean stereo never draws the raw or reference pose. A single
+            // rejected report must not shrink the entire clip or still.
+            var centers: [SIMD3<Float>] = []
+            centers.reserveCapacity(times.count + 1)
+            func include(_ time: Double) {
+                let state = replay.sample(at: time, cursor: &cursor).state
+                if state.hasPose && state.opacity(lossDuration: replay.parameters.temporaryLossDuration) > 0 {
+                    centers.append(state.displayWorldTransform.transformPoint(replay.take.center))
+                }
+            }
+            times.forEach(include)
+            if let instant { include(instant) }
+            if !centers.isEmpty {
+                self.init(centers: centers, width: width)
+                let fit = Framing(self, width: width, stereo: true)
+                for center in centers { distance = max(distance, fit.distance(to: center)) }
+                return
+            }
+        }
         self.init(take: replay.take)
-        let fit = Framing(self, width: replay.take.extent.max(), stereo: true, captions: captions)
+        let fit = Framing(self, width: width, stereo: true, captions: captions)
         func required(_ t: Double) -> Float {
-            let frame = replay.sample(at: t)
+            let frame = replay.sample(at: t, cursor: &cursor)
             return fit.distance(frame.state, reference: frame.reference, center: replay.take.center)
         }
-        let rate = Double(max(1, fps))
-        for i in 0..<Int(ceil(replay.duration * rate)) {
-            let t = (Double(i) / rate * 1_000_000).rounded() / 1_000_000
-            distance = max(distance, required(t))
-        }
+        for t in times { distance = max(distance, required(t)) }
         if let instant { distance = max(distance, required(instant)) }
     }
 
@@ -140,13 +163,17 @@ struct StageCamera: Sendable, Equatable {
             vertical = radius * sqrt(1 + ySlope * ySlope)
         }
 
+        func distance(to world: SIMD3<Float>) -> Float {
+            let offset = world - view.focus
+            let front = simd_dot(offset, view.toward)
+            return max((front + radius) / 0.40,
+                       front + (abs(simd_dot(offset, view.right)) + lateral) / xSlope,
+                       front + (abs(simd_dot(offset, view.up)) + vertical) / ySlope)
+        }
+
         func distance(_ state: StabilizedTrackedState, reference: simd_float4x4?, center: SIMD3<Float>) -> Float {
             func required(_ pose: simd_float4x4) -> Float {
-                let offset = pose.transformPoint(center) - view.focus
-                let front = simd_dot(offset, view.toward)
-                return max((front + radius) / 0.40,
-                           front + (abs(simd_dot(offset, view.right)) + lateral) / xSlope,
-                           front + (abs(simd_dot(offset, view.up)) + vertical) / ySlope)
+                distance(to: pose.transformPoint(center))
             }
             var minimum: Float = 0
             if state.hasPose {

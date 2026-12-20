@@ -66,6 +66,28 @@ struct GeometryTests {
         }
     }
 
+    @Test func rejectedObservationCannotMoveTheCleanStereoCamera() throws {
+        func replay(spike: Float) throws -> PreparedReplay {
+            let frames = (0...30).map { i in
+                let us = Int((Double(i) * 1_000_000 / 30).rounded())
+                let pose = SpatialTake.Pose(position: [0, i == 15 ? spike : 0, 0], rotation: [0, 0, 0, 1])
+                return SpatialTake.Frame(timeUs: us, event: .pose, observation: pose, reference: nil)
+            }
+            return PreparedReplay(try SpatialTake(source: .arkit, kind: .box, center: [0, 0.06, 0],
+                extent: [0.18, 0.12, 0.18], parameters: .defaults, frames: frames))
+        }
+        let control = try replay(spike: 0)
+        let noisy = try replay(spike: 0.5)
+        #expect(noisy.sample(at: 0.5).decision == .outlier)
+        for t: Double? in [nil, 0.5] {
+            #expect(StageCamera(movie: noisy, fps: 30, including: t) == StageCamera(movie: control, fps: 30, including: t))
+        }
+        // The annotated movie and editor still have to show the outlier.
+        #expect(StageCamera(movie: noisy, fps: 30, captions: true).distance >
+                StageCamera(movie: control, fps: 30, captions: true).distance)
+        #expect(StageCamera(preview: noisy).distance > StageCamera(preview: control).distance)
+    }
+
     @Test func fieldLinesFollowLocalDipole() throws {
         let x = try #require(Dipole.field(at: [1,0,0]))
         let y = try #require(Dipole.field(at: [0,1,0]))
