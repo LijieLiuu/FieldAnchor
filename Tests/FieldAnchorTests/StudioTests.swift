@@ -190,6 +190,59 @@ import simd
         #expect(model.camera == camera)
     }
 
+    private func livePreview() -> AppModel {
+        let studio = AppModel()
+        studio.select(.objectTracking)
+        studio.receive(.update(observation(1)), receivedAt: 1)
+        studio.tick(at: 1, force: true)
+        return studio
+    }
+
+    @Test(arguments: [false, true])
+    func expiredAnchorReturningOutsideThePreviewRefitsOnlyTheCamera(behind: Bool) {
+        let studio = livePreview()
+        let view = studio.camera.projection(in: CGSize(width: 1280, height: 720))
+        let original = observation(1).rawWorldTransform.translation
+        let offset = behind ? view.toward * 1.5 : SIMD3<Float>(-1.2, 0, 0)
+        let pose = simd_float4x4.worldUp(position: original + offset, yaw: 0)
+        // No intermediate display tick. A second update can arrive before
+        // the first display refresh after the loss.
+        for time in [3.0, 3.02] {
+            studio.receive(.update(observation(time, transform: pose)), receivedAt: time)
+        }
+        studio.tick(at: 3.02, force: true)
+        let state = studio.frame.state
+        let center = state.displayWorldTransform.transformPoint(state.rawBoundingBoxCenter)
+        if behind { #expect(view.depth(center) < 0) }
+        else { #expect(view.point(center).x < 0) }
+        #expect(studio.camera.focus == center)
+        #expect(studio.live.previewOrigin == original)
+        #expect(studio.live.sample(at: 3.02, relative: false).state.displayWorldTransform == pose)
+    }
+
+    @Test(arguments: [(1.45, Float(-1.2)), (1.75, Float(-1.2)), (3.0, Float(0.12))])
+    func briefGapsAndVisibleReturnsKeepLiveFraming(time: Double, x: Float) {
+        let studio = livePreview()
+        let camera = studio.camera
+        studio.receive(.update(observation(time, x: x)), receivedAt: time)
+        studio.tick(at: time, force: true)
+        #expect(studio.frame.decision == .reacquired)
+        #expect(studio.camera == camera)
+    }
+
+    @Test(arguments: [false, true])
+    func fullyLostLiveAnchorKeepsManualOrbitOrZoom(zoom: Bool) {
+        let studio = livePreview()
+        if zoom { studio.camera.zoom = 1.2 }
+        studio.receive(.update(observation(3, x: -1.2)), receivedAt: 3)
+        // A gesture can also arrive between the sensor event and display.
+        if !zoom { studio.camera.azimuth += 0.2 }
+        let camera = studio.camera
+        studio.tick(at: 3, force: true)
+        #expect(studio.frame.decision == .reacquired)
+        #expect(studio.camera == camera)
+    }
+
     private func tiltedBox(_ angle: Float) throws -> PreparedReplay {
         var parameters = StabilizerParameters.defaults
         parameters.fullOrientation = true

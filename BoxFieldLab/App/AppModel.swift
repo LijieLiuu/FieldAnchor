@@ -85,7 +85,8 @@ final class AppModel {
     @ObservationIgnored private var previousTime: Double?
     @ObservationIgnored private var nextPin = 0
     @ObservationIgnored private var lastIdentity: UUID?
-    @ObservationIgnored private var fitLiveView = false
+    @ObservationIgnored private var needsLiveFit = false
+    @ObservationIgnored private var fittedLiveCamera: StageCamera?
 
     #if os(visionOS)
     enum Presentation { case closed, opening, open, closing }
@@ -464,16 +465,34 @@ final class AppModel {
         return fit
     }
 
+    private var liveCenter: SIMD3<Float> {
+        frame.state.displayWorldTransform.transformPoint(frame.state.rawBoundingBoxCenter)
+    }
+
     func resetView() {
         if isReplay {
             camera = fittedCamera()
         } else if isHardware && frame.state.hasPose {
-            let state = frame.state
-            let center = state.displayWorldTransform.transformPoint(state.rawBoundingBoxCenter)
-            camera = StageCamera(focus: center, distance: max(1.04, state.rawBoundingBoxExtent.max() * 5.7))
+            camera = StageCamera(focus: liveCenter, distance: max(1.04, frame.state.rawBoundingBoxExtent.max() * 5.7))
+            fittedLiveCamera = camera
         } else {
             camera = StageCamera(focus: SpatialTake.stageOrigin + SIMD3(0, 0.06, 0), distance: 1.04)
         }
+    }
+
+    private func fitLivePreviewIfNeeded() {
+        guard needsLiveFit, frame.state.trackingState == .tracked else { return }
+        needsLiveFit = false
+        if let fittedLiveCamera {
+            // Keep a manual orbit or zoom. A returning object only needs a
+            // new fit outside the 16:9 region common to all preview sizes.
+            guard camera == fittedLiveCamera else { return }
+            let viewport = CGRect(x: 0, y: 0, width: 16, height: 9)
+            let view = camera.projection(in: viewport.size)
+            let center = liveCenter
+            if view.depth(center) > 0 && viewport.contains(view.point(center)) { return }
+        }
+        resetView()
     }
 
     func toggleSection() {
@@ -596,6 +615,7 @@ final class AppModel {
         let interval = FieldTrace.begin("Receive observation")
         defer { interval?.end() }
         let prior = live.count
+        let previousFilter = live.filter
         live.consume(event, receivedAt: receivedAt, mappedClock: mappedClock)
         guard prior != live.count else { return }
         if isHardware && !suspended { display?.paused = false }
@@ -607,9 +627,14 @@ final class AppModel {
                            perceivedOffsetMM: perceivedOffsetMM)
         if lastIdentity != live.filter.activeID {
             lastIdentity = live.filter.activeID
-            fitLiveView = isHardware && lastIdentity != nil
+            needsLiveFit = isHardware && lastIdentity != nil
+            fittedLiveCamera = nil
             clearProbes()
             resetRendering()
+        } else if isHardware, live.decision == .reacquired,
+                  previousFilter.sample(at: timestamp).trackingState == .lost {
+            // Sensor updates can span a full loss between two display ticks.
+            needsLiveFit = true
         }
     }
 
@@ -618,7 +643,8 @@ final class AppModel {
         metrics = .init()
         live.clearSource(at: CACurrentMediaTime(), parameters: parameters, interruption: interruption)
         lastIdentity = nil
-        fitLiveView = false
+        needsLiveFit = false
+        fittedLiveCamera = nil
         if isHardware { display?.paused = true }
         if !isReplay {
             clearProbes()
@@ -658,12 +684,7 @@ final class AppModel {
             guard force || live.count != 0 || frame.state.trackingState != .notSeen else { return }
             if !force && idle && live.count == frame.index && now - frame.time < 0.1 { return }
             frame = live.sample(at: now, relative: isHardware)
-            // Reference bounds first arrive with the anchor. Frame it once,
-            // then preserve the user's camera through motion and short losses.
-            if fitLiveView && frame.state.trackingState == .tracked {
-                resetView()
-                fitLiveView = false
-            }
+            fitLivePreviewIfNeeded()
             if let published = diagnostics.sample(frame) { metrics = published }
             // Provider events and Show box can wake the display. Let the
             // eight-second diagnostics history expire before going idle.
