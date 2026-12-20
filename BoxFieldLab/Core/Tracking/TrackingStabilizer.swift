@@ -18,6 +18,7 @@ struct TrackingStabilizer: Sendable {
     private var wasRemoved = false
     private var missing = false
     private var cadence = 0.0
+    private var previousInterval = 0.0
     private var position = SIMD3<Float>.zero
     private var velocity = SIMD3<Float>.zero
     private var smoothedVelocity = SIMD3<Float>.zero
@@ -159,7 +160,15 @@ struct TrackingStabilizer: Sendable {
         missing = false
         wasRemoved = false
 
-        if regular { cadence = cadence > 0 ? cadence + 0.15 * (dt - cadence) : dt }
+        if regular {
+            let smoothed = cadence > 0 ? cadence + 0.15 * (dt - cadence) : dt
+            // Two consecutive longer intervals support a slower source rate.
+            // One missed update alone should not buy a full extra timeout.
+            cadence = max(smoothed, min(previousInterval, dt))
+            previousInterval = dt
+        } else {
+            previousInterval = 0
+        }
         if resetMotion {
             if acquired || status == .lost { cadence = 0 }
             position = input.rawWorldTransform.translation

@@ -134,6 +134,20 @@ struct DeliveryTests {
         #expect(filter.sample(at: 4 + step + delay + 0.001).trackingState == .temporarilyLost)
     }
 
+    @Test func twoLongerIntervalsConfirmASlowdownButOneDropDoesNot() {
+        var filter = TrackingStabilizer()
+        for i in 0...30 {
+            let t = Double(i) / 30
+            filter.ingest(observation(t), receivedAt: t + 0.07)
+        }
+        filter.ingest(observation(1.2), receivedAt: 1.27)
+        #expect(filter.sample(at: 1.46).trackingState == .temporarilyLost)
+        filter.ingest(observation(1.4), receivedAt: 1.47)
+        #expect(filter.sample(at: 1.66).trackingState == .tracked)
+        #expect(filter.sample(at: 1.73).trackingState == .temporarilyLost)
+        #expect(filter.sample(at: 2.16).trackingState == .lost)
+    }
+
     @Test func aSteadySparseBacklogCannotHideTheAgeCap() {
         var filter = TrackingStabilizer()
         for i in 0...10 {
