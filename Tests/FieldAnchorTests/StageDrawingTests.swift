@@ -18,6 +18,17 @@ struct StageDrawingTests {
         return cg
     }
 
+    @Test func rejectionLabelsDistinguishMotionFromProviderVisibility() throws {
+        let phone = PreparedReplay(try TrackingScenario.phoneLift.makeTake())
+        let outlier = phone.sample(at: 3.5)
+        #expect(outlier.rejectedObservation && outlier.statusLabel == "Jump rejected")
+        #expect((outlier.state.angleCorrectionDegrees ?? 0) > 120)
+        #expect(phone.sample(at: 3.6).statusLabel == "Tracked")
+        #expect(phone.sample(at: 5.2).statusLabel == "Predicting")
+        let flip = PreparedReplay(try TrackingScenario.yawFlipStress.makeTake())
+        #expect(flip.sample(at: 2.6).statusLabel == "Flip rejected")
+    }
+
     @Test(arguments: [false, true], [false, true])
     func directAndCachedPixelsMatch(flipped: Bool, orbit: Bool) throws {
         let replay = PreparedReplay(try TrackingScenario.hiddenStop.makeTake())

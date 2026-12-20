@@ -288,16 +288,58 @@ struct StagePainter {
 
     private func wireframe(_ pose: simd_float4x4, color: CGColor, width: CGFloat, dash: [CGFloat]) {
         let state = frame.state
-        let corners = Self.corners.map { p in
-            projection.point(pose.transformPoint(state.rawBoundingBoxCenter + state.rawBoundingBoxExtent * 0.5 * p))
+        let world = Self.corners.map { p in
+            pose.transformPoint(state.rawBoundingBoxCenter + state.rawBoundingBoxExtent * 0.5 * p)
         }
+        let corners = world.map(projection.point)
+        let pattern = dash.map { $0 * unit }
         context.saveGState()
-        context.setLineDash(phase: 0, lengths: dash.map { $0 * unit })
+        defer { context.restoreGState() }
+        if eye == .center {
+            context.setLineDash(phase: 0, lengths: pattern)
+            for i in 0..<4 {
+                let j = (i + 1) % 4
+                stroke([corners[i], corners[j], corners[j+4], corners[i+4]], color, width)
+            }
+        } else {
+            let center = world.map(camera.projection(in: size).point)
+            context.beginPath()
+            context.addPath(Self.stereoOutline(corners: corners, center: center, pattern: pattern))
+            context.setStrokeColor(color)
+            context.setLineWidth(unit * width)
+            Self.pathRasterizer.withLock { _ in context.strokePath() }
+        }
+    }
+
+    /// Dashing by each eye's own path length introduces vertical disparity.
+    /// Rectified views share depth. The same fraction of a projected segment
+    /// therefore maps to one physical point in all three projections.
+    static func stereoOutline(corners: [CGPoint], center: [CGPoint], pattern: [CGFloat]) -> CGPath {
+        let path = CGMutablePath()
+        guard corners.count == 8, center.count == 8, pattern.count == 2,
+              pattern[0] > 0, pattern[1] > 0 else { return path }
         for i in 0..<4 {
             let j = (i + 1) % 4
-            stroke([corners[i], corners[j], corners[j+4], corners[i+4]], color, width)
+            var drawing = true
+            var remaining = pattern[0]
+            path.move(to: corners[i])
+            for (a, b) in [(i, j), (j, j+4), (j+4, i+4)] {
+                let p = corners[a], q = corners[b]
+                let length = hypot(center[b].x - center[a].x, center[b].y - center[a].y)
+                var cursor: CGFloat = 0
+                while cursor + remaining < length {
+                    cursor += remaining
+                    let u = cursor / length
+                    let point = CGPoint(x: p.x + (q.x - p.x) * u, y: p.y + (q.y - p.y) * u)
+                    if drawing { path.addLine(to: point) } else { path.move(to: point) }
+                    drawing.toggle()
+                    remaining = pattern[drawing ? 0 : 1]
+                }
+                if drawing { path.addLine(to: q) }
+                remaining = max(0, remaining - (length - cursor))
+            }
         }
-        context.restoreGState()
+        return path
     }
 
     private func section(_ center: SIMD3<Float>, _ rotation: simd_quatf, scale: Float) {
@@ -362,8 +404,9 @@ struct StagePainter {
         }
         label("FieldAnchor", x: 30, y: 43, size: 23, color: 0xF5F9FF, bold: true)
         label(title, x: 30, y: 65, size: 11, color: 0x95B7C8)
-        let status = state == .temporarilyLost ? "Predicting" : state.label
-        label(status, x: 652, y: 43, size: 20, color: state == .tracked ? 0x6BE8D0 : 0xFFBD7D, bold: true)
+        let rejected = frame.rejectedObservation && state == .tracked
+        label(frame.statusLabel, x: rejected ? 629 : 652, y: 43, size: rejected ? 18 : 20,
+              color: rejected ? 0xFF9284 : (state == .tracked ? 0x6BE8D0 : 0xFFBD7D), bold: true)
         let age = frame.age.map { String(format: "%.0f ms old", $0 * 1000) } ?? "No pose"
         label(age, x: 652, y: 65, size: 13, color: 0x9EC6D7)
         let time = String(format: "%.2f  /  %.2f s", frame.time, take.duration)
@@ -374,7 +417,11 @@ struct StagePainter {
         let metric = take.source == .synthetic ? frame.positionErrorMM : frame.state.correctionMM
         let name = take.source == .synthetic ? "Error" : "Correction"
         let value = metric.map { String(format: "%.1f mm", $0) } ?? "–"
-        label("\(name)   \(value)", x: 610, y: 406, size: 16, color: 0xF5F9FF, bold: true)
+        if rejected, let angle = frame.state.angleCorrectionDegrees, angle > 15 {
+            label(String(format: "Angle correction   %.1f°", angle), x: 565, y: 406, size: 16, color: 0xFF9284, bold: true)
+        } else {
+            label("\(name)   \(value)", x: 595, y: 406, size: 16, color: 0xF5F9FF, bold: true)
+        }
         let y = 424 * unit
         let end = (30 + 740 * CGFloat(frame.time / take.duration)) * unit
         stroke([CGPoint(x: 30 * unit, y: y), CGPoint(x: 770 * unit, y: y)], ink(0x365066), 3.5)

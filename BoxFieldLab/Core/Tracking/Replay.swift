@@ -11,6 +11,18 @@ struct ReplayFrame: Sendable {
     let reference: simd_float4x4?
 
     var age: Double? { state.lastSeenTimestamp.map { max(0, time - $0) } }
+    var rejectedObservation: Bool { decision == .outlier || decision == .yawRejected }
+
+    var statusLabel: String {
+        switch state.trackingState {
+        case .tracked where decision == .outlier: "Jump rejected"
+        case .tracked where decision == .yawRejected: "Flip rejected"
+        case .temporarilyLost: "Predicting"
+        case .notSeen: "Searching"
+        default: state.trackingState.label
+        }
+    }
+
     var positionErrorMM: Float? {
         guard let reference, state.trackingState != .lost, state.trackingState != .notSeen else { return nil }
         return simd_distance(reference.translation, state.displayWorldTransform.translation) * 1000

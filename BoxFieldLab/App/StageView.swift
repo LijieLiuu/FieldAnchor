@@ -190,24 +190,17 @@ struct StatusBadge: View {
     let frame: ReplayFrame
     var body: some View {
         let state = frame.state.trackingState
-        let rejected = frame.decision == .outlier || frame.decision == .yawRejected
+        let rejected = frame.rejectedObservation
         let tint: Color = switch state {
         case .tracked: rejected ? StudioTheme.amber : StudioTheme.cyan
         case .temporarilyLost: StudioTheme.amber
         case .lost: StudioTheme.coral
         case .notSeen: StudioTheme.muted
         }
-        let status = switch state {
-        case .tracked where frame.decision == .outlier: "Jump rejected"
-        case .tracked where frame.decision == .yawRejected: "Flip rejected"
-        case .temporarilyLost: "Predicting"
-        case .notSeen: "Searching"
-        default: state.label
-        }
         HStack(spacing: 7) {
             Image(systemName: state == .tracked ? (rejected ? "exclamationmark.triangle" : "checkmark.circle.fill") :
                     state == .lost ? "eye.slash" : "clock")
-            Text(status).font(StudioTheme.body)
+            Text(frame.statusLabel).font(StudioTheme.body)
         }
         .foregroundStyle(tint)
         .padding(.horizontal, 12).padding(.vertical, 7)
