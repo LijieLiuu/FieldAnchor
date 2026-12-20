@@ -1,4 +1,5 @@
 import SwiftUI
+import VideoToolbox
 
 struct InspectorView: View {
     @Bindable var studio: AppModel
@@ -121,15 +122,52 @@ struct InspectorView: View {
                             .buttonStyle(StudioButton(selected: studio.originalVideo, compact: true))
                             .accessibilityAddTraits(studio.originalVideo ? .isSelected : [])
                     }
-                    Text(movie.format == .standard ? "H.264  ·  AVPlayer clock" : "Spatial MV-HEVC  ·  AVPlayer clock")
-                        .foregroundStyle(StudioTheme.cyan).font(StudioTheme.small)
-                    Text(studio.originalVideo ? "Original at 30 fps. Metrics use the current filter at the exact playhead time." :
-                            "AVPlayer drives the timeline. The inset shows the original movie as you adjust the filter.")
-                        .foregroundStyle(StudioTheme.muted).fixedSize(horizontal: false, vertical: true)
+                    movieTiming(movie)
                 } else {
                     Text("Local pose take. Use the timeline to examine any event.")
                         .foregroundStyle(StudioTheme.muted).fixedSize(horizontal: false, vertical: true)
                 }
+            }
+        }
+    }
+
+    @available(macOS 26, visionOS 26, *)
+    private static let canInspectStereo = VTIsStereoMVHEVCDecodeSupported()
+
+    @ViewBuilder private func movieTiming(_ movie: MoviePlayback) -> some View {
+        let t = MovieFrameTime(at: studio.frame.time, duration: movie.duration)
+        let saved = studio.replay.take.parameters
+        let original = StabilizerPreset.allCases.first { $0.parameters == saved }?.label ?? "Custom"
+        let codec = movie.format == .spatial ? "MV-HEVC" : "H.264"
+        VStack(alignment: .leading, spacing: 5) {
+            Text("\(codec)  ·  30 fps  ·  \(original)")
+                .font(StudioTheme.small).foregroundStyle(StudioTheme.cyan)
+                .accessibilityLabel("Original \(codec) at 30 frames per second, \(original) filter")
+            HStack {
+                Text("Frame \(t.index + 1)/\(t.count)")
+                Spacer()
+                Text(String(format: "%.6f s", t.poseSampleTime))
+            }.accessibilityElement(children: .combine)
+            HStack {
+                Text(String(format: "Pose +%.2f ms", t.offsetMS))
+                Spacer()
+                Text(String(format: "%.6f s", t.time))
+            }.accessibilityElement(children: .combine)
+            if studio.parameters != saved {
+                Text("Metrics use your current filter. The original keeps its recorded settings.")
+                    .font(StudioTheme.small).foregroundStyle(StudioTheme.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }.font(StudioTheme.mono)
+        if movie.format == .spatial, #available(macOS 26, visionOS 26, *) {
+            if Self.canInspectStereo {
+                Button { sheet = .inspectingMovie(studio) } label: {
+                    Label("Inspect stereo frame", systemImage: "viewfinder")
+                        .frame(maxWidth: .infinity)
+                }.buttonStyle(StudioButton(compact: true))
+                    .accessibilityHint("Pauses the movie and compares the original left and right images.")
+            } else {
+                Text("This device cannot decode both eyes.").font(StudioTheme.small).foregroundStyle(StudioTheme.muted)
             }
         }
     }
@@ -247,7 +285,7 @@ private struct Telemetry: View {
                     let offset = studio.replay.take.frames[frame.index].deliveryOffsetUs
                     metric(timing == .aligned ? "Aligned offset" : "Update to app", offset.map { Float($0) / 1000 }, "ms")
                 } else {
-                    metric("Visibility", state.opacity(lossDuration: studio.parameters.temporaryLossDuration) * 100, "%")
+                    metric("Pose opacity", state.opacity(lossDuration: studio.parameters.temporaryLossDuration) * 100, "%")
                 }
             }
         }

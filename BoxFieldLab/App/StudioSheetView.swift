@@ -11,7 +11,13 @@ struct StudioSheetView: View {
     @State private var evaluatedScenario: TrackingScenario = .hiddenStop
     @State private var sharedOnly = true
 
-    @State private var photo: PhotoFrame?
+    @State private var photo: StereoSource?
+
+    #if os(visionOS)
+    private let actionSpacing: CGFloat = 16
+    #else
+    private let actionSpacing: CGFloat = 8
+    #endif
 
     private var tuningActive: Bool {
         if case .tuning = section { return true }
@@ -20,7 +26,9 @@ struct StudioSheetView: View {
 
     var body: some View {
         Group {
-            if let photo {
+            if case let .movieFrame(selection) = section {
+                StereoView(frame: .movie(selection), back: { dismiss() })
+            } else if let photo {
                 StereoView(frame: photo, back: { self.photo = nil }, save: { data in
                     files.savePhotoData(data)
                     dismiss()
@@ -29,7 +37,7 @@ struct StudioSheetView: View {
         }
         .onAppear {
             if case let .export(selection) = section, selection.inspectPhoto {
-                photo = PhotoFrame(replay: selection.replay, time: selection.frame.time)
+                photo = .photo(replay: selection.replay, time: selection.frame.time)
             }
         }
     }
@@ -56,6 +64,7 @@ struct StudioSheetView: View {
                     case .diagnostics: diagnostics
                     case let .export(selection): exports(selection)
                     case .help: help
+                    case .movieFrame: EmptyView()
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -311,7 +320,7 @@ struct StudioSheetView: View {
         }
         SectionTitle("Events")
         if studio.isReplay {
-            LazyVStack(alignment: .leading, spacing: 8) {
+            LazyVStack(alignment: .leading, spacing: actionSpacing) {
             ForEach(studio.analysis.markers) { marker in
                 Button {
                     studio.pause()
@@ -365,7 +374,7 @@ struct StudioSheetView: View {
             Button { files.savePhoto(replay, at: frame.time); dismiss() } label: {
                 Label("Stereo HEIC", systemImage: "photo")
             }.disabled(!SpatialPhoto.isSupported || !visible)
-            Button("Inspect stereo") { photo = PhotoFrame(replay: replay, time: frame.time) }
+            Button("Inspect stereo") { photo = .photo(replay: replay, time: frame.time) }
                 .disabled(!SpatialPhoto.isSupported || !visible)
             if !SpatialPhoto.isSupported {
                 Text("HEIC encoding is unavailable here.")
@@ -397,12 +406,12 @@ struct StudioSheetView: View {
         SectionTitle("Open a paused example")
         Text("These examples restore Balanced and the default view. Your last recording stays in memory.")
             .font(StudioTheme.small).foregroundStyle(StudioTheme.muted)
-        LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 8) {
+        LazyVGrid(columns: [GridItem(.flexible(), spacing: actionSpacing), GridItem(.flexible())], spacing: actionSpacing) {
             ForEach(Array(StudioDemo.allCases.enumerated()), id: \.offset) { index, example in
                 Button {
                     studio.startDemo(example)
                     if example == .stereo {
-                        photo = PhotoFrame(replay: studio.replay, time: studio.frame.time)
+                        photo = .photo(replay: studio.replay, time: studio.frame.time)
                     } else { dismiss() }
                 } label: {
                     HStack {
@@ -434,6 +443,8 @@ struct StudioSheetView: View {
         SectionTitle("Review")
         Text("Use Space to play or pause and the arrow keys to step between sensor events. Open a FieldAnchor movie to compare its encoded frames with a different filter.")
         Text("Choose Inspect spatial photo to compare matching details in both decoded eyes. To inspect a different moment, use Export and Inspect stereo. Depth uses the focal length, camera separation and pixel shift. Faded frames may have too little contrast to match.")
-        Text("Export a spatial photo at the playhead for a clean view of the estimated field. Each video frame covers 1/30 second. You can inspect exact sensor times between frames.")
+        Text("Pose opacity describes how strongly the estimate is drawn. It fades as the last reliable observation ages.")
+        Text("Movies use 30 images per second. The last image can be shorter. The frame time marks its sample in the take. The playhead can land between images, down to a microsecond.")
+        Text("In a spatial movie, Inspect stereo frame decodes the original left and right images. Export makes a new rendering at the playhead with your current filter.")
     }
 }

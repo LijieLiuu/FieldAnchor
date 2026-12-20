@@ -65,7 +65,7 @@ struct SectionTitle: View {
 }
 
 enum StudioSheet: Identifiable {
-    case tuning, evaluation, diagnostics, export(ExportSelection), help
+    case tuning, evaluation, diagnostics, export(ExportSelection), movieFrame(StereoMovieFrame), help
 
     var id: String { title }
     var title: String {
@@ -74,8 +74,15 @@ enum StudioSheet: Identifiable {
         case .evaluation: "Evaluation"
         case .diagnostics: "Pose & events"
         case .export: "Export replay"
+        case .movieFrame: "Original stereo frame"
         case .help: "A guide to FieldAnchor"
         }
+    }
+
+    @MainActor static func inspectingMovie(_ studio: AppModel) -> Self? {
+        guard studio.isReplay, let movie = studio.movie, movie.format == .spatial else { return nil }
+        studio.pause()
+        return .movieFrame(StereoMovieFrame(file: movie.file, take: studio.replay.take, time: studio.frame.time))
     }
 
     /// Capture the value at the button press, before the sheet is presented.
@@ -257,12 +264,16 @@ private struct StudioHeader: View {
                 studio.seek(1.5)
                 studio.analytic = !args.contains("--demo-asset")
                 if studio.space == .closed { await toggleSpace() }
-            } else if args.contains("--demo-movie") {
+            } else if args.contains("--demo-movie") || args.contains("--demo-frame") {
                 let file = ScopedFile(URL.documentsDirectory.appendingPathComponent("FieldAnchorDemo.mov"))
                 do {
                     let clip = try await TakeMovie.inspect(file.url)
                     studio.install(PreparedReplay(clip.take), name: "Spatial replay", play: true, file: file, format: clip.format)
                     studio.originalVideo = true
+                    if args.contains("--demo-frame") {
+                        studio.seek(min(1.623456, clip.take.duration))
+                        sheet = .inspectingMovie(studio)
+                    }
                 } catch { studio.issue = error.localizedDescription }
             } else if args.contains("--demo-stereo") || args.contains("--demo-matches") {
                 files.openDemo(.stereo, in: studio)

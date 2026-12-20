@@ -6,15 +6,15 @@ import RealityKit
 
 /// Snapshot the selection once. A second window may continue scrubbing while
 /// the encoder runs, but Save must always write the exact pair on screen.
-struct PhotoFrame {
-    let replay: PreparedReplay
-    let time: Double
+enum StereoSource {
+    case photo(replay: PreparedReplay, time: Double)
+    case movie(StereoMovieFrame)
 }
 
 struct StereoView: View {
-    let frame: PhotoFrame
+    let frame: StereoSource
     let back: () -> Void
-    let save: (Data) -> Void
+    var save: ((Data) -> Void)?
 
     private enum Mode: String {
         case matches = "Matches", left = "Left", right = "Right"
@@ -38,23 +38,36 @@ struct StereoView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Button { back() } label: { Label("Back", systemImage: "chevron.left") }
-                    .keyboardShortcut(.cancelAction)
-                Spacer()
-                Text("Spatial photo").font(.title2.bold())
-                Text(String(format: "%.3f s", frame.time)).font(StudioTheme.mono).foregroundStyle(StudioTheme.muted)
-                Spacer()
-                Button("Save HEIC") { if let data { save(data) } }
-                    .buttonStyle(StudioButton(prominent: true))
-                    .disabled(data == nil)
+                switch frame {
+                case let .photo(_, time):
+                    Button { back() } label: { Label("Back", systemImage: "chevron.left") }
+                        .keyboardShortcut(.cancelAction)
+                    Spacer()
+                    Text("Spatial photo").font(.title2.bold())
+                    Text(String(format: "%.3f s", time)).font(StudioTheme.mono).foregroundStyle(StudioTheme.muted)
+                    Spacer()
+                    Button("Save HEIC") { if let data { save?(data) } }
+                        .buttonStyle(StudioButton(prominent: true))
+                        .disabled(data == nil || save == nil)
+                case let .movie(selection):
+                    let t = selection.timing
+                    Text("Frame \(t.index + 1) of \(t.count)").font(.title2.bold())
+                    Spacer()
+                    VStack(alignment: .trailing, spacing: 3) {
+                        Text(String(format: "Original   %.6f s", t.poseSampleTime))
+                        Text(String(format: "Playhead   %.6f s", t.time)).foregroundStyle(StudioTheme.cyan)
+                    }.font(StudioTheme.mono)
+                    Spacer()
+                    Button("Done", action: back).keyboardShortcut(.cancelAction)
+                }
             }
-            if let stereo, let data {
+            if let stereo {
                 HStack(spacing: controlSpacing) {
                     choice(.matches)
                     choice(.left)
                     choice(.right)
                     #if os(visionOS)
-                    if #available(visionOS 26.0, *) { choice(.spatial) }
+                    if #available(visionOS 26.0, *), data != nil { choice(.spatial) }
                     #endif
                     Spacer()
                     Text(String(format: "%d × %d per eye", stereo.left.width, stereo.left.height))
@@ -73,7 +86,7 @@ struct StereoView: View {
                     if let error {
                         Text(error).foregroundStyle(StudioTheme.amber)
                     } else {
-                        ProgressView("Encoding and comparing both views…")
+                        ProgressView("Preparing both eyes for comparison…")
                     }
                 }.frame(maxWidth: .infinity)
             }
@@ -94,15 +107,22 @@ struct StereoView: View {
         .task {
             guard stereo == nil else { return }
             do {
-                let bytes = try await SpatialPhoto.encode(frame.replay, at: frame.time)
-                let pair = try await StereoInspection.analyze(bytes)
+                let pair: StereoInspection
+                switch frame {
+                case let .photo(replay, time):
+                    let bytes = try await SpatialPhoto.encode(replay, at: time)
+                    pair = try await StereoInspection.analyze(bytes)
+                    data = bytes
+                case let .movie(selection):
+                    guard #available(macOS 26, visionOS 26, *) else { throw StereoMovieFrame.Problem.decoder }
+                    pair = try await selection.decode()
+                }
                 try Task.checkCancellation()
                 selected = nearest(to: CGPoint(x: Double(pair.left.width) / 2, y: Double(pair.left.height) / 2), in: pair)
                 #if os(visionOS) && targetEnvironment(simulator)
                 if #available(visionOS 26.0, *), CommandLine.arguments.contains("--demo-stereo") { mode = .spatial }
                 #endif
                 stereo = pair
-                data = bytes
             } catch { if !Task.isCancelled { self.error = error.localizedDescription } }
         }
     }
@@ -113,7 +133,7 @@ struct StereoView: View {
             .accessibilityAddTraits(option == mode ? .isSelected : [])
     }
 
-    @ViewBuilder private func presentation(_ pair: StereoInspection, _ bytes: Data) -> some View {
+    @ViewBuilder private func presentation(_ pair: StereoInspection, _ bytes: Data?) -> some View {
         switch mode {
         case .matches, .left, .right:
             let eye = mode == .right ? pair.right : pair.left
@@ -127,7 +147,7 @@ struct StereoView: View {
                 .clipShape(RoundedRectangle(cornerRadius: 14))
         #if os(visionOS)
         case .spatial:
-            if #available(visionOS 26.0, *) {
+            if #available(visionOS 26.0, *), let bytes {
                 PhotoPortal(data: bytes, status: $status).offset(z: 2)
             }
         #endif
@@ -238,7 +258,7 @@ struct StereoView: View {
         #if os(visionOS)
         if mode == .spatial { Text(status).font(StudioTheme.body) }
         #endif
-        Text("The cameras have parallel optical axes. Nearby features move farther between views. The HEIC stores a separate horizontal adjustment for presentation.")
+        Text("The cameras have parallel optical axes. Nearby features move farther between views. The file stores a separate horizontal adjustment for presentation.")
             .font(StudioTheme.small).fixedSize(horizontal: false, vertical: true).foregroundStyle(StudioTheme.muted)
     }
 }

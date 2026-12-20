@@ -111,11 +111,19 @@ struct TakeMovie: Sendable {
     static func inspect(_ url: URL, expectedAdjustment: Int32? = nil) async throws -> (take: SpatialTake, format: Format) {
         try Task.checkCancellation()
         guard url.isFileURL, url.pathExtension.lowercased() == "mov" else { throw MovieProblem.unsupported }
+        return try await inspect(asset: Self.asset(url), expectedAdjustment: expectedAdjustment)
+    }
+
+    // A second reader may be created long after an import. Apply the same
+    // profile checks to the specific AVURLAsset it will use.
+    static func inspect(asset: AVURLAsset, expectedAdjustment: Int32? = nil) async throws -> (take: SpatialTake, format: Format) {
+        try Task.checkCancellation()
+        let url = asset.url
+        guard url.isFileURL, url.pathExtension.lowercased() == "mov" else { throw MovieProblem.unsupported }
         let file = try url.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey])
         guard file.isRegularFile == true, let size = file.fileSize, size <= maximumFileBytes else {
             throw MovieProblem.unsupported
         }
-        let asset = Self.asset(url)
         let entries = try await asset.loadMetadata(for: .quickTimeMetadata)
         try Task.checkCancellation()
         let matching = entries.filter {

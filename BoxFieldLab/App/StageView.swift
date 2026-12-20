@@ -117,7 +117,8 @@ struct StageView: View {
                         Spacer(minLength: 4)
                         if studio.movie != nil && studio.isReplay {
                             Button { studio.showVideo.toggle() } label: { Image(systemName: "film") }
-                                .accessibilityLabel("Show original movie")
+                                .accessibilityLabel("Original movie inset")
+                                .accessibilityValue(studio.showVideo ? "On" : "Off")
                                 .buttonStyle(StudioButton(selected: studio.showVideo, compact: true))
                         }
                         Button { studio.toggleSection() } label: {

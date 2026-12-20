@@ -40,7 +40,7 @@ final class MoviePlayback {
     let player: AVPlayer
     let format: TakeMovie.Format
     let duration: Double
-    private let file: ScopedFile
+    let file: ScopedFile
     // A WindowGroup may present this shared player in several inspectors.
     // RealityKit allows one VideoPlayerComponent per AVPlayer at a time.
     private(set) var portalOwner: UUID?

@@ -1,0 +1,84 @@
+import AVFoundation
+import Foundation
+import Testing
+import VideoToolbox
+@testable import FieldAnchor
+
+@Suite("Authored image and pose timing", .serialized)
+struct MovieFrameTests {
+    @Test func everyBoundaryOverOneMinute() {
+        for index in 1..<1800 {
+            let time = (Double(index) / 30 * 1_000_000).rounded() / 1_000_000
+            let before = MovieFrameTime(at: time - 1e-6, duration: 60)
+            let current = MovieFrameTime(at: time, duration: 60)
+            #expect(before.index == index - 1 && before.offsetMS > 33)
+            #expect(current.index == index && current.offsetMS == 0)
+            #expect(current.count == 1800 && current.poseSampleTime == time)
+        }
+        let end = MovieFrameTime(at: 60, duration: 60)
+        #expect(end.index == 1799 && end.offsetMS > 33)
+    }
+
+    @Test func aFractionOfAMediaTickCanDecideTheLastImage() {
+        let exact = MovieFrameTime(at: 0.100008, duration: 0.100008)
+        let tail = MovieFrameTime(at: 0.100009, duration: 0.100009)
+        #expect(exact.count == 3 && exact.index == 2)
+        #expect(tail.count == 4 && tail.index == 3)
+        #expect(abs(tail.offsetMS - 0.009) < 1e-8)
+    }
+
+    @Test @MainActor func frameSelectionKeepsTheOriginalTakeAfterRetuningOrSwitchingWindows() throws {
+        let model = AppModel()
+        defer { model.disappear() }
+        model.startDemo(.blind)
+        #expect(StudioSheet.inspectingMovie(model) == nil)
+        let source = model.replay
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".mov")
+        let file = ScopedFile(url)
+        model.install(source, name: "Original", file: file, format: .spatial)
+        model.apply(StabilizerPreset.smooth.parameters)
+        model.seek(1.623456)
+        guard case let .movieFrame(snapshot) = StudioSheet.inspectingMovie(model) else {
+            Issue.record("A spatial movie must allow a frame snapshot")
+            return
+        }
+        #expect(!model.playing)
+        model.startDemo(.delay)
+        #expect(model.movie == nil)
+        #expect(snapshot.file === file && snapshot.take == source.take)
+        #expect(snapshot.timing.time == 1.623456)
+        #expect(snapshot.timing.index == 48 && snapshot.timing.count == 240)
+        #expect(snapshot.timing.poseSampleTime == 1.6)
+        #expect(abs(snapshot.timing.offsetMS - 23.456) < 1e-8)
+    }
+
+    @available(macOS 26.0, *)
+    @Test(.enabled(if: VTIsStereoMVHEVCEncodeSupported() && VTIsStereoMVHEVCDecodeSupported(),
+                   "Needs both MV-HEVC encoding and decoding"))
+    func exactPTSForBothEyesAndPartialLastImage() async throws {
+        let source = try TrackingScenario.hiddenStop.makeTake()
+        var frames = Array(source.frames.prefix(5))
+        frames.append(.init(timeUs: 166_676, event: .removed, observation: nil, reference: frames.last?.reference))
+        let take = try SpatialTake(source: .synthetic, kind: source.kind, center: source.center, extent: source.extent,
+                                   parameters: source.parameters, frames: frames)
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".mov")
+        defer { try? FileManager.default.removeItem(at: url) }
+        try await TakeMovie(PreparedReplay(take), format: .spatial, width: 640).write(to: url)
+        let file = ScopedFile(url)
+        for time in [0.0, 0.033332, 0.033333, 0.099999, 0.1, 0.166666, 0.166667, take.duration] {
+            let frame = StereoMovieFrame(file: file, take: take, time: time)
+            let pair = try await frame.decode()
+            #expect(pair.left.width == 640 && pair.right.height == 360)
+            #expect(abs(pair.focalPixels - 320 / tan(27 * Double.pi / 180)) < 0.001)
+            #expect(pair.baselineMeters == 0.012 && pair.adjustment > 0)
+            #expect((pair.medianDisparity ?? 0) > 0)
+        }
+        let wrong = StereoMovieFrame(file: file, take: source, time: 0)
+        await #expect(throws: StereoMovieFrame.Problem.changed) { try await wrong.decode() }
+        let cancelled = Task {
+            withUnsafeCurrentTask { $0?.cancel() }
+            return try await wrong.decode()
+        }
+        await #expect(throws: CancellationError.self) { try await cancelled.value }
+    }
+}
