@@ -152,7 +152,8 @@ struct InspectorView: View {
     @ViewBuilder private func movieTiming(_ movie: MoviePlayback) -> some View {
         let t = MovieFrameTime(at: studio.frame.time, duration: movie.duration)
         let saved = studio.replay.take.parameters
-        let original = StabilizerPreset.matching(saved)?.label ?? "Custom"
+        let original = (StabilizerPreset.matching(saved)?.label ?? "Custom")
+            + (saved.turnModel == .sustained ? " · Sustained turns" : "")
         let codec = movie.format == .spatial ? "MV-HEVC" : "H.264"
         VStack(alignment: .leading, spacing: 5) {
             Text("\(codec)  ·  30 fps  ·  \(original)")
@@ -224,6 +225,38 @@ struct InspectorView: View {
                         studio.parameters.predictionLeadTime * 1000, studio.parameters.maxPredictionStepMeters * 1000,
                         studio.parameters.temporaryLossDuration))
                 .font(StudioTheme.small).foregroundStyle(StudioTheme.muted).lineLimit(1).minimumScaleFactor(0.85)
+            let full3D = studio.parameters.keepsTilt(for: studio.targetKind)
+            let followsTurns = studio.parameters.turnModel == .sustained
+            if full3D || studio.targetKind == nil || followsTurns {
+                Button {
+                    var settings = studio.parameters
+                    settings.turnModel = followsTurns ? nil : .sustained
+                    studio.apply(settings)
+                } label: {
+                    HStack {
+                        Image(systemName: followsTurns ? "checkmark.circle.fill" : "circle")
+                        Text("Follow sustained turns")
+                        Spacer(minLength: 4)
+                        Text(followsTurns ? "On" : "Off")
+                    }.frame(maxWidth: .infinity)
+                }
+                .buttonStyle(StudioButton(selected: followsTurns, compact: true))
+                .accessibilityLabel("Follow sustained turns")
+                .accessibilityValue(followsTurns ? "On" : "Off")
+                .accessibilityHint("Respond faster to consistent rotation in full 3D. Saved takes use version 3 when on.")
+                if full3D, studio.isReplay, studio.replay.take.source == .synthetic,
+                   let angle = studio.analysis.angularError.rms {
+                    Text(String(format: "Angle RMS  %.2f°  ·  Visible poses", angle))
+                        .font(StudioTheme.small).monospacedDigit().foregroundStyle(StudioTheme.muted)
+                        .accessibilityLabel(String(format: "Root mean square angle error for visible poses, %.2f degrees", angle))
+                        .help("Sampled across the replay at 90 Hz, including predictions during short gaps. Lost poses are excluded.")
+                        .accessibilityHint("Sampled across the replay at 90 hertz. Includes short gaps and excludes lost poses.")
+                } else {
+                    Text("Applies to full 3D rotation only. Saves version 3 takes when on.")
+                        .font(StudioTheme.small).foregroundStyle(StudioTheme.muted)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
             if let tilt = studio.ignoredTiltDegrees, tilt >= 10 {
                 Text(String(format: "Upright ignores %.0f° of tilt. Open Tune to keep full 3D orientation.", tilt))
                     .foregroundStyle(StudioTheme.amber).font(StudioTheme.small)

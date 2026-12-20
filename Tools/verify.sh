@@ -1,11 +1,13 @@
 #!/bin/bash
 # A local release check. The temporary demo exercises both clocks by default.
 set -euo pipefail
+unset CDPATH
 cd "$(dirname "$0")/.."
 case "$*" in
     "") scenario=delayedSlide ;;
     --stress) scenario=--stress ;;
-    *) echo 'Usage: bash Tools/verify.sh [--stress]' >&2; exit 64 ;;
+    --turns) scenario=--turns ;;
+    *) echo 'Usage: bash Tools/verify.sh [--stress | --turns]' >&2; exit 64 ;;
 esac
 folder=$(mktemp -d "${TMPDIR:-/tmp}/field-anchor-verify.XXXXXXXX")
 trap 'rm -rf "$folder"' EXIT

@@ -26,6 +26,7 @@ struct TrackingStabilizer: Sendable {
     private var innovationScale: Float = 0.0045
     // Body-local angular rate. Upright objects use only the Y component.
     private var angularVelocity = SIMD3<Float>.zero
+    private var turnAgreement: Float = 0
     private static let maxAngularRate: Float = 5
     // Converting an absolute clock to relative microseconds can put an
     // exact boundary one floating-point step to either side. Resolve ties
@@ -40,7 +41,10 @@ struct TrackingStabilizer: Sendable {
     private static let angleSlack: Float = 2e-6 + maxJumpTurnRate * Float(tick)
     private var angularResponse: Float {
         let speed = simd_length(angularVelocity)
-        return preservesTilt ? ramp(speed, 0.1, 1) : ramp(speed, 0.15, 0.5)
+        guard preservesTilt else { return ramp(speed, 0.15, 0.5) }
+        let response = ramp(speed, 0.1, 1)
+        guard parameters.turnModel == .sustained else { return response }
+        return max(response, ramp(turnAgreement, 0.7, 0.9))
     }
     private var display = matrix_identity_float4x4
     private var motion: Float = 0
@@ -226,6 +230,7 @@ struct TrackingStabilizer: Sendable {
             recentVelocity = .zero
             innovationScale = 0.0045
             angularVelocity = .zero
+            turnAgreement = 0
             // A slower relocation needs one further coherent observation
             // before it is extrapolated. Fast pickups can resume sooner.
             motion = ramp(simd_length(velocity), 0.4, 0.6)
@@ -370,6 +375,13 @@ struct TrackingStabilizer: Sendable {
             // opposite quaternion signs for exactly the same orientation.
             let sign: Float = relative.real < 0 ? -1 : 1
             let axis = relative.imag * (sign / max(0.000001, simd_length(relative.imag)))
+            if parameters.turnModel == .sustained {
+                // A slow turn can be coherent despite a low angular speed.
+                // Compare with the previous body rate before updating it.
+                // Discount near-zero rates and limit the weight of one report.
+                let agreement = simd_dot(angularVelocity, axis) / max(0.025, simd_length(angularVelocity))
+                turnAgreement += (agreement - turnAgreement) * min(0.25, weight(0.16, dt: dt))
+            }
             let gain = mix(parameters.yawLerpFactor, 0.95, max(angularResponse, ramp(angle, 0.07, 0.15)))
             let fraction = weight(gain, dt: dt)
             let speed = min(Self.maxAngularRate, angle * fraction / max(0.0005, dt))

@@ -44,6 +44,26 @@ func _initialize() -> void:
 func vec(a: Array) -> Vector3:
     return Vector3(a[0], a[1], a[2])
 
+func valid_take_format(take: Dictionary) -> bool:
+    if not take.get("parameters") is Dictionary or take.get("source") not in ["synthetic", "arkit"]:
+        return false
+    var turn: Variant = take.parameters.get("turnModel")
+    var timing: Variant = take.get("timing")
+    if turn not in [null, "sustained"]:
+        return false
+    var expected := 1 if timing == null else 2
+    if turn != null:
+        expected = 3
+    if take.get("version") != expected:
+        return false
+    var clocks := ["simulated"] if take.source == "synthetic" else ["provider", "aligned"]
+    if timing != null and timing not in clocks:
+        return false
+    for frame in take.frames:
+        if (frame.get("sensorTimeUs") != null) != (timing != null and frame.event != "end"):
+            return false
+    return true
+
 func inspect(archive: ZIPReader) -> String:
     var meta: Dictionary = JSON.parse_string(archive.read_file("meta.json").get_string_from_utf8())
     var timeline: Dictionary = JSON.parse_string(archive.read_file("attachments/Display.json").get_string_from_utf8())
@@ -52,7 +72,7 @@ func inspect(archive: ZIPReader) -> String:
     var checksum := HashingContext.new()
     checksum.start(HashingContext.HASH_SHA256)
     checksum.update(source)
-    if checksum.finish().hex_encode() != timeline.takeSHA256 or (take.version != 1 and take.version != 2) or timeline.version != 1:
+    if checksum.finish().hex_encode() != timeline.takeSHA256 or not valid_take_format(take) or timeline.version != 1:
         return "Mismatched take or unsupported version."
     var model: Dictionary = meta.models[0]
     var field: Dictionary = model.fields[0]

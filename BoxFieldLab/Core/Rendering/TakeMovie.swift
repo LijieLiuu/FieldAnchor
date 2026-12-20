@@ -31,11 +31,11 @@ struct TakeMovie: Sendable {
         var name: String { self == .spatial ? "Spatial video" : "Standard movie" }
     }
 
-    static let metadataKey = "com.fieldanchor.spatial-take.v1"
-    private static let dualClockKey = "com.fieldanchor.spatial-take.v2"
+    private static let metadataPrefix = "com.fieldanchor.spatial-take.v"
+    static let metadataKey = metadataPrefix + "1"
 
     private static func key(for take: SpatialTake) -> String {
-        take.version == 1 ? metadataKey : dualClockKey
+        metadataPrefix + String(take.version)
     }
     private static let baselineMicrometers = UInt32((StageCamera.baselineMeters * 1_000_000).rounded())
     private static let fieldOfViewMillidegrees = UInt32((StageCamera.horizontalFOV * 1_000).rounded())
@@ -117,7 +117,7 @@ struct TakeMovie: Sendable {
         let entries = try await asset.loadMetadata(for: .quickTimeMetadata)
         try Task.checkCancellation()
         let matching = entries.filter {
-            ($0.key as? String)?.hasPrefix("com.fieldanchor.spatial-take.v") == true
+            ($0.key as? String)?.hasPrefix(metadataPrefix) == true
         }
         guard matching.count == 1, let entry = matching.first,
               let value = try await entry.load(.stringValue),

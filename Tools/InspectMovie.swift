@@ -13,12 +13,17 @@ private struct Failure: LocalizedError {
 }
 
 private struct Timeline: Decodable {
+    struct Parameters: Decodable {
+        enum TurnModel: String, Decodable { case sustained }
+        let turnModel: TurnModel?
+    }
     struct Event: Decodable {
         let timeUs: Int
         let sensorTimeUs: Int?
         let event: String
     }
     let timing: String?
+    let parameters: Parameters
     let source: String
     let version: Int
     let frames: [Event]
@@ -55,7 +60,8 @@ struct InspectMovie {
             }
         }
         let take = try JSONDecoder().decode(Timeline.self, from: data)
-        guard take.version == (take.timing == nil ? 1 : 2),
+        let version = take.parameters.turnModel == nil ? (take.timing == nil ? 1 : 2) : 3
+        guard take.version == version,
               items[0].key as? String == "com.fieldanchor.spatial-take.v\(take.version)",
               ["synthetic", "arkit"].contains(take.source), (2...8192).contains(take.frames.count),
               take.frames[0].timeUs == 0, take.frames[0].event == "pose", (100_000...60_000_000).contains(take.endUs),
@@ -70,7 +76,7 @@ struct InspectMovie {
         for frame in take.frames {
             guard ["pose", "removed", "unavailable", "end"].contains(frame.event),
                   frame.event != "end" || frame.timeUs == take.endUs else { throw Failure("Invalid pose event.") }
-            if take.version == 2 && frame.event != "end" {
+            if take.timing != nil && frame.event != "end" {
                 guard let source = frame.sensorTimeUs,
                       (frame.timeUs - 2_000_000...frame.timeUs + 150_000).contains(source)
                 else { throw Failure("Invalid update clock.") }

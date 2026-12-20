@@ -4,6 +4,7 @@ import simd
 /// Relative, right-handed, Y-up poses in meters with XYZW unit quaternions.
 /// V1 uses the source clock for everything. V2 separately preserves when the
 /// app received each update. Both clocks are relative to the first delivery.
+/// V3 records an explicit turn model with either clock layout, selected by timing.
 /// Camera pixels, world origin, absolute timestamps and ARKit UUIDs are never encoded.
 struct SpatialTake: Codable, Sendable, Equatable {
     enum Source: String, Codable { case synthetic, arkit }
@@ -68,9 +69,14 @@ struct SpatialTake: Codable, Sendable, Equatable {
 
     var duration: Double { frames.last?.seconds ?? 0 }
 
+    private static func formatVersion(timing: Timing?, parameters: StabilizerParameters) -> Int {
+        if parameters.turnModel != nil { return 3 }
+        return timing == nil ? 1 : 2
+    }
+
     init(source: Source, kind: TrackedObjectKind, center: SIMD3<Float>, extent: SIMD3<Float>,
          parameters: StabilizerParameters, frames: [Frame], timing: Timing? = nil) throws {
-        version = timing == nil ? 1 : 2
+        version = Self.formatVersion(timing: timing, parameters: parameters)
         self.timing = timing
         self.source = source
         self.kind = kind
@@ -85,12 +91,13 @@ struct SpatialTake: Codable, Sendable, Equatable {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         let version = try c.decode(Int.self, forKey: .version)
         let timing = try c.decodeIfPresent(Timing.self, forKey: .timing)
-        guard version == (timing == nil ? 1 : 2) else { throw Problem.version }
+        let parameters = try c.decode(StabilizerParameters.self, forKey: .parameters)
+        guard version == Self.formatVersion(timing: timing, parameters: parameters) else { throw Problem.version }
         try self.init(source: c.decode(Source.self, forKey: .source),
                       kind: c.decode(TrackedObjectKind.self, forKey: .kind),
                       center: c.decode(SIMD3<Float>.self, forKey: .center),
                       extent: c.decode(SIMD3<Float>.self, forKey: .extent),
-                      parameters: c.decode(StabilizerParameters.self, forKey: .parameters),
+                      parameters: parameters,
                       frames: c.decode([Frame].self, forKey: .frames), timing: timing)
     }
 
@@ -111,7 +118,7 @@ struct SpatialTake: Codable, Sendable, Equatable {
     }
 
     func validate() throws {
-        guard version == (timing == nil ? 1 : 2) else { throw Problem.version }
+        guard version == Self.formatVersion(timing: timing, parameters: parameters) else { throw Problem.version }
         if let timing, (source == .synthetic) != (timing == .simulated) { throw Problem.timing }
         guard (2...Self.maximumFrameCount).contains(frames.count),
               let first = frames.first, let last = frames.last,
@@ -231,8 +238,8 @@ struct TakeRecorder {
         }
         if let previous = frames.last {
             if time == lastSourceTime && event != .end {
-                // A terminal removal wins a tie, except that v1 must begin
-                // with a pose. Ignore duplicate poses and repeated notices.
+                // On one clock a terminal removal wins a tie, except for
+                // the required first pose. Ignore duplicate poses and notices.
                 if timing == nil && event == .removed && previous.timeUs != 0 {
                     frames[frames.count - 1] = .init(timeUs: previous.timeUs, event: event,
                                                      observation: nil, reference: nil)

@@ -165,8 +165,14 @@ struct FieldAttachmentSpec: Sendable {
     )
 }
 
+/// No explicit model means the original response in version 1 and 2 takes.
+enum TurnModel: String, Sendable, Codable {
+    case sustained
+}
+
 struct StabilizerParameters: Sendable, Equatable, Codable {
     var fullOrientation = false
+    var turnModel: TurnModel? = nil
     var positionLerpFactor: Float = 0.18
     var positionDeadbandMeters: Float = 0.003
     var predictionAlpha: Float = 0.36
@@ -212,6 +218,7 @@ enum StabilizerPreset: String, CaseIterable, Identifiable, Sendable {
     func response(for current: StabilizerParameters) -> StabilizerParameters {
         var response = parameters
         response.fullOrientation = current.fullOrientation
+        response.turnModel = current.turnModel
         return response
     }
 

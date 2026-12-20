@@ -108,7 +108,7 @@ struct StudioSheetView: View {
         control("Anchor prediction cap", $draft.maxPredictionStepMeters, 0...StabilizerParameters.maximumCorrectionMeters, scale: 1000, unit: "mm")
         SectionTitle("Rotation and loss")
         Toggle("Full 3D orientation for boxes and keyboards", isOn: $draft.fullOrientation)
-        Text("Phones always keep tilt. Upright mode rejects brief heading flips on symmetric objects. Response presets keep your orientation setting. Reset restores the defaults.")
+        Text("Phones always keep tilt. Upright mode rejects brief heading flips on symmetric objects. Response presets preserve your orientation and turn settings. Reset restores the defaults.")
             .font(StudioTheme.small).foregroundStyle(StudioTheme.muted)
         control("Rotation gain", $draft.yawLerpFactor, 0.01...1)
         control("Flip threshold", $draft.yawFlipThresholdRadians, 0.1...Float.pi, scale: 180 / .pi, unit: "°")
@@ -148,7 +148,7 @@ struct StudioSheetView: View {
                 }.disabled(results.isEmpty)
             }
         }
-        Text("\(TrackingScenario.allCases.count) synthetic takes, \(StabilizerPreset.allCases.count) presets, 30 Hz observations and a 90 Hz display clock. Select a row to inspect the replay.")
+        Text("\(TrackingScenario.allCases.count) synthetic takes, \(StabilizerPreset.allCases.count) standard presets, 30 Hz observations and a 90 Hz display clock. These checks run with sustained turns off. Select a row to inspect the replay.")
             .foregroundStyle(StudioTheme.muted).fixedSize(horizontal: false, vertical: true)
         if results.contains(where: { !$0.issues.isEmpty }) {
             SectionTitle("Needs review")
@@ -360,6 +360,10 @@ struct StudioSheetView: View {
         Text("\(selection.title)   ·   \(selection.source)   ·   \(replay.take.frames.count) events").font(.headline)
         Text("Export uses the take, filter and time from when this sheet opened. Movies use a fixed camera and include relative poses.")
             .foregroundStyle(StudioTheme.muted).fixedSize(horizontal: false, vertical: true)
+        if replay.parameters.turnModel == .sustained {
+            Text("Follow sustained turns is on. Reopening a saved take or movie requires a version 3 reader.")
+                .foregroundStyle(StudioTheme.amber).fixedSize(horizontal: false, vertical: true)
+        }
         if replay.take.source == .arkit {
             Text("Motion and object dimensions may be sensitive. Export only takes you intend to share.")
                 .foregroundStyle(StudioTheme.amber)
