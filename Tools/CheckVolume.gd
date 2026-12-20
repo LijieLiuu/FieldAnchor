@@ -10,7 +10,9 @@ const PROBE_HEADER := "step,time_us,state,probe,selected_time_s,local_x,local_y,
 var probe_rows: Array[PackedStringArray] = []
 var probe_offsets: Array[int] = []
 var poses := 0
-var probes := 0
+var checked_cells := 0
+var boundary_cells := 0
+var empty_cells := 0
 var missing_frames := 0
 var max_mm := 0.0
 var max_deg := 0.0
@@ -31,8 +33,10 @@ func _initialize() -> void:
     if not problem.is_empty():
         push_error(problem)
         return
-    print("Verified %d poses, %d sampled cells, %d empty grids. Max difference %.6f mm, %.6f deg." %
-        [poses, probes, missing_frames, max_mm, max_deg])
+    print("Verified %d poses, %d scalar cells and %d empty cells in %d empty grids. Max difference %.6f mm, %.6f deg." %
+        [poses, checked_cells, empty_cells, missing_frames, max_mm, max_deg])
+    if boundary_cells > 0:
+        print("Checked %d cells as missing or saturated within the core boundary tolerance." % boundary_cells)
     if not probe_rows.is_empty():
         print("Verified %d fixed probe readings against the volume and its labels." % probe_rows.size())
     quit(0)
@@ -53,6 +57,8 @@ func inspect(archive: ZIPReader) -> String:
     var model: Dictionary = meta.models[0]
     var field: Dictionary = model.fields[0]
     var part: Dictionary = model.parts[0]
+    if field.cells != [32.0, 32.0, 32.0] or field.range != [0.0, 12.7]:
+        return "Expected the 32³ FieldAnchor grid with scalar range 0 to 12.7."
     var frames: Array = timeline.frames
     if frames.is_empty() or frames.size() != part.times.size() or part.times != field.times:
         return "Solver times do not agree."
@@ -247,7 +253,10 @@ func verify_frame(event: Dictionary, scene: Node, field: Dictionary, data: Packe
         return "Invalid grid length."
     if not tracked:
         missing_frames += 1
-        return "" if data.count(0) == data.size() else "Field extrapolated through tracking loss."
+        if data.count(0) != data.size():
+            return "Field extrapolated through tracking loss."
+        empty_cells += data.size()
+        return ""
     var origin := vec(field.box.origin)
     var size := vec(field.box.size)
     var center := vec(take.center)
@@ -255,24 +264,46 @@ func verify_frame(event: Dictionary, scene: Node, field: Dictionary, data: Packe
     var scale_m: float = extent[extent.max_axis_index()]
     var inverse := display.basis.transposed()
     var offset := grid_offset(origin, display.origin, center, event.display.rotation)
-    var quantum: float = (field.range[1] - field.range[0]) / 254.0
-    # A prime stride crosses rows and slices. Sample cell centers, x fastest.
-    for idx in range(0, data.size(), 127):
-        @warning_ignore("integer_division")
-        var cell := Vector3(idx % dims.x, (idx / dims.x) % dims.y, idx / (dims.x * dims.y))
-        var relative := Vector3(offset[0] + (cell.x + 0.5) * size.x / dims.x,
-            offset[1] + (cell.y + 0.5) * size.y / dims.y, offset[2] + (cell.z + 0.5) * size.z / dims.z)
-        var local := (inverse * relative) / scale_m
-        var r := local.length()
-        if absf(r - 0.1) < 0.00001:
-            continue
-        if (data[idx] == 0) != (r < 0.1):
-            return "Incorrect missing-data mask for cell %d." % idx
-        if data[idx] != 0:
-            var magnitude := sqrt(1.0 + 3.0 * local.x * local.x / (r * r)) / (r * r * r)
-            var expected := clampf(magnitude, field.range[0], field.range[1])
-            var observed: float = field.range[0] + (data[idx] - 1) * quantum
-            if absf(observed - expected) > quantum / 2.0 + 0.0002:
-                return "Field value or grid transform diverged at cell %d." % idx
-        probes += 1
+    # Form the relative distances before converting them to single precision.
+    # Each of the 32 coordinates on an axis is reused 1024 times.
+    var offsets: Array[PackedFloat32Array] = []
+    for axis in 3:
+        var distances := PackedFloat32Array()
+        var pitch := size[axis] / dims[axis]
+        for i in dims[axis]:
+            distances.append(offset[axis] + (i + 0.5) * pitch)
+        offsets.append(distances)
+
+    # Check every cell. A fixed stride can silently miss the same damaged
+    # byte in every frame. The independent formula uses the inverse pose.
+    var idx := 0
+    var relative := Vector3.ZERO
+    for z in offsets[2]:
+        relative.z = z
+        for y in offsets[1]:
+            relative.y = y
+            for x in offsets[0]:
+                relative.x = x
+                var local := (inverse * relative) / scale_m
+                var r := local.length()
+                var byte := data[idx]
+                if absf(r - 0.1) < 0.00001:
+                    # The two floating-point transforms can disagree at the
+                    # cutoff. Here a non-missing magnitude must be saturated.
+                    if byte != 0 and byte != 255:
+                        return "Incorrect core boundary value at cell %d." % idx
+                    boundary_cells += 1
+                elif r < 0.1:
+                    if byte != 0:
+                        return "Expected a missing core value at cell %d." % idx
+                elif byte == 0:
+                    return "Missing field at cell %d." % idx
+                else:
+                    var magnitude := sqrt(1.0 + 3.0 * local.x * local.x / (r * r)) / (r * r * r)
+                    var expected := minf(magnitude, 12.7)
+                    var observed := (byte - 1) * 0.05
+                    if absf(observed - expected) > 0.025 + 0.0002:
+                        return "Field value or grid transform diverged at cell %d." % idx
+                idx += 1
+    checked_cells += idx
     return ""

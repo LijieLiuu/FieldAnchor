@@ -18,7 +18,7 @@ bash Tools/benchmark.sh --ablation > "$out/ablation.csv"
 for seed in 71 517 9041 20021 34019 74131; do
     bash Tools/motion-stress.sh "$seed" > "$out/dense-$seed.csv"
 done
-awk 'FNR == 1 && NR > 1 { next } { print }' "$out"/dense-*.csv > "$out/dense.csv"
+awk 'FNR == 1 && NR > 1 { next } { print }' "$out"/dense-{71,517,9041,20021,34019,74131}.csv > "$out/dense.csv"
 bash Tools/motion-stress.sh 29 --sparse > "$out/sparse.csv"
 bash Tools/renderer-benchmark.sh > "$out/renderer.csv"
 xcrun swift -swift-version 6 -O Tools/ReferenceStudy.swift > "$out/reference.csv"
@@ -195,6 +195,6 @@ See the [media implementation guide](MEDIA.md) for the stereo geometry, clock ma
 
 `bash Tools/verify.sh --stress` produced 60 seconds at 1280 × 720, 8,192 pose events, 1,800 decoded standard images and 1,800 decoded stereo pairs. The [independent reader](../../Tools/InspectMovie.swift) checked both presentation grids, BT.709 tags and byte equality of embedded JSON and the sidecar. One run took 6.88 s for H.264 and 15.94 s for MV-HEVC export. The shorter delayed-slide fixture decoded 180 images and 180 pairs. Thirty additional fresh release test launches completed without failures on this Mac.
 
-The standalone Godot 4.7 development build (`0a8f8c791`) checked 1,803 transforms and 155,659 scalar samples in the stress archive. The short run checked 183 transforms and 15,799 cells. Input offsets can dwarf a small tracked object. In a separate 160-grid precision sweep, more than half a quantization step of discrepancy occurred at 16,491 of 5,242,880 cells with the original float transform and zero with double precision. Evaluating magnitude from the rotated dipole direction once per pose reduced the median time for 64 grids from 22.57 to 9.37 ms. This excludes GLB and ZIP assembly.
+The standalone Godot 4.7 development build (`0a8f8c791`) checked 1,803 transforms and 155,659 scalar samples in the stress archive. The short run checked 183 transforms and 15,799 cells. Those checks sampled every 127th value, so they repeatedly examined the same 259 spatial indices. The current reader visits every cell. A six-second delivery-delay take covers 1,998,848 cells across 61 grids. Ten damaged copies of synthetic exports failed as intended. Six changed a byte at an index missed by that stride. The others changed a core value, a missing grid, the dimensions or the range. Across ten valid exports, including variants of the same takes, the full check covered 25,034,752 cells in tracked grids and all 2,490,368 cells in empty grids. Input offsets can dwarf a small tracked object. In a separate 160-grid precision sweep, more than half a quantization step of discrepancy occurred at 16,491 of 5,242,880 cells with the original float transform and zero with double precision. Evaluating magnitude from the rotated dipole direction once per pose reduced the median time for 64 grids from 22.57 to 9.37 ms. This excludes GLB and ZIP assembly.
 
 The Godot check uses [a standalone script](../../Tools/CheckVolume.gd). No team project is required. The headset and the full team viewer still need their own integration runs.
