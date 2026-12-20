@@ -393,6 +393,88 @@ private struct Probes: View {
                             samples[0].magnitude / samples[1].magnitude))
                     .font(StudioTheme.mono)
             }
+            if studio.options.showSection {
+                ProbeEditor(studio: studio)
+                    .id(studio.isReplay ? studio.takeID : studio.live.filter.activeID)
+            }
         }
+    }
+}
+/// Numeric placement complements ray casting when a section is edge-on,
+/// and lets a keyboard or VoiceOver user reproduce the same measurement.
+private struct ProbeEditor: View {
+    let studio: AppModel
+    @State private var expanded = false
+    @State private var slot = 0
+    @State private var x = ""
+    @State private var y = ""
+
+    private var pins: [FieldProbe] { studio.options.probes }
+    private var candidate: FieldProbe? { FieldProbe(x: x, y: y) }
+
+    var body: some View {
+        DisclosureGroup("Set coordinates", isExpanded: $expanded) {
+            VStack(alignment: .leading, spacing: 10) {
+                Text("XY from center in object lengths. Radius 0.1 to 1.45.")
+                    .font(StudioTheme.small).foregroundStyle(StudioTheme.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+                if !pins.isEmpty {
+                    HStack {
+                        ForEach(0...1, id: \.self) { index in
+                            Button { slot = index } label: {
+                                Text(index == 0 ? "Probe A" : "Probe B").frame(maxWidth: .infinity)
+                            }
+                            .buttonStyle(StudioButton(selected: slot == index, compact: true))
+                            .accessibilityAddTraits(slot == index ? .isSelected : [])
+                        }
+                    }
+                }
+                HStack {
+                    coordinate("X", value: $x)
+                    coordinate("Y", value: $y)
+                }
+                let tracked = studio.frame.state.trackingState == .tracked
+                Group {
+                    if !tracked {
+                        Text("Waiting for a tracked pose")
+                    } else if let candidate {
+                        Text(String(format: "Magnitude   %.3f", candidate.magnitude))
+                    } else {
+                        Text("Enter a point inside the allowed radius.")
+                    }
+                }.font(StudioTheme.small).foregroundStyle(tracked && candidate != nil ? StudioTheme.muted : StudioTheme.amber)
+                Button {
+                    guard let candidate else { return }
+                    studio.setProbe(candidate, at: slot)
+                    expanded = false
+                } label: {
+                    Text(slot == 0 ? "Set probe A" : "Set probe B").frame(maxWidth: .infinity)
+                }.buttonStyle(StudioButton(prominent: true, compact: true))
+                    .disabled(!tracked || candidate == nil || slot > pins.count)
+            }.padding(.top, 8)
+        }
+        .font(StudioTheme.body)
+        .onChange(of: expanded) { _, open in
+            if open { load(slot: pins.count == 1 ? 1 : 0) }
+        }
+        .onChange(of: slot) { _, value in load(slot: value) }
+        .onChange(of: pins) { _, _ in expanded = false }
+    }
+
+    private func coordinate(_ label: String, value: Binding<String>) -> some View {
+        HStack(spacing: 4) {
+            Text(label).accessibilityHidden(true)
+            TextField(label, text: value)
+                .textFieldStyle(.roundedBorder).font(StudioTheme.mono)
+                .accessibilityLabel("Probe \(slot == 0 ? "A" : "B") \(label) coordinate")
+        }
+    }
+
+    private func load(slot index: Int) {
+        slot = index
+        let point: SIMD3<Float> = pins.indices.contains(index) ? pins[index].local :
+            (index == 0 ? [0.8, 0, 0] : [0, 0.8, 0])
+        x = String(point.x)
+        y = String(point.y)
     }
 }

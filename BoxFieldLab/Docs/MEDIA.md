@@ -107,7 +107,7 @@ The archive samples at 10 Hz and preserves the endpoint. A final time within one
 
 ### What moves with the object?
 
-Choose **Delivery delay**, pause at 0 s, turn on **Probe** and choose **Example pair**. The analytic pins follow the object. They stay at a radius of 0.8 object lengths and read 3.906 and 1.953 in relative units. In **Export**, the usual volume omits the pins. **ZIP with fixed probes** freezes the containing cells at the selected instant. Each label marks a cell center in the replay grid. Those centers stay fixed as the source moves.
+Choose **Delivery delay**, pause at 0 s, turn on **Probe** and choose **Example pair**. For numerical entry, expand **Set coordinates**. Place A at (0.8, 0) and B at (0, 0.8) on the local XY plane, then try a negative coordinate. Distances use the longest side of the object. Valid radii are 0.1–1.45. Selecting a pin shows the stored coordinates. Typing previews a measurement. **Set probe A** or **Set probe B** moves that pin and leaves its partner in place. The analytic pins follow the object. They stay at a radius of 0.8 object lengths and read 3.906 and 1.953 in relative units. In **Export**, the usual volume omits the pins. **ZIP with fixed probes** freezes the containing cells at the selected instant. Each label marks a cell center in the replay grid. Those centers stay fixed as the source moves.
 
 | Time | Cell A (14, 15, 16) | Cell B (8, 26, 16) |
 | ---: | ---: | ---: |

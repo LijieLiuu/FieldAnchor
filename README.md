@@ -20,14 +20,14 @@ On visionOS, open [BoxFieldLab.xcodeproj](BoxFieldLab.xcodeproj) in Xcode. Choos
 
 ## Five experiments
 
-Open **?** on either platform, or use the Mac **Demo** menu. Each shortcut restores a paused selection with the Balanced filter.
+Open **?** on either platform, or use the Mac **Demo** menu. Each shortcut replaces the current take, filter and pins with a paused example using the Balanced filter. Export any edits you want to keep first.
 
 | Mac | Example | Try this |
 |---|---|---|
 | ⌘1 | Hidden stop | At 2.50 s, choose **Compare continued motion**. Both histories have identical observations through the gap. Prediction incurs 24 mm error after the stop, then saves 24 mm if motion continues. |
 | ⌘2 | Delivery delay | Compare the 40 ms and 80 ms passes. Switch the chart to **Pose age**. |
 | ⌘3 | Rejected rotation | Choose **Center error** and enable **Hold**. A false 126° phone rotation moves its center about 81 mm even when translation barely changes. |
-| ⌘4 | Equal-radius probes | Compare two points on the same plane. Follow the contours inward as the modeled field doubles at each step. The axial pin reads twice the equatorial value. |
+| ⌘4 | Equal-radius probes | Compare two points on the same plane. Follow the contours inward as the modeled field doubles at each step. The axial pin reads twice the equatorial value. Expand **Set coordinates** for keyboard placement. |
 | ⌘5 | Inspect spatial photo | Step between matching details in the decoded eyes. Check **Coverage** for rejected patches, then inspect calibration under **Left** or **Right**. |
 
 ![Equal-radius probes on a plane through a synthetic field, with contours at doubling values](BoxFieldLab/Docs/Images/Probes.jpg)

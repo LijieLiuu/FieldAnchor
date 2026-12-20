@@ -71,7 +71,7 @@ struct StageView: View {
                     .accessibilityAction(named: "Zoom out") { studio.camera.zoom = max(0.5, camera.zoom / 1.2) }
                     .accessibilityAction(named: "Reset camera") { studio.resetView() }
                 if frame.state.trackingState == .notSeen {
-                    ContentUnavailableView(studio.isHardware ? "Waiting for an object" : "Object hidden",
+                    ContentUnavailableView(studio.isReplay ? "No pose yet" : studio.isHardware ? "Waiting for an object" : "Object hidden",
                                            systemImage: "viewfinder",
                                            description: Text(waitingInstructions))
                 }
@@ -135,6 +135,7 @@ struct StageView: View {
     }
 
     private var waitingInstructions: String {
+        if studio.isReplay { return "No usable pose has arrived at this time. Play or step through the take." }
         #if os(visionOS)
         if studio.isHardware {
             guard TrackingCoordinator.supported else { return "Object tracking is unavailable. Try Replay or Manual." }

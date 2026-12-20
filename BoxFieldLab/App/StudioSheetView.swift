@@ -441,7 +441,7 @@ struct StudioSheetView: View {
 
     @ViewBuilder private var help: some View {
         SectionTitle("Open a paused example")
-        Text("These examples restore Balanced and the default view. Your last recording stays in memory.")
+        Text("An example replaces the current take, filter and pins. Export any changes you want to keep first. Your last recording stays in memory.")
             .font(StudioTheme.small).foregroundStyle(StudioTheme.muted)
         LazyVGrid(columns: [GridItem(.flexible(), spacing: actionSpacing), GridItem(.flexible())], spacing: actionSpacing) {
             ForEach(Array(StudioDemo.allCases.enumerated()), id: \.offset) { index, example in
@@ -480,6 +480,7 @@ struct StudioSheetView: View {
         SectionTitle("Review")
         Text("Use Space to play or pause and the arrow keys to step between sensor events. Select the clock or press ⌘G to go to an exact time.")
         Text("Choose Inspect spatial photo to compare matching details in both decoded eyes. To inspect a different moment, use Export and Inspect stereo. Select a ring to inspect its shift. Coverage shows where matching failed. Depth uses focal length, camera separation and pixel shift.")
+        Text("In Probe, choose Set coordinates to place A and B on the object’s XY plane. One unit equals the longest side of the object. Its center is (0, 0).")
         Text("Open a saved FieldAnchor HEIC to inspect its original pixels without replacing your replay. Other camera layouts may be unsupported.")
         Text("Pose opacity describes how strongly the estimate is drawn. It fades as the last reliable observation ages.")
         Text("Movies use 30 images per second. The last image can be shorter. The clock can snap to a frame start. Since frame shows estimated center movement and rotation from that sample to the playhead, using the current filter at both times.")

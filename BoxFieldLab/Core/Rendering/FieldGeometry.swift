@@ -258,6 +258,22 @@ struct FieldProbe: Sendable, Equatable {
         magnitude = strength
     }
 
+    /// The UI accepts either decimal separator, no grouping, and a typographic
+    /// minus from a pasted coordinate. Keep the same radial limits as a tap.
+    init?(x: String, y: String) {
+        func coordinate(_ text: String) -> Float? {
+            guard text.utf8.count <= 32 else { return nil }
+            let input = text.trimmingCharacters(in: .whitespacesAndNewlines)
+                .replacingOccurrences(of: ",", with: ".")
+                .replacingOccurrences(of: "−", with: "-")
+            guard input.utf8.allSatisfy({ (48...57).contains($0) || [43, 45, 46, 69, 101].contains($0) }),
+                  let value = Float(input), value.isFinite else { return nil }
+            return value
+        }
+        guard let x = coordinate(x), let y = coordinate(y) else { return nil }
+        self.init([x, y, 0])
+    }
+
     init?(point: CGPoint, projection: StageCamera.Projection, state: StabilizedTrackedState) {
         guard state.trackingState == .tracked else { return nil }
         let pose = state.displayWorldTransform

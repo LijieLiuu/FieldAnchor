@@ -518,13 +518,18 @@ final class AppModel {
             probeHint = "Choose a tracked point inside the section and away from the center."
             return
         }
+        setProbe(candidate, at: options.probes.count < 2 ? options.probes.count : nextPin)
+    }
+
+    /// A precise placement keeps the other pin unchanged. The next tap moves
+    /// the opposite pin just as it would after two successive pointer taps.
+    func setProbe(_ candidate: FieldProbe, at index: Int) {
+        guard frame.state.trackingState == .tracked, (0...1).contains(index),
+              index <= options.probes.count else { return }
         probeHint = nil
-        if options.probes.count < 2 {
-            options.probes.append(candidate)
-        } else {
-            options.probes[nextPin] = candidate
-            nextPin = 1 - nextPin
-        }
+        if index == options.probes.count { options.probes.append(candidate) }
+        else { options.probes[index] = candidate }
+        nextPin = 1 - index
     }
 
     func placeExampleProbes() {
