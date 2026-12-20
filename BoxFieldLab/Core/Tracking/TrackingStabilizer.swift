@@ -17,7 +17,7 @@ struct TrackingStabilizer: Sendable {
     private var acceptedDelivery: TimeInterval?
     private var wasRemoved = false
     private var missing = false
-    private var cadence = 1.0 / 30
+    private var cadence = 0.0
     private var position = SIMD3<Float>.zero
     private var velocity = SIMD3<Float>.zero
     private var smoothedVelocity = SIMD3<Float>.zero
@@ -51,11 +51,12 @@ struct TrackingStabilizer: Sendable {
     private func lifecycle(at time: TimeInterval, receivedAt: TimeInterval? = nil) -> TrackingLifecycleState {
         guard let last else { return .notSeen }
         if wasRemoved || time > last.timestamp + parameters.temporaryLossDuration { return .lost }
-        // A steady stream with 80 ms of delivery delay is not an outage on
-        // every third display tick. Measure silence from the accepted report's
-        // arrival, but give no pose more than 250 ms of unmarked age.
+        // Measure silence from arrival. A regular 5 Hz stream delivered
+        // 70 ms late is already 270 ms old just before the next report.
+        // Bound age independently so a steady backlog still shows a gap.
         let silent = (receivedAt ?? time) > (acceptedDelivery ?? last.timestamp) + staleAfter
-        let stale = time > last.timestamp + 0.25 || (silent && time > last.timestamp + staleAfter)
+        let maxAge = min(0.35, max(0.25, cadence + 0.15))
+        let stale = time > last.timestamp + maxAge || (silent && time > last.timestamp + staleAfter)
         return missing || stale ? .temporarilyLost : .tracked
     }
 
@@ -158,9 +159,9 @@ struct TrackingStabilizer: Sendable {
         missing = false
         wasRemoved = false
 
-        if regular { cadence += 0.15 * (dt - cadence) }
+        if regular { cadence = cadence > 0 ? cadence + 0.15 * (dt - cadence) : dt }
         if resetMotion {
-            if acquired || status == .lost { cadence = 1.0 / 30 }
+            if acquired || status == .lost { cadence = 0 }
             position = input.rawWorldTransform.translation
             velocity = relockVelocity
             smoothedVelocity = relockVelocity

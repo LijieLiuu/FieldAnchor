@@ -111,6 +111,40 @@ struct DeliveryTests {
         #expect(filter.sample(at: start + 0.100001).trackingState == .temporarilyLost)
     }
 
+    @Test(arguments: [5, 6, 8, 15, 30, 90])
+    func sparseArrivalsLearnOneIntervalAndStillExposeRealOutages(hz: Int) throws {
+        var filter = TrackingStabilizer()
+        let step = 1 / Double(hz)
+        let delay = 0.070
+        for i in 0...hz * 3 {
+            let t = Double(i) / Double(hz)
+            filter.ingest(observation(t), receivedAt: t + delay)
+            // Before the second accepted event we have no cadence estimate.
+            if i > 0 {
+                let beforeNext = filter.sample(at: t + delay + step - 0.000001)
+                #expect(beforeNext.trackingState == .tracked)
+            }
+        }
+        #expect(filter.sample(at: 3.351).trackingState == .temporarilyLost)
+        #expect(filter.sample(at: 3.751).trackingState == .lost)
+        filter.ingest(observation(4), receivedAt: 4 + delay)
+        #expect(filter.sample(at: 4.171).trackingState == .temporarilyLost)
+        filter.ingest(observation(4 + step), receivedAt: 4 + step + delay)
+        filter.miss(at: 4 + step + 0.001)
+        #expect(filter.sample(at: 4 + step + delay + 0.001).trackingState == .temporarilyLost)
+    }
+
+    @Test func aSteadySparseBacklogCannotHideTheAgeCap() {
+        var filter = TrackingStabilizer()
+        for i in 0...10 {
+            let t = Double(i) / 5
+            filter.ingest(observation(t), receivedAt: t + 0.22)
+        }
+        #expect(filter.sample(at: 2.349999).trackingState == .tracked)
+        #expect(filter.sample(at: 2.350001).trackingState == .temporarilyLost)
+        #expect(filter.sample(at: 2.751).trackingState == .lost)
+    }
+
     @Test func tiedNoticeDoesNotRewriteAnEarlierDelivery() throws {
         var recorder = try TakeRecorder(first: observation(10), parameters: .defaults, receivedAt: 10)
         try recorder.append(observation(10.1), receivedAt: 10.12)
