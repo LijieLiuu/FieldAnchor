@@ -117,8 +117,7 @@ struct RootView: View {
             hasStarted = true
         }
         .onDisappear {
-            files.cancel()
-            files.discardExport()
+            files.closeWindow()
             guard studio.disconnectWindow(windowID) else { return }
             #if os(visionOS)
             if studio.space == .open { Task { await dismissImmersiveSpace() } }
@@ -128,7 +127,10 @@ struct RootView: View {
             if state == .background { studio.window(windowID, active: false) }
             if state == .active { studio.window(windowID, active: true) }
         }
-        .sheet(item: $sheet) { section in StudioSheetView(studio: studio, section: section, owner: files) }
+        .sheet(item: $sheet, onDismiss: { files.sheetDismissed() }) { section in
+            StudioSheetView(studio: studio, section: section, owner: files)
+                .onAppear { files.presentingSheet = true }
+        }
         .fileImporter(isPresented: $files.importing, allowedContentTypes: [.json, .quickTimeMovie]) { result in
             switch result {
             case .success(let url): files.open(url, in: studio)
@@ -145,7 +147,7 @@ struct RootView: View {
             Text("A new take replaces the recording in memory. Review and export the last take first if you want to keep it.")
         }
         .alert("FieldAnchor", isPresented: Binding(
-            get: { studio.issue != nil || files.problem != nil },
+            get: { !files.presentingSheet && (studio.issue != nil || files.problem != nil) },
             set: { if !$0 { studio.issue = nil; files.problem = nil } }
         )) {
             Button("OK", role: .cancel) {}
@@ -197,8 +199,8 @@ private struct StudioHeader: View {
                 }
             }
             Spacer(minLength: 4)
-            Button { files.importing = true } label: { Label("Open", systemImage: "folder") }
-                .disabled(studio.live.recordingActive)
+            Button { files.requestOpen() } label: { Label("Open", systemImage: "folder") }
+                .disabled(studio.live.recordingActive || !files.canOpen)
             Button { studio.pause(); sheet = .export } label: {
                 Label("Export", systemImage: "square.and.arrow.up")
             }.disabled(!studio.isReplay)

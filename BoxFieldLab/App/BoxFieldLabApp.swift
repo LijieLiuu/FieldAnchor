@@ -13,9 +13,9 @@ struct BoxFieldLabApp: App {
         .windowResizability(.contentMinSize)
         .commands {
             CommandGroup(replacing: .newItem) {
-                Button("Open Take or Movie…") { studio.files.importing = true }
+                Button("Open Take or Movie…") { studio.files.requestOpen() }
                     .keyboardShortcut("o")
-                    .disabled(studio.files.busy || studio.live.recordingActive)
+                    .disabled(!studio.files.canOpen || studio.live.recordingActive || studio.issue != nil)
             }
         }
         #else

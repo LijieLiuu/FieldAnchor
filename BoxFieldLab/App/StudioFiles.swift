@@ -31,6 +31,29 @@ final class StudioFiles {
     @ObservationIgnored private weak var openingStudio: AppModel?
     var busy: Bool { activity != nil || importing || exporting || document != nil }
 
+    // A menu command can reach the window even while another sheet owns
+    // presentation. Latching the importer then leaves it stuck at true.
+    var presentingSheet = false
+    var canOpen: Bool { !presentingSheet && !busy && problem == nil }
+
+    func requestOpen() {
+        guard canOpen else { return }
+        importing = true
+    }
+
+    func sheetDismissed() {
+        presentingSheet = false
+        if document != nil { exporting = true }
+    }
+
+    func closeWindow() {
+        cancel()
+        discardExport()
+        importing = false
+        presentingSheet = false
+        problem = nil
+    }
+
     func cancel() {
         job?.cancel()
         finishJob()
@@ -95,7 +118,9 @@ final class StudioFiles {
         self.name = name
         self.type = type
         document = StudioDocument(data)
-        exporting = true
+        // The HEIC inspector can hand off its finished bytes synchronously.
+        // Let the owning sheet finish dismissing before opening a save panel.
+        exporting = !presentingSheet
     }
 
     func saveTake(_ replay: PreparedReplay) {

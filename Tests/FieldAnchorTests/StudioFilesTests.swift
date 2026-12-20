@@ -13,6 +13,34 @@ import UniformTypeIdentifiers
         }
     }
 
+    @Test func modalCommandsCannotStrandAnImporterOrPresentASavePanelEarly() {
+        let owner = StudioFiles()
+        let other = StudioFiles()
+        owner.presentingSheet = true
+        owner.requestOpen()
+        #expect(!owner.importing && !owner.canOpen && other.canOpen)
+        owner.sheetDismissed()
+        owner.requestOpen()
+        #expect(owner.importing)
+        owner.importing = false
+
+        let bytes = Data([0, 1, 2])
+        owner.presentingSheet = true
+        owner.savePhotoData(bytes)
+        #expect(owner.busy && !owner.exporting && owner.document?.data == bytes)
+        owner.sheetDismissed()
+        #expect(owner.exporting)
+        owner.requestOpen()
+        #expect(!owner.importing)
+        owner.discardExport()
+        #expect(owner.canOpen)
+        owner.presentingSheet = true
+        owner.savePhotoData(bytes)
+        owner.closeWindow()
+        owner.sheetDismissed()
+        #expect(owner.canOpen && owner.document == nil && !owner.exporting)
+    }
+
     @Test func newerWindowOrExplicitSelectionWins() async throws {
         let a = StudioFiles(), b = StudioFiles(), model = AppModel()
         let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".json")
