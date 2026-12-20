@@ -98,7 +98,7 @@ struct StudioSheetView: View {
         control("Position gain α", $draft.predictionAlpha, 0.01...1)
         control("Velocity gain β", $draft.predictionBeta, 0...0.5)
         control("Prediction horizon", $draft.predictionLeadTime, 0...0.25, scale: 1000, unit: "ms")
-        control("Correction cap", $draft.maxPredictionStepMeters, 0...0.2, scale: 1000, unit: "mm")
+        control("Correction cap", $draft.maxPredictionStepMeters, 0...StabilizerParameters.maximumCorrectionMeters, scale: 1000, unit: "mm")
         SectionTitle("Rotation and loss")
         Toggle("Full 3D orientation for all objects", isOn: $draft.fullOrientation)
         Text("Phones always retain tilt. Upright mode rejects brief heading flips on symmetric objects.")

@@ -254,3 +254,90 @@ struct BoxOcclusion {
         return start...end
     }
 }
+
+/// One presentation transform for the entire take. Recenter long trajectories
+/// before entering the space, including observations that the estimator rejects.
+/// Never use a fitted replay transform for ARKit or for any exported measurement.
+struct ReplayPlacement: Equatable, Sendable {
+    let scale: Float
+    let translation: SIMD3<Float>
+    static let identity = Self(scale: 1, translation: .zero)
+
+    private init(scale: Float, translation: SIMD3<Float>) {
+        self.scale = scale
+        self.translation = translation
+    }
+
+    init(_ take: SpatialTake) {
+        var low = SIMD3<Float>(repeating: .infinity)
+        var high = SIMD3<Float>(repeating: -.infinity)
+        func include(_ point: SIMD3<Float>) {
+            low = simd_min(low, point)
+            high = simd_max(high, point)
+        }
+        for frame in take.frames {
+            if let pose = frame.observation { include(pose.position) }
+            if let pose = frame.reference { include(pose.position) }
+        }
+
+        // The correction is bounded relative to an accepted observation.
+        // A sphere about the anchor origin covers every orientation, including
+        // between reports. Reserve space for both visual modes to avoid moving
+        // the stage when a user toggles the field or the asset finishes loading.
+        // Reserve the *entire* tuning range so changing a preset or moving
+        // the correction slider never moves the room during an A/B comparison.
+        let centers = simd_length(take.center) + StabilizerParameters.maximumCorrectionMeters
+        let width = take.extent.max()
+        let margin = centers + FieldAttachmentSpec.forKind(take.kind).replayRadius(take.extent)
+        let occupied = simd_max(simd_abs(low), simd_abs(high)) + margin
+        // Keep desk-scale takes in real units. Allow for the interactive
+        // section and pin labels in front, and for the larger particle field
+        // on every axis. These are layout choices, not headset safety bounds.
+        let usualSize = occupied.max() <= 1.3 && occupied.z <= 1.05
+        if usualSize && high.z + centers + max(0.18, 1.6 * width) <= 0.65 {
+            self = .identity
+            return
+        }
+
+        // Bound the fitted presentation relative to the stage's starting
+        // coordinates. This cannot know the viewer's current head position.
+        let radius = ((high - low) * 0.5).max() + margin
+        let scale = min(1, 0.60 / radius)
+        let midpoint = SpatialTake.stageOrigin + (low + high) * 0.5
+        self.init(scale: scale, translation: SpatialTake.stageOrigin - midpoint * scale)
+    }
+
+    var label: String? {
+        guard self != .identity else { return nil }
+        if scale == 1 { return "Recentered replay" }
+        return String(format: "Replay at %.1f%% scale", scale * 100)
+    }
+}
+
+extension FieldAttachmentSpec {
+    static func forKind(_ kind: TrackedObjectKind) -> Self {
+        switch kind {
+        case .box: .phaseOneBox
+        case .phone: .phaseOnePhone
+        case .keyboard: .phaseOneKeyboard
+        }
+    }
+
+    static func particleScale(_ width: Float) -> Float { max(3.4 * width, 0.18) }
+
+    func fallbackScale(width: Float, synthetic: Bool) -> Float {
+        // Keep the original ring size for the demo box. Tiny captures
+        // should never acquire a meter-wide orbit when asset loading fails.
+        synthetic ? scale * 2.8 * min(1, width / 0.18) : scale
+    }
+
+    func replayRadius(_ extent: SIMD3<Float>) -> Float {
+        // A normalized USD within a unit cube shifted by 0.22 of its height
+        // has corner radius sqrt(0.5² + 0.72² + 0.5²) < 1.02. This exceeds
+        // the 1.45-width section (including pin glyphs) and raw axis length.
+        let asset = 1.02 * Self.particleScale(extent.max())
+        let fallback = simd_length(localOffset) + extent.y * 0.5
+            + 0.21 * fallbackScale(width: extent.max(), synthetic: true)
+        return max(asset, fallback)
+    }
+}

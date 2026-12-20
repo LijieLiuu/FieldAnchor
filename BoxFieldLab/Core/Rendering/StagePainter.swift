@@ -130,7 +130,7 @@ struct StagePainter {
             }
             body(center, orientation, extent: extent)
             if options.showField { flux(center, orientation, scale: scale) }
-            if options.showSection { section(center, orientation, scale: scale) }
+            if options.showSection && state.trackingState == .tracked { section(center, orientation, scale: scale) }
         }
 
         if options.showRaw, state.trackingState == .tracked,

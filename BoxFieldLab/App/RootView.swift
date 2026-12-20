@@ -320,6 +320,10 @@ private struct SpaceControls: View {
                     }
                 }
             }
+            if studio.isReplay, let placement = studio.replayPlacement.label {
+                Text(placement + " · Measurements use the original size").font(StudioTheme.small)
+                    .foregroundStyle(StudioTheme.amber)
+            }
             if studio.options.showSection {
                 HStack {
                     Text(studio.probeInstructions)

@@ -160,7 +160,7 @@ extension StabilizerParameters {
     var isValid: Bool {
         (0.01...1).contains(positionLerpFactor) && (0...0.02).contains(positionDeadbandMeters) &&
         (0.01...1).contains(predictionAlpha) && (0...0.5).contains(predictionBeta) &&
-        (0...0.25).contains(predictionLeadTime) && (0...0.2).contains(maxPredictionStepMeters) &&
+        (0...0.25).contains(predictionLeadTime) && (0...Self.maximumCorrectionMeters).contains(maxPredictionStepMeters) &&
         (0.01...1).contains(yawLerpFactor) && (0.1...Float.pi).contains(yawFlipThresholdRadians) &&
         (0.1...2).contains(temporaryLossDuration)
     }

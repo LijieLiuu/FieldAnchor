@@ -9,6 +9,7 @@ final class AppModel {
     private(set) var mode: TrackingInputMode = .replayScenario
     private(set) var scenario: TrackingScenario? = .hiddenStop
     private(set) var replay: PreparedReplay
+    private(set) var replayPlacement: ReplayPlacement
     private(set) var analysis: ReplayAnalysis
     private(set) var transport: Transport
     private(set) var frame: ReplayFrame
@@ -76,6 +77,7 @@ final class AppModel {
         let take = try! TrackingScenario.hiddenStop.makeTake()
         let initial = PreparedReplay(take)
         replay = initial
+        replayPlacement = ReplayPlacement(take)
         analysis = ReplayAnalysis(initial)
         transport = Transport(duration: initial.duration)
         frame = initial.sample(at: 0)
@@ -220,6 +222,7 @@ final class AppModel {
         self.scenario = scenario
         title = name
         replay = prepared
+        replayPlacement = ReplayPlacement(prepared.take)
         frame = prepared.sample(at: time)
         analysis = precomputed ?? ReplayAnalysis(prepared)
         parameters = prepared.parameters
@@ -501,7 +504,8 @@ final class AppModel {
         }
         renderer.update(state: sample.state, debugOptions: debug, options: options,
                         isSynthetic: !isHardware, lossDuration: parameters.temporaryLossDuration,
-                        analytic: analytic || options.showSection, now: sample.time, reference: sample.reference)
+                        analytic: analytic || options.showSection, now: sample.time, reference: sample.reference,
+                        placement: isReplay ? replayPlacement : .identity)
     }
     #endif
 }

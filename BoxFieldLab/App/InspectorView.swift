@@ -32,6 +32,10 @@ struct InspectorView: View {
                 }.buttonStyle(StudioButton())
                 #if os(visionOS)
                 if studio.space == .open {
+                    if studio.isReplay, let placement = studio.replayPlacement.label {
+                        Text(placement + " · Measurements use the original size").font(StudioTheme.small)
+                            .foregroundStyle(StudioTheme.amber)
+                    }
                     Toggle("Analytic field", isOn: $studio.analytic).disabled(studio.options.showSection)
                     Text(studio.analytic || studio.options.showSection ? "Modeled dipole in object space" : studio.assetStatus)
                         .font(StudioTheme.small).foregroundStyle(StudioTheme.muted)

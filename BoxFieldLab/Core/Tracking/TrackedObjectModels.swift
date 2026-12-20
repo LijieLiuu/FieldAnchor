@@ -174,6 +174,7 @@ struct StabilizerParameters: Sendable, Equatable, Codable {
     var yawFlipThresholdRadians: Float = .pi * 0.55
     var temporaryLossDuration: TimeInterval = 0.75
 
+    static let maximumCorrectionMeters: Float = 0.2
     static let defaults = StabilizerParameters()
 }
 

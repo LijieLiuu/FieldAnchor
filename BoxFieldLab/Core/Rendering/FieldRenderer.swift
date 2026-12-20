@@ -53,6 +53,7 @@ final class FieldRenderer {
     private var lastReference: simd_float4x4?
     private var lastOpacity: Float?
     private var lastLayout: Layout?
+    private var placement = ReplayPlacement.identity
     private var lastTime: Double?
     private var lastFallbackTime: Double?
 
@@ -147,9 +148,17 @@ final class FieldRenderer {
     func update(
         state: StabilizedTrackedState, debugOptions debug: DebugOptions, options: StageOptions,
         isSynthetic: Bool, lossDuration: Double, analytic: Bool, now: TimeInterval,
-        reference: simd_float4x4? = nil
+        reference: simd_float4x4? = nil, placement requested: ReplayPlacement = .identity
     ) {
         guard built, presentation != nil else { return }
+        let placement = isSynthetic ? requested : .identity
+        if self.placement != placement {
+            rootEntity.transform = Transform(scale: .init(repeating: placement.scale), rotation: simd_quatf(),
+                                             translation: placement.translation)
+            self.placement = placement
+            rawTrail.clear()
+            displayTrail.clear()
+        }
         if let lastTime, now < lastTime || now - lastTime > 0.25 {
             rawTrail.clear()
             displayTrail.clear()
@@ -255,11 +264,7 @@ final class FieldRenderer {
         referenceDot.scale = .init(repeating: width * 0.7)
         normalizedField.position = layout.center
         normalizedField.scale = .init(repeating: width)
-        let spec: FieldAttachmentSpec = switch layout.kind {
-        case .box: .phaseOneBox
-        case .phone: .phaseOnePhone
-        case .keyboard: .phaseOneKeyboard
-        }
+        let spec = FieldAttachmentSpec.forKind(layout.kind)
         var anchor = layout.center
         if layout.elevatedFallback { anchor += spec.localOffset + [0, layout.extent.y * 0.5, 0] }
         mountPoint.position = anchor
@@ -267,7 +272,9 @@ final class FieldRenderer {
         offset.position = anchor * 0.5
         offset.scale = [0.004, max(length, 0.001), 0.004]
         if length > 0.0001 { offset.orientation = simd_quatf(from: [0, 1, 0], to: anchor / length) }
-        let scale = layout.elevatedFallback ? spec.scale * (layout.synthetic ? 2.8 : 1) : max(width * 3.4, 0.18)
+        let scale = layout.elevatedFallback
+            ? spec.fallbackScale(width: width, synthetic: layout.synthetic)
+            : FieldAttachmentSpec.particleScale(width)
         externalField.scale = .init(repeating: scale)
     }
 
