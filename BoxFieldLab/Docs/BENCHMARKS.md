@@ -132,6 +132,25 @@ The filter costs more per observation. Median time over twelve batches of 10,000
 
 [Core Graphics preview](Measurements/preview.csv) alternates direct and cached drawing with a fixed camera. All 480 sRGB bitmap pairs matched byte for byte. At 1632 × 1032 the median fell from **14.85 to 5.71 ms** and P95 from 15.45 to 6.41 ms. At 1280 × 720 the left and right medians fell from 9.19 and 8.95 to 4.06 and 3.94 ms. Camera changes invalidate the cache. Wall time includes the context flush. A synthetic workload dominated by concurrent ellipse fills exposed color contamination in 399 of 7,800 images. Synchronizing path and particle drawing brought this to zero in the repeated check. In full frames the issue was intermittent (2 of 7,200 pairs across 100 earlier cold launches). The lock only coordinates FieldAnchor draws.
 
+### Filter changes and random access
+
+We compared the app model at `da1d4d5` with two changes. Sampling-only edits reuse the immutable checkpoint array. Indexed passes fit the camera and collect delivery offsets without iterating over entire checkpoint values. The following local timings are in milliseconds, before → after. Retuning includes new analysis. Installation uses prepared data and excludes decoding and analysis.
+
+| Input | Horizon | Step cap | Full preset | Installation |
+| --- | ---: | ---: | ---: | ---: |
+| Hidden stop from file, 241 events | 0.410 → 0.304 | 0.411 → 0.305 | 0.410 → 0.399 | 0.035 → 0.024 |
+| Smooth box | 10.727 → 7.002 | 10.819 → 7.076 | 10.755 → 10.554 | 1.041 → 0.707 |
+| Generated phone without reference | 7.935 → 3.881 | 7.962 → 4.095 | 8.033 → 7.883 | 0.984 → 0.729 |
+| Synthetic phone with reference | 11.929 → 7.780 | 11.893 → 8.001 | 12.100 → 11.930 | 1.229 → 0.948 |
+
+The last three fixtures contain 8,192 events over 60 s. The first uses the [stress generator](../../Tools/MakeDemo.swift), the second uses a fixed 17 ms delay, and the last has delivery jitter and full 3D motion. The optimized Swift 6 model benchmark ran original, shared checkpoints, both changes, then the reverse order on the M2 Pro. Each cell averages two run medians of 31 operations after three warmups. These are local development measurements. They exclude SwiftUI, movie decoding, live ARKit and hardware display latency.
+
+A first implementation copied and reconfigured every checkpoint, adding about 0.2 ms and 4,980,736 bytes of payload per maximum-size array. Sharing the array avoids that cost. In a separate parity check, 117 chained retunes matched reconstruction from scratch at 969,876 sampled states. Random seek medians were below 1 μs over 25 batches of 512 jumps. A full preset change still rebuilds the motion history and can exceed an 11.1 ms frame interval. [Retune tests](../../Tests/FieldAnchorTests/ReplayTests.swift) cover exact event boundaries, intermediate poses, framing and preservation of the original snapshot.
+
+### Checking profiler visibility
+
+An optimized offscreen Mac run with synthetic takes and a reopened movie produced no app signposts using the default Time Profiler and os_signpost options. With [dynamic tracing enabled](HARDWARE_VALIDATION_CHECKLIST.md#find-the-work-in-instruments), the same sequence yielded 31 canvas draws, five player seeks and one retune with 37 distinct matching begin/end pairs. This checks instrumentation only. It does not measure physical presentation latency.
+
 ## Decoded media
 
 [Spatial photos](Measurements/stereo.csv) cover the ten takes at fixed instants, cues and fades, at widths 320, 640 and 1920. Of 228 requests, nine were correctly refused with no visible pose. Of 219 encoded pairs, 197 produced matches. The remaining 22 were fading. There were no nonpositive shifts. **3,975 of 4,071 matches** had absolute vertical residual at most one pixel. All 96 larger residuals occurred at 1920 wide, where 1,722 of 1,818 were within one pixel. The maximum analytic center reprojection residual was under 0.000085 px. This checks the virtual camera math. It says nothing about match correctness on repeated lines.

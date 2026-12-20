@@ -94,9 +94,8 @@ struct StageCamera: Sendable, Equatable {
     init(preview replay: PreparedReplay, section: Bool = false) {
         self.init(take: replay.take)
         let fit = Framing(self, width: replay.take.extent.max(), section: section)
-        for (frame, checkpoint) in zip(replay.take.frames, replay.checkpoints) {
-            let time = max(frame.seconds, checkpoint.filter.lastSourceTime ?? frame.seconds)
-            let state = checkpoint.filter.sample(at: time)
+        for (index, frame) in replay.take.frames.enumerated() {
+            let state = replay.state(atDelivery: index)
             distance = max(distance, fit.distance(state, reference: frame.reference?.matrix, center: replay.take.center))
         }
     }

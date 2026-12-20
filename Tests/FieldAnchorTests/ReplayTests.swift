@@ -34,6 +34,39 @@ struct ReplayTests {
         }
     }
 
+    @Test(arguments: [TrackingScenario.hiddenStop, .phoneLift, .delayedSlide])
+    func retuningMatchesFreshReconstruction(scenario: TrackingScenario) throws {
+        let take = try scenario.makeTake()
+        let original = PreparedReplay(take)
+        let baseline = ReplayAnalysis.csv(original)
+        var longLead = original.parameters
+        longLead.predictionLeadTime = 0.25
+        var capped = longLead
+        capped.maxPredictionStepMeters = 0.001
+        var shorterLoss = capped
+        shorterLoss.temporaryLossDuration = 0.25
+        var current = original
+        for settings in [longLead, capped, shorterLoss, .defaults] {
+            current = PreparedReplay(retuning: current, parameters: settings)
+            let rebuilt = PreparedReplay(take, parameters: settings)
+            #expect(current.parameters == settings)
+            #expect(StageCamera(preview: current) == StageCamera(preview: rebuilt))
+            for (index, event) in take.frames.enumerated() {
+                #expect(current.state(atDelivery: index).displayWorldTransform ==
+                        rebuilt.sample(at: event.seconds).state.displayWorldTransform)
+                for time in [event.seconds, event.seconds + 0.007] {
+                    let actual = current.sample(at: time)
+                    let expected = rebuilt.sample(at: time)
+                    #expect(actual.decision == expected.decision)
+                    #expect(actual.state.trackingState == expected.state.trackingState)
+                    #expect(actual.state.displayWorldTransform == expected.state.displayWorldTransform)
+                    #expect(current.heldObservation(for: actual) == rebuilt.heldObservation(for: expected))
+                }
+            }
+        }
+        #expect(ReplayAnalysis.csv(original) == baseline)
+    }
+
     @Test func twoPossibleWorldsCannotChangeThePrediction() throws {
         let stop = PreparedReplay(try TrackingScenario.hiddenStop.makeTake())
         let move = PreparedReplay(try TrackingScenario.hiddenMotion.makeTake())

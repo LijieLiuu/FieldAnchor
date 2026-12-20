@@ -39,7 +39,7 @@ struct ReplayFrame: Sendable {
 /// trades a few megabytes at most for O(log n) random access with no resimulation.
 struct PreparedReplay: Sendable {
     struct Checkpoint: Sendable {
-        let filter: TrackingStabilizer
+        fileprivate let filter: TrackingStabilizer
         let decision: TrackingDecision
         let heldIndex: Int?
     }
@@ -75,6 +75,21 @@ struct PreparedReplay: Sendable {
             }
             return Checkpoint(filter: filter, decision: decision, heldIndex: heldIndex)
         }
+    }
+
+    /// Lead and displacement bounds affect sampling only. Reuse the
+    /// event decisions and corrected states when just these two change.
+    init(retuning replay: Self, parameters: StabilizerParameters) {
+        var samplingOnly = replay.parameters
+        samplingOnly.predictionLeadTime = parameters.predictionLeadTime
+        samplingOnly.maxPredictionStepMeters = parameters.maxPredictionStepMeters
+        guard samplingOnly == parameters else {
+            self = PreparedReplay(replay.take, parameters: parameters)
+            return
+        }
+        self.take = replay.take
+        self.parameters = parameters
+        self.checkpoints = replay.checkpoints
     }
 
     /// Zero-order hold retains the latest report (including outliers) across
@@ -126,11 +141,21 @@ struct PreparedReplay: Sendable {
         return sample(at: t, deliveredIndex: cursor)
     }
 
-    private func sample(at t: TimeInterval, deliveredIndex i: Int) -> ReplayFrame {
-        let checkpoint = checkpoints[i]
+    func state(atDelivery index: Int) -> StabilizedTrackedState {
+        state(at: take.frames[index].seconds, from: checkpoints[index])
+    }
+
+    private func state(at t: TimeInterval, from checkpoint: Checkpoint) -> StabilizedTrackedState {
         // Only delivered events may affect the pose. If a provider has
         // stamped one just ahead of host time, mirror live zero-lead sampling.
-        let state = checkpoint.filter.sample(at: max(t, checkpoint.filter.lastSourceTime ?? t))
+        let time = max(t, checkpoint.filter.lastSourceTime ?? t)
+        return checkpoint.filter.sample(at: time, predictionLeadTime: parameters.predictionLeadTime,
+                                        maxPredictionStepMeters: parameters.maxPredictionStepMeters)
+    }
+
+    private func sample(at t: TimeInterval, deliveredIndex i: Int) -> ReplayFrame {
+        let checkpoint = checkpoints[i]
+        let state = state(at: t, from: checkpoint)
         let frame = take.frames[i]
         var reference = frame.reference?.matrix
         // Interpolate the known synthetic trajectory only. The causal display path

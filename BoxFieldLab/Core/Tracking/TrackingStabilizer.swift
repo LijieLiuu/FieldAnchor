@@ -247,15 +247,22 @@ struct TrackingStabilizer: Sendable {
     /// At the sensor timestamp the output is exactly the corrected pose. Through
     /// a gap, velocity decays and displacement is capped against the last *raw* pose.
     func sample(at time: TimeInterval) -> StabilizedTrackedState {
+        sample(at: time, predictionLeadTime: parameters.predictionLeadTime,
+               maxPredictionStepMeters: parameters.maxPredictionStepMeters)
+    }
+
+    /// Immutable replay checkpoints can be sampled with new display limits.
+    func sample(at time: TimeInterval, predictionLeadTime: TimeInterval,
+                maxPredictionStepMeters: Float) -> StabilizedTrackedState {
         guard let last, time.isFinite, time >= last.timestamp else { return .notSeen(kind: kind) }
         let age = Float(time - last.timestamp)
-        let horizon = Float(parameters.predictionLeadTime)
+        let horizon = Float(predictionLeadTime)
         let linear = horizon * 0.35
         let tail = horizon - linear
         let lead = age <= linear ? age : linear + (tail > 0 ? tail * (1 - exp(-(age - linear) / tail)) : 0)
         let raw = last.rawWorldTransform.translation
         let predicted = display.translation + velocity * (lead * motion)
-        let bounded = raw + limit(predicted - raw, length: parameters.maxPredictionStepMeters)
+        let bounded = raw + limit(predicted - raw, length: maxPredictionStepMeters)
         // Right multiplication applies body-local rotation. Never forecast
         // more than 0.1 rad, even during a fast spin or a long outage.
         let speed = simd_length(angularVelocity)

@@ -247,8 +247,16 @@ struct ReplayAnalysis: Sendable {
         var rejects = 0
         var outliers = 0
         var prior: TrackingDecision?
-        for (event, checkpoint) in zip(replay.take.frames, replay.checkpoints) {
-            let decision = checkpoint.decision
+        var offsets: [Float] = []
+        if replay.take.timing != nil { offsets.reserveCapacity(replay.take.frames.count) }
+        for (index, event) in replay.take.frames.enumerated() {
+            let decision = replay.checkpoints[index].decision
+            // Match LiveDiagnostics. Count accepted translations once,
+            // including yaw-only rejection, and leave loss notices out.
+            if event.event == .pose, decision != .outlier, decision != .ignored,
+               let offset = event.deliveryOffsetUs {
+                offsets.append(Float(offset) / 1000)
+            }
             if decision == .yawRejected { rejects += 1 }
             if decision == .outlier { outliers += 1 }
             if decision != prior {
@@ -285,12 +293,7 @@ struct ReplayAnalysis: Sendable {
             return (metric, (value, held))
         })
         self.poseAgeMS = Statistics(points.compactMap(\.poseAgeMS))
-        // Match LiveDiagnostics. Count accepted translations once,
-        // including yaw-only rejection, and leave loss notices out.
-        self.deliveryOffsetMS = Statistics(zip(replay.take.frames, replay.checkpoints).compactMap { frame, checkpoint in
-            guard frame.event == .pose, checkpoint.decision != .outlier, checkpoint.decision != .ignored else { return nil }
-            return frame.deliveryOffsetUs.map { Float($0) / 1000 }
-        })
+        self.deliveryOffsetMS = Statistics(offsets)
         self.correction = Statistics(points.compactMap(\.correction))
         self.angleCorrection = Statistics(corrections)
         self.yawCorrection = Statistics(yaw)

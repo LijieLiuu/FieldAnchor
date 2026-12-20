@@ -379,7 +379,7 @@ final class AppModel {
         guard replay.parameters != parameters else { return }
         let interval = FieldTrace.begin("Retune replay")
         defer { interval?.end() }
-        replay = PreparedReplay(replay.take, parameters: parameters)
+        replay = PreparedReplay(retuning: replay, parameters: parameters)
         analysis = ReplayAnalysis(replay)
         updateComparison()
     }
