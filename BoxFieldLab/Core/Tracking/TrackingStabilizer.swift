@@ -25,6 +25,7 @@ struct TrackingStabilizer: Sendable {
     private var innovationScale: Float = 0.0045
     // Body-local angular rate. Upright objects use only the Y component.
     private var angularVelocity = SIMD3<Float>.zero
+    private static let maxAngularRate: Float = 5
     private var angularResponse: Float {
         let speed = simd_length(angularVelocity)
         return preservesTilt ? ramp(speed, 0.1, 1) : ramp(speed, 0.15, 0.5)
@@ -111,13 +112,29 @@ struct TrackingStabilizer: Sendable {
         // between reports. Explicit loss still uses the shorter deadline.
         let resetAfter = missing ? 0.25 : min(0.5, max(0.25, cadence * 2.5))
         var resetMotion = acquired || status == .lost || dt > resetAfter
+        // A single near-half-turn on a symmetric object returning from a
+        // short gap is ambiguous. Wait one report only when it exceeds the
+        // modeled turn rate. Allow longer or smaller turns immediately.
+        if resetMotion, status == .temporarilyLost, !preservesTilt, pendingJump == nil,
+           abs(shortestAngleDifference(from: display.yawRadians, to: input.rawWorldTransform.yawRadians))
+                > max(parameters.yawFlipThresholdRadians, .pi * 0.875, Self.maxAngularRate * Float(dt)) {
+            pendingJump = (input, receivedAt ?? time)
+            eventTime = time
+            return .outlier
+        }
+
         // A single implausible jump must not create a velocity impulse. Relock
         // immediately if a second independent sample corroborates the new pose.
         if !resetMotion {
-            let delta = simd_distance(input.rawWorldTransform.translation, position + velocity * Float(dt))
-            // Permit coherent motion, but don't let a quiet object's gate
-            // expand to 12 cm just because the camera is delivering 30 Hz.
-            let speedAllowance = min(2.5, 3 * max(simd_length(smoothedVelocity), simd_length(velocity)))
+            let residual = input.rawWorldTransform.translation - (position + velocity * Float(dt))
+            let delta = simd_length(residual)
+            // Fast travel expands the gate along the direction of movement
+            // (including reversals), not sideways. Over longer intervals a
+            // real turn is increasingly plausible. Relax to the full speed.
+            let speed = max(simd_length(smoothedVelocity), simd_length(velocity))
+            let projected = max(abs(simd_dot(smoothedVelocity, residual)),
+                                abs(simd_dot(velocity, residual))) / max(delta, 1e-6)
+            let speedAllowance = min(2.5, 3 * mix(projected, speed, ramp(Float(dt), 0.06, 0.11)))
             // Test rotation separately for 6-DoF targets. The upright path
             // handles symmetry below without discarding valid translation.
             func rotationJump(from old: simd_float4x4, after seconds: Double) -> Bool {
@@ -307,7 +324,7 @@ struct TrackingStabilizer: Sendable {
             let axis = relative.imag * (sign / max(0.000001, simd_length(relative.imag)))
             let gain = mix(parameters.yawLerpFactor, 0.95, max(angularResponse, ramp(angle, 0.07, 0.15)))
             let fraction = weight(gain, dt: dt)
-            let speed = min(5, angle * fraction / max(0.0005, dt))
+            let speed = min(Self.maxAngularRate, angle * fraction / max(0.0005, dt))
             angularVelocity += (axis * speed - angularVelocity) * weight(0.5, dt: dt)
             display = simd_float4x4(simd_slerp(from, to, fraction))
             return .corrected
@@ -340,7 +357,7 @@ struct TrackingStabilizer: Sendable {
         let predicted = angularVelocity.y * dt * ramp(abs(angularVelocity.y), 0.025, 0.1)
         let prior = min(max(0, delta), max(min(0, delta), predicted))
         let step = mix(prior, delta, alpha)
-        let rate = min(5, max(-5, step / max(0.0005, dt)))
+        let rate = min(Self.maxAngularRate, max(-Self.maxAngularRate, step / max(0.0005, dt)))
         angularVelocity.y += (rate - angularVelocity.y) * weight(mix(0.25, 0.55, response), dt: dt)
         display = .worldUp(position: .zero, yaw: previous + step)
         return .corrected

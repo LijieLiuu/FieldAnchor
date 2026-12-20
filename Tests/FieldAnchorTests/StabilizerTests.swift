@@ -132,6 +132,49 @@ struct StabilizerTests {
         }
     }
 
+    @Test(arguments: [15, 30, 60, 90], [Float(-0.5), 0.5])
+    func anIsolatedSidewaysSpikeDoesNotInheritForwardSpeed(hz: Int, speed: Float) {
+        var filter = moving(hz: hz, speed: speed, seconds: 2)
+        let next = 2 + 1 / Double(hz)
+        let jump = simd_float4x4.worldUp(position: [Float(next) * speed, 1.08, -1], yaw: 0)
+        #expect(filter.ingest(observation(next, transform: jump)) == .outlier)
+        let during = filter.sample(at: next + 0.005)
+        #expect(during.rawWorldTransform.translation.y == 1.08)
+        #expect(during.displayWorldTransform.translation.y == 1)
+        let returned = 2 + 2 / Double(hz)
+        #expect(filter.ingest(observation(returned, x: Float(returned) * speed)) != .outlier)
+        let after = filter.sample(at: returned + 0.025)
+        #expect(after.trackingState == .tracked && after.displayWorldTransform.translation.y == 1)
+        #expect(abs(after.displayWorldTransform.translation.x - Float(returned + 0.025) * speed) < 0.004)
+    }
+
+    @Test(arguments: [5, 30, 90], [true, false])
+    func briefHalfTurnOnReturnRequiresOneMoreReport(hz: Int, realTurn: Bool) {
+        var filter = TrackingStabilizer()
+        filter.ingest(observation(0))
+        filter.miss(at: 0.01)
+        #expect(filter.ingest(observation(0.3, x: 0.02, yaw: .pi)) == .outlier)
+        let waiting = filter.sample(at: 0.305)
+        #expect(waiting.trackingState == .temporarilyLost && waiting.lastSeenTimestamp == 0)
+        #expect(abs(waiting.displayWorldTransform.yawRadians) < 1e-6)
+        let t = 0.3 + 1 / Double(hz)
+        let angle: Float = realTurn ? -.pi + 0.01 : 0
+        #expect(filter.ingest(observation(t, x: 0.03, yaw: angle)) == .reacquired)
+        #expect(abs(shortestAngleDifference(from: angle, to: filter.sample(at: t).displayWorldTransform.yawRadians)) < 1e-5)
+    }
+
+    @Test func yawAmbiguityOnlyAppliesToUprightTargetsDuringAShortGap() {
+        for (kind, angle, gap) in [(TrackedObjectKind.box, Float.pi, 0.8),
+                                   (.box, .pi, 0.65), (.phone, .pi, 0.3), (.box, .pi * 2 / 3, 0.3)] {
+            var filter = TrackingStabilizer()
+            filter.ingest(observation(0, kind: kind))
+            filter.miss(at: 0.01)
+            #expect(filter.ingest(observation(gap, yaw: angle, kind: kind)) == .reacquired)
+            let state = filter.sample(at: gap)
+            #expect(abs(shortestAngleDifference(from: angle, to: state.displayWorldTransform.yawRadians)) < 1e-5)
+        }
+    }
+
     @Test func flippedBoxIsRejectedButPersistentTurnRecovers() {
         var filter = TrackingStabilizer()
         filter.ingest(observation(0))
