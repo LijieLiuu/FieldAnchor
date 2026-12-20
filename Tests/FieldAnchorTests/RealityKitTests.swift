@@ -35,6 +35,38 @@ import Testing
         #expect(lines.model?.mesh === mesh)
     }
 
+    @Test func sectionContoursAreBatchedAndOnlyVisibleWhileInspecting() throws {
+        let renderer = FieldRenderer()
+        renderer.mount(UUID())
+        let root = renderer.rootEntity
+        let contours = try #require(root.findEntity(named: "Dipole contours") as? ModelEntity)
+        let mesh = try #require(contours.model?.mesh)
+        #expect(contours.parent === renderer.section)
+        #expect(contours.components[InputTargetComponent.self] == nil)
+        #expect(contours.components[CollisionComponent.self] == nil)
+        #expect(mesh.expectedMaterialCount == 2)
+        let parts = mesh.contents.models.flatMap(\.parts)
+        #expect(Set(parts.map(\.materialIndex)) == [0, 1])
+        let indices = parts.reduce(0) { $0 + ($1.triangleIndices?.elements.count ?? 0) }
+        #expect(indices == 4 * 64 * 3 * 2 * 3)
+        let flux = try #require(root.findEntity(named: "Dipole lines")?.parent)
+        let replay = PreparedReplay(try TrackingScenario.hiddenStop.makeTake())
+        for (time, section) in [(1.0, false), (1.5, true), (2.5, true), (4.4, true),
+                                (4.7, true), (4.7, false)] {
+            let state = replay.sample(at: time).state
+            renderer.update(state: state, debugOptions: DebugOptions(),
+                            options: StageOptions(showSection: section), isSynthetic: true,
+                            lossDuration: 0.75, analytic: true, now: time)
+            #expect(contours.isEnabledInHierarchy == (section && state.trackingState == .tracked))
+            #expect((flux.components[OpacityComponent.self] != nil) == section)
+            #expect(contours.model?.mesh === mesh)
+        }
+        renderer.unmount()
+        renderer.mount(UUID())
+        #expect(root.findEntity(named: "Dipole contours") === contours)
+        #expect(contours.model?.mesh === mesh)
+    }
+
     @Test func particleTraceLoadsOnceAndFallbackRejectsStaleOwners() async throws {
         let renderer = FieldRenderer()
         let root = URL(fileURLWithPath: #filePath).resolvingSymlinksInPath()
@@ -173,6 +205,7 @@ import Testing
         let display = try #require(root.findEntity(named: "Display"))
         let probe = try #require(FieldProbe([0.6, 0.25, 0]))
         let pin = try #require(root.findEntity(named: "Probe A"))
+        let contours = try #require(root.findEntity(named: "Dipole contours"))
         let options = StageOptions(showSection: true, probes: [probe])
         let rotation = simd_quatf(angle: .pi * 0.4, axis: [1, 0, 0])
         let pose = simd_float4x4(rotation).replacingTranslation([0.2, 1.1, -1])
@@ -190,6 +223,9 @@ import Testing
         #expect(trail.children.filter(\.isEnabled).count == 2)
         #expect(abs(simd_dot(display.orientation.vector, rotation.vector)) > 0.99999)
         #expect(simd_distance(pin.position(relativeTo: root), probe.position(in: state)) < 1e-5)
+        let point = Dipole.contours[1].points[16]
+        let expected = try #require(FieldProbe(point)).position(in: state)
+        #expect(simd_distance(contours.convert(position: point, to: root), expected) < 1e-5)
         renderer.reset()
         renderer.update(state: state, debugOptions: debug, options: options, isSynthetic: false,
                         lossDuration: 0.75, analytic: true, now: 1)

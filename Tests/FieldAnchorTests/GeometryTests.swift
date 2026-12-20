@@ -102,6 +102,27 @@ struct GeometryTests {
         }
     }
 
+    @Test func sectionContoursMatchProbeReadingsIncludingTheSeam() throws {
+        #expect(Dipole.contours.map(\.level) == [1, 2, 4, 8])
+        for contour in Dipole.contours {
+            let points = contour.points
+            #expect(points.count == 64)
+            for i in points.indices {
+                let p = points[i]
+                let q = points[(i + 1) % points.count]
+                #expect(p.z == 0 && p != q)
+                let probe = try #require(FieldProbe(p))
+                #expect(abs(probe.magnitude / contour.level - 1) < 0.00001)
+                // Sample the rendered chord against the independent vector
+                // field, including the final segment back to the first point.
+                for fraction: Float in [0.25, 0.5, 0.75] {
+                    let vector = try #require(Dipole.field(at: p + (q - p) * fraction))
+                    #expect(abs(simd_length(vector) / contour.level - 1) < 0.005)
+                }
+            }
+        }
+    }
+
     @Test func probeRoundTripSurvivesMotionAndRejectsAmbiguity() throws {
         let replay = PreparedReplay(try TrackingScenario.hiddenStop.makeTake())
         let camera = StageCamera(take: replay.take)

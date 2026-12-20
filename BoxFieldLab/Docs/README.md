@@ -70,11 +70,15 @@ The zero-horizon case returns zero. The velocity contribution also depends on mo
 | Update to app | Delivery time minus source timestamp where the two clocks are comparable |
 | Pose opacity | Visibility of the drawn estimate as the last accepted pose ages |
 
+When filter edits change the displayed poses, the preview recomputes the camera only if it still owns the automatic fit. This keeps the section and its pins in view while preserving a deliberate manual zoom or orbit.
+
 A point 81 mm from the anchor origin can move about 144 mm under a 126° rotation about a perpendicular axis. In Phone lift the phone is tilted and the injected turn is about world +Y. The center lies 45.36 mm from that axis, predicting a displacement of 2 × 45.36 × sin(1.1) ≈ 80.85 mm. Compare **Position error** and **Center error** at 3.50 seconds to see the lever arm directly.
 
 ## Space and rendering
 
 The world is right handed, +Y up. Coordinates are meters. The bounds center moves with the object. Apply the full rigid transform to the local center before measuring registration. The analytic visualization uses the longest side as its length scale. In local coordinates, the moment points along +X and the ideal field outside the excluded core is proportional to `(3 n (n · m) − m) / r³`, with `n` the radial unit vector. Two probes at radius 0.8 return about 3.906 and 1.953 in normalized units. Flow dots illustrate direction. No magnetometer measurement or field simulation is implied.
+
+**Reading the section.** In the local XY plane, let φ be the angle from +X. A contour of magnitude M has radius `r = (sqrt(1 + 3 cos² φ) / M)^(1/3)`. The four curves use M = 1, 2, 4 and 8 from outside in. The translucent disk marks the input area. During inspection, the surrounding 3D lines dim so the curves remain legible. The flat preview and the immersive view share 64 angular samples per contour. One reusable double-sided RealityKit mesh draws the four curves with a dark edge. Only the disk receives input. The [geometry tests](../../Tests/FieldAnchorTests/GeometryTests.swift) compare the vertices and three points per segment against the vector field. The optional [fixed-cell export](MEDIA.md#what-moves-with-the-object) demonstrates how sampling in a stationary grid changes what a point reads.
 
 RealityKit reuses meshes, updates parent transforms, keeps trail history bounded and supports the original USDZ effect with a procedural fallback. Replay can be fitted into the immersive scene. Live poses retain their physical scale. A placement transform is separate from estimation and export. Each display scene has an owner. Stale asset work cannot reattach after teardown, and the compact controls can reopen the studio.
 

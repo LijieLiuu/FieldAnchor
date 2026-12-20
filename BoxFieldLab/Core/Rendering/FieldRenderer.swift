@@ -52,6 +52,7 @@ final class FieldRenderer {
     private var lastDisplay: simd_float4x4?
     private var lastReference: simd_float4x4?
     private var lastOpacity: Float?
+    private var inspecting = false
     private var lastLayout: Layout?
     private var placement = ReplayPlacement.identity
     private var lastTime: Double?
@@ -229,6 +230,13 @@ final class FieldRenderer {
         offset.show(debug.showAttachmentOffsetMarker && simd_length_squared(mountPoint.position) > 1e-8)
         mountMarker.show(debug.showFieldMountMarker)
         dipole.show(options.showField && analytic)
+        // Keep the surrounding flux quiet while picking points, including
+        // during a brief fade. Only change components when the mode changes.
+        if inspecting != options.showSection {
+            inspecting = options.showSection
+            if inspecting { dipole.components.set(OpacityComponent(opacity: 0.26)) }
+            else { dipole.components.remove(OpacityComponent.self) }
+        }
         externalField.show(options.showField && !analytic && (externalLoaded || fallbackLoaded))
         if layout.elevatedFallback && options.showField && lastFallbackTime != now {
             lastFallbackTime = now
@@ -334,6 +342,17 @@ final class FieldRenderer {
         disk.orientation = simd_quatf(angle: .pi / 2, axis: [1, 0, 0])
         disk.components.set(OpacityComponent(opacity: 0.16))
         section.addChild(disk)
+        do {
+            var edge = UnlitMaterial(color: FieldColor(red: 0.094, green: 0.071, blue: 0.212, alpha: 1))
+            var core = UnlitMaterial(color: FieldColor(red: 0.796, green: 0.773, blue: 1, alpha: 1))
+            edge.faceCulling = .none
+            core.faceCulling = .none
+            let contours = ModelEntity(mesh: try FieldMesh.contours(), materials: [edge, core])
+            contours.name = "Dipole contours"
+            section.addChild(contours)
+        } catch {
+            geometryError = "Couldn’t draw the section contours. Probe readings remain available."
+        }
         // Keep local Z normal to this section. Its thin collision hull is for
         // spatial input only, with physics interactions disabled.
         var hull: [SIMD3<Float>] = []
@@ -496,6 +515,38 @@ private struct FieldMesh {
             return mesh.descriptor(name: outer ? "Outer" : "Inner", material: outer ? 0 : 1)
         }
         return try MeshResource.generate(from: descriptors)
+    }
+
+    /// Double-sided ribbons share their edges with a dark border so the
+    /// lines stay legible against both dark and bright surroundings. Wrap
+    /// the indices at the seam rather than overlapping translucent strokes.
+    @MainActor static func contours() throws -> MeshResource {
+        var mesh = FieldMesh()
+        var materials: [UInt32] = []
+        for contour in Dipole.contours {
+            let points = contour.points
+            let base = UInt32(mesh.positions.count)
+            for i in points.indices {
+                let next = (i + 1) % points.count
+                let previous = (i + points.count - 1) % points.count
+                let tangent = simd_normalize(points[next] - points[previous])
+                let outward = SIMD3(tangent.y, -tangent.x, 0)
+                for offset: Float in [-0.017, -0.007, 0.007, 0.017] {
+                    mesh.positions.append(points[i] + outward * offset)
+                    mesh.normals.append([0, 0, 1])
+                }
+                for band: UInt32 in 0..<3 {
+                    let a = base + UInt32(i) * 4 + band
+                    let b = base + UInt32(next) * 4 + band
+                    mesh.indices.append(contentsOf: [a, a+1, b, b, a+1, b+1])
+                    let slot: UInt32 = band == 1 ? 1 : 0
+                    materials.append(contentsOf: [slot, slot])
+                }
+            }
+        }
+        var descriptor = mesh.descriptor(name: "Contours", material: 0)
+        descriptor.materials = .perFace(materials)
+        return try MeshResource.generate(from: [descriptor])
     }
 
     /// Mark local +X on the upper face, matching the movie's direction arrow.

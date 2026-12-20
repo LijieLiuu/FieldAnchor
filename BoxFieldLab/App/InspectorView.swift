@@ -358,6 +358,11 @@ private struct Probes: View {
                 }
             }
             Text("Modeled magnitude in relative units").font(StudioTheme.small).foregroundStyle(StudioTheme.muted)
+            if studio.options.showSection && studio.frame.state.trackingState == .tracked {
+                Text("Outer to inner   1  ·  2  ·  4  ·  8")
+                    .font(StudioTheme.small).foregroundStyle(StudioTheme.muted)
+                    .accessibilityLabel("Contour levels from outside in, 1, 2, 4, and 8")
+            }
             ForEach(samples.indices, id: \.self) { index in
                 let probe = samples[index]
                 Text(String(format: "%@   %.3f    (%.2f, %.2f)", index == 0 ? "A" : "B",

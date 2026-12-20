@@ -22,6 +22,24 @@ enum Dipole {
         return sqrt(r2 + 3 * axial * axial) / (r2 * r2)
     }
 
+    struct Contour: Sendable {
+        let level: Float
+        let points: [SIMD3<Float>]
+    }
+
+    /// In the local XY plane |B| = sqrt(1 + 3 cos² φ) / r³. Invert this
+    /// directly so both views use the same level sets as the probe readout.
+    /// Store one vertex per angle. Each renderer closes the final segment.
+    static let contours: [Contour] = [Float(1), 2, 4, 8].map { level in
+        let points = (0..<64).map { i -> SIMD3<Float> in
+            let angle = Float(i) * .pi / 32
+            let x = cos(angle)
+            let radius = cbrt(sqrt(1 + 3 * x * x) / level)
+            return SIMD3(x, sin(angle), 0) * radius
+        }
+        return Contour(level: level, points: points)
+    }
+
     static func line(radius: Float, azimuth: Float, t: Float) -> SIMD3<Float> {
         // A meridian of an ideal point dipole has r = C sin²(theta).
         let theta = 0.55 + (.pi - 1.1) * t

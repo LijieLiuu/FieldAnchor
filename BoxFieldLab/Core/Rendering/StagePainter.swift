@@ -226,7 +226,7 @@ struct StagePainter {
         for path in Dipole.paths {
             let tint: UInt32 = path.outer ? 0x57E4FC : 0x62FFCB
             let cosAngle = simd_dot(simd_normalize(path.points[path.points.count / 2]), direction)
-            let alpha = opacity * (0.52 + 0.20 * CGFloat(cosAngle))
+            let alpha = opacity * (0.52 + 0.20 * CGFloat(cosAngle)) * (options.showSection ? 0.26 : 1)
             let glowInk = ink(tint, 0.13 * alpha)
             let lineInk = ink(tint, alpha)
             func flush() {
@@ -248,7 +248,7 @@ struct StagePainter {
                 } else { segment(a, b) }
             }
             flush()
-            guard options.showParticles else { continue }
+            guard options.showParticles && !options.showSection else { continue }
             // Interpolate in 3D so both eyes see the same particle.
             let phase = (Float(frame.time.truncatingRemainder(dividingBy: 3)) / 3 + path.phase)
                 .truncatingRemainder(dividingBy: 1)
@@ -358,6 +358,12 @@ struct StagePainter {
             return projection.point(center + rotation.act([cos(t),sin(t),0]) * (1.45 * scale))
         }
         polygon(border, fill: ink(0xA199FF, 0.07), outline: ink(0xC3C7FF, 0.65))
+        for contour in Dipole.contours {
+            var line = contour.points.map { projection.point(center + rotation.act($0 * scale)) }
+            line.append(line[0])
+            stroke(line, ink(0x181236, 0.84), 3.6)
+            stroke(line, ink(0xCBC5FF, 0.96), 1.45)
+        }
     }
 
     // Concurrent draws on separate bitmap contexts occasionally picked up
