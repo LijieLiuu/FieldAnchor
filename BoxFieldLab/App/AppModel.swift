@@ -61,7 +61,11 @@ final class AppModel {
     var debug = DebugOptions()
     var showVideo = true
     var originalVideo = false
-    var manualVisible = true
+    var manualVisible = true {
+        didSet {
+            if manualVisible && mode == .manualScripted && !suspended { display?.paused = false }
+        }
+    }
     var issue: String?
     var probeHint: String?
     let files = StudioFiles()
@@ -618,9 +622,9 @@ final class AppModel {
                 fitLiveView = false
             }
             if let published = diagnostics.sample(frame) { metrics = published }
-            // Provider notifications wake the window. Never poll for the first
-            // detection, or keep the link alive after the last metrics expire.
-            if isHardware && !live.recordingActive && diagnostics.canSleep {
+            // Provider events and Show box can wake the display. Let the
+            // eight-second diagnostics history expire before going idle.
+            if (isHardware || !manualVisible) && !live.recordingActive && diagnostics.canSleep {
                 display?.paused = true
             }
         }
