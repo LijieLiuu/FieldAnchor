@@ -14,6 +14,7 @@ git show "$base:BoxFieldLab/Core/Rendering/FieldRenderer.swift" |
 # A command-line executable resolves Bundle.main resources beside its binary.
 ln -s "$PWD/BoxFieldLab/Resources/EffectAssets" "$scratch/EffectAssets"
 xcrun swiftc -swift-version 6 -target "$(uname -m)-apple-macos15.0" -O -whole-module-optimization \
+    -module-cache-path "$scratch/modules" \
     BoxFieldLab/Core/Utilities/TransformMath.swift \
     BoxFieldLab/Core/Tracking/{TrackedObjectModels,TrackingStabilizer,SpatialTake,Replay,ReplayAnalysis,Simulation}.swift \
     BoxFieldLab/Core/Rendering/{FieldGeometry,StagePainter,FieldRenderer}.swift \

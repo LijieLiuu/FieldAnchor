@@ -5,6 +5,7 @@ scratch=$(mktemp -d "${TMPDIR:-/tmp}/field-anchor-demo.XXXXXXXX")
 trap 'rm -rf "$scratch"' EXIT
 core="$root/BoxFieldLab/Core"
 xcrun swiftc -swift-version 6 -O -whole-module-optimization \
+    -module-cache-path "$scratch/modules" \
     "$core/Utilities/TransformMath.swift" \
     "$core/Tracking/"{TrackedObjectModels,TrackingStabilizer,SpatialTake,Replay,ReplayAnalysis,Simulation}.swift \
     "$core/Rendering/"{FieldGeometry,StagePainter,TakeMovie,SpatialPhoto,FieldArchive}.swift \
