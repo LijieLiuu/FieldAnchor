@@ -56,7 +56,6 @@ final class AppModel {
     var originalVideo = false
     var manualVisible = true
     var issue: String?
-    var replacingTake = false
     var probeHint: String?
     let files = StudioFiles()
     // Windows share the inspected take. Only the newest explicit choice can
@@ -66,14 +65,14 @@ final class AppModel {
     @ObservationIgnored private var display: DisplayDriver?
     @ObservationIgnored private var evaluation: Task<Void, Never>?
     @ObservationIgnored private var suspended = false
-    @ObservationIgnored private var windows: [UUID: Bool] = [:]
+    private var windows: [UUID: Bool] = [:]
+    var hasWindow: Bool { !windows.isEmpty }
     @ObservationIgnored private var previousTime: Double?
     @ObservationIgnored private var nextPin = 0
     @ObservationIgnored private var lastIdentity: UUID?
 
     #if os(visionOS)
     enum Presentation { case closed, opening, open, closing }
-    var hasWindow: Bool { !windows.isEmpty }
     var compact = true
     var space = Presentation.closed
     let renderer = FieldRenderer()
@@ -175,8 +174,11 @@ final class AppModel {
         let driver = DisplayDriver { [weak self] now in self?.tick(at: now) }
         display = driver
         driver.start()
-        suspended = false
-        if autoplay && isReplay && !playing { play() }
+        if suspended {
+            // The immersive scene may still be mounted without a controls
+            // window. Reconnect its inputs while keeping paused takes paused.
+            resume()
+        } else if autoplay && isReplay && !playing { play() }
         tick(at: CACurrentMediaTime(), force: true)
     }
 
@@ -448,19 +450,29 @@ final class AppModel {
 
     func dismissNotice() { live.dismissNotice() }
 
-    func toggleRecord(replace: Bool = false) {
-        guard isHardware, !suspended else { return }
+    func stopRecording() {
+        guard isHardware, live.recordingActive else { return }
+        live.stopRecording(at: CACurrentMediaTime())
+    }
+
+    func startRecording(replacing previous: SpatialTake? = nil) {
+        // A different window may have started or finished a take since
+        // this confirmation appeared. Never stop or replace that capture.
+        guard isHardware, !suspended, !live.recordingActive, previous == live.recording else { return }
         let now = CACurrentMediaTime()
-        if live.recordingActive {
-            live.stopRecording(at: now)
-        } else if live.recording != nil && !replace {
-            replacingTake = true
-        } else if live.sample(at: now, relative: false).state.trackingState == .tracked {
+        if live.sample(at: now, relative: false).state.trackingState == .tracked {
             openingWindow?.cancel()
             live.arm(at: now)
         } else {
             issue = "Wait for a tracked pose before starting a recording."
         }
+    }
+
+    var recordingLabel: String {
+        guard let recorder = live.recorder else { return "Waiting for the next pose…" }
+        let elapsed = max(0, frame.time - recorder.start)
+        if elapsed < 1 { return "Recording · Hold still" }
+        return String(format: "Recording   %.1f / 60 s", elapsed)
     }
 
     func evaluate() {
@@ -522,7 +534,6 @@ final class AppModel {
     }
 
     private func clearLive() {
-        replacingTake = false
         diagnostics = LiveDiagnostics()
         metrics = .init()
         live.clearSource(at: CACurrentMediaTime(), parameters: parameters)
@@ -577,11 +588,10 @@ final class AppModel {
 
     #if os(visionOS)
     func installed() {
-        guard hasWindow else { return }
         sceneInstalled = true
         compact = true
         space = .open
-        restartInput(resetCamera: !isReplay)
+        if hasWindow { restartInput(resetCamera: !isReplay) }
     }
 
     func uninstalled() {
@@ -593,7 +603,7 @@ final class AppModel {
     }
 
     func updateScene() {
-        guard sceneInstalled, !suspended else { return }
+        guard sceneInstalled, hasWindow, !suspended else { return }
         let now = CACurrentMediaTime()
         let sample: ReplayFrame
         if isReplay {

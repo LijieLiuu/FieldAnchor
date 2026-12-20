@@ -34,6 +34,7 @@ struct LiveTracking {
     private(set) var count = 0
     private(set) var rejected = 0
     private(set) var log: [LogEntry] = []
+    private(set) var firstDelivery: TimeInterval?
     private struct PendingRecording {
         let expectedID: UUID?
         let requestedAt: TimeInterval?
@@ -98,6 +99,7 @@ struct LiveTracking {
         rejected = 0
         decision = .ignored
         previewOrigin = nil
+        firstDelivery = nil
         log.removeAll(keepingCapacity: true)
     }
 
@@ -115,6 +117,7 @@ struct LiveTracking {
         }
         guard result != .ignored else { return }
         let delivery = receivedAt ?? time
+        if firstDelivery == nil { firstDelivery = delivery }
         if result == .outlier || result == .yawRejected { rejected += 1 }
         if result != decision, result != .corrected {
             log.append(.init(id: count, time: delivery, decision: result))

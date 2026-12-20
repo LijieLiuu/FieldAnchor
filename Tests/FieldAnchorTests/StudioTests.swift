@@ -4,6 +4,28 @@ import Testing
 
 @Suite("Desktop studio transitions")
 @MainActor struct StudioTests {
+    @Test func onlyLastWindowSuspendsAndAReplacementRestoresThePlayheadPaused() {
+        let studio = AppModel()
+        let a = UUID(), b = UUID()
+        studio.connectWindow(a, autoplay: false)
+        studio.connectWindow(b, autoplay: true)
+        studio.startDemo(.blind)
+        studio.window(a, active: false)
+        #expect(!studio.disconnectWindow(a) && studio.hasWindow)
+        studio.step(1)
+        let afterStep = studio.frame.time
+        #expect(afterStep > 2.5)
+        #expect(studio.disconnectWindow(b) && !studio.hasWindow)
+        studio.step(1)
+        #expect(studio.frame.time == afterStep)
+        let c = UUID()
+        studio.connectWindow(c, autoplay: true)
+        #expect(studio.hasWindow && !studio.playing && studio.frame.time == afterStep)
+        studio.step(-1)
+        #expect(studio.frame.time == 2.5)
+        #expect(studio.disconnectWindow(c))
+    }
+
     @Test func examplesResetTuningStartPausedAndShareAComparisonAxis() throws {
         let model = AppModel()
         model.options = StageOptions(showField: false, showReference: false, showRaw: false)

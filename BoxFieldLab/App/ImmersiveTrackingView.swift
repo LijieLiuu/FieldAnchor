@@ -6,16 +6,28 @@ struct ImmersiveTrackingView: View {
     let studio: AppModel
     @State private var id = UUID()
     @State private var updates: EventSubscription?
+    @Environment(\.openWindow) private var openWindow
+    #if targetEnvironment(simulator)
+    @Environment(\.dismissWindow) private var dismissWindow
+    #endif
 
     var body: some View {
         let renderer = studio.renderer
         let owner = id
-        let needsAsset = studio.space == .open && studio.options.showField && !studio.analytic && !studio.options.showSection
-        RealityView { [weak studio] content in
+        let needsAsset = studio.space == .open && studio.hasWindow &&
+            studio.options.showField && !studio.analytic && !studio.options.showSection
+        RealityView { [weak studio] content, attachments in
             guard let studio, !Task.isCancelled, studio.space == .opening || studio.space == .open else { return }
             updates?.cancel()
             renderer.mount(owner)
             content.add(renderer.rootEntity)
+            // Keep this outside the field hierarchy. It must remain available
+            // when the last window closes and tracking is suspended.
+            if let recovery = attachments.entity(for: "controls") {
+                recovery.position = [0, 1.38, -1.1]
+                recovery.isEnabled = !studio.hasWindow
+                content.add(recovery)
+            }
             updates = content.subscribe(to: SceneEvents.Update.self) { [weak studio] _ in
                 guard let studio, studio.renderer.presentation == owner else { return }
                 studio.updateScene()
@@ -23,9 +35,35 @@ struct ImmersiveTrackingView: View {
             studio.installed()
             if let error = renderer.geometryError { studio.issue = error }
             studio.updateScene()
+            #if targetEnvironment(simulator)
+            if CommandLine.arguments.contains("--demo-recovery") {
+                dismissWindow(id: "studio")
+            }
+            #endif
+        } update: { _, attachments in
+            attachments.entity(for: "controls")?.isEnabled = !studio.hasWindow
         } placeholder: {
             ProgressView("Preparing immersive scene")
+        } attachments: {
+            Attachment(id: "controls") {
+                VStack(spacing: 12) {
+                    Text("FieldAnchor is paused").font(.headline)
+                    Button(action: reopenControls) {
+                        Label("Open controls", systemImage: "macwindow")
+                    }
+                }
+                .padding(24)
+                .glassBackgroundEffect()
+            }
         }
+        #if targetEnvironment(simulator)
+        .task(id: studio.hasWindow) {
+            // Exercise the recovery action in automated simulator rehearsals.
+            guard !studio.hasWindow, CommandLine.arguments.contains("--restore-controls") else { return }
+            do { try await Task.sleep(for: .seconds(2)) } catch { return }
+            reopenControls()
+        }
+        #endif
         .task(id: needsAsset) {
             guard needsAsset, renderer.presentation == owner else { return }
             studio.assetStatus = "Loading particle trace…"
@@ -53,10 +91,18 @@ struct ImmersiveTrackingView: View {
         .onDisappear {
             updates?.cancel()
             updates = nil
-            guard renderer.presentation == owner else { return }
+            guard renderer.presentation == owner else {
+                if renderer.presentation == nil && studio.space == .opening { studio.uninstalled() }
+                return
+            }
             renderer.unmount()
             studio.assetStatus = "Load the immersive scene to inspect the asset."
             studio.uninstalled()
         }
+    }
+
+    private func reopenControls() {
+        guard studio.space == .open, !studio.hasWindow else { return }
+        openWindow(id: "studio")
     }
 }

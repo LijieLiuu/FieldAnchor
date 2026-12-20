@@ -70,7 +70,6 @@ struct RootView: View {
     @State private var hasStarted = false
     @State private var windowID = UUID()
     #if os(visionOS)
-    @Environment(\.dismissImmersiveSpace) private var dismissImmersiveSpace
     // A second window may inspect the same scene but must not duplicate
     // another window's Files panel or consume its cancellation callback.
     @State private var windowFiles = StudioFiles()
@@ -118,10 +117,9 @@ struct RootView: View {
         }
         .onDisappear {
             files.closeWindow()
-            guard studio.disconnectWindow(windowID) else { return }
-            #if os(visionOS)
-            if studio.space == .open { Task { await dismissImmersiveSpace() } }
-            #endif
+            // visionOS can ignore a dismissal of the app's last scene.
+            // The immersive view keeps a local control for reopening this window.
+            _ = studio.disconnectWindow(windowID)
         }
         .onChange(of: reduceMotion) { _, enabled in
             if enabled && studio.isReplay { studio.pause() }
@@ -143,12 +141,6 @@ struct RootView: View {
         .fileExporter(isPresented: $files.exporting, document: files.document, contentTypes: [files.type],
                       defaultFilename: files.name, onCompletion: { files.finish($0) },
                       onCancellation: { files.discardExport() })
-        .confirmationDialog("Replace the last recording?", isPresented: $studio.replacingTake, titleVisibility: .visible) {
-            Button("Record new take", role: .destructive) { studio.toggleRecord(replace: true) }
-            Button("Keep last take", role: .cancel) {}
-        } message: {
-            Text("A new take replaces the recording in memory. Review and export the last take first if you want to keep it.")
-        }
         .alert("FieldAnchor", isPresented: Binding(
             get: { !files.presentingSheet && (studio.issue != nil || files.problem != nil) },
             set: { if !$0 { studio.issue = nil; files.problem = nil } }
@@ -235,7 +227,7 @@ private struct StudioHeader: View {
             // Opt-in rehearsal hooks for simctl. Never start a hardware provider.
             let args = CommandLine.arguments
             if studio.space != .closed { return }
-            if args.contains("--demo-space") || args.contains("--demo-asset") {
+            if args.contains("--demo-space") || args.contains("--demo-asset") || args.contains("--demo-recovery") {
                 studio.pause()
                 studio.seek(1.5)
                 studio.analytic = !args.contains("--demo-asset")
@@ -265,11 +257,7 @@ private struct StudioHeader: View {
             studio.space = .opening
             let result = await openImmersiveSpace(id: AppModel.immersiveSpaceID)
             switch result {
-            case .opened:
-                if !studio.hasWindow {
-                    await dismissImmersiveSpace()
-                    studio.space = .closed
-                }
+            case .opened: break // RealityView owns installation and teardown.
             case .userCancelled: studio.space = .closed
             case .error:
                 studio.space = .closed
@@ -315,8 +303,7 @@ private struct SpaceControls: View {
                         Text(String(format: "Error %.1f mm", error)).foregroundStyle(StudioTheme.amber).monospacedDigit()
                     }
                 } else if studio.isHardware {
-                    Button(studio.live.recordingActive ? "Stop recording" : "Record") { studio.toggleRecord() }
-                        .disabled(!studio.live.recordingActive && studio.frame.state.trackingState != .tracked)
+                    CaptureButton(studio: studio, label: "Record")
                 } else {
                     Button(studio.manualVisible ? "Hide box" : "Show box") { studio.manualVisible.toggle() }
                 }
@@ -374,11 +361,8 @@ private struct SpaceControls: View {
                     if let error = studio.provider.error {
                         Text(error).foregroundStyle(StudioTheme.amber)
                     }
-                    if let recorder = studio.live.recorder {
-                        Text(String(format: "Recording   %.1f / 60 s", max(0, studio.frame.time - recorder.start)))
-                            .monospacedDigit().foregroundStyle(StudioTheme.coral)
-                    } else if studio.live.armed {
-                        Text("Waiting for the next pose…")
+                    if studio.live.recordingActive {
+                        Text(studio.recordingLabel).monospacedDigit().foregroundStyle(StudioTheme.coral)
                     }
                     if studio.provider.error == nil {
                         Text(studio.provider.phase).foregroundStyle(StudioTheme.muted)

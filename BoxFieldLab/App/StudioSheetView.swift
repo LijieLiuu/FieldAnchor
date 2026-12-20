@@ -282,10 +282,10 @@ struct StudioSheetView: View {
             Text("Mean correction \(number(metrics.meanCorrectionMM)) mm    Peak \(number(metrics.peakCorrectionMM)) mm")
             Text("Peak orientation \(number(metrics.peakAngleDegrees))°    Peak yaw \(number(metrics.peakYawDegrees))°")
             Text("\(metrics.gapCount) gaps    \(metrics.lossCount) losses    \(metrics.jumpRejects) jumps    \(metrics.yawRejects) flips rejected")
-            Text("Rate uses the last two seconds of uninterrupted input. Age measures time since an accepted pose at each display sample.")
+            Text("Rate uses the last two seconds of uninterrupted input. Age starts at the accepted update. Times below are relative to the first delivery.")
                 .font(StudioTheme.small).foregroundStyle(StudioTheme.muted)
             ForEach(metrics.transitions.reversed()) { event in
-                Text(String(format: "%.2f s ago    %@ → %@", max(0, studio.frame.time - event.time),
+                Text(String(format: "+%.2f s    %@ → %@", max(0, event.time - (studio.live.firstDelivery ?? event.time)),
                             event.from.label, event.to.label))
             }
             Divider()
@@ -310,7 +310,7 @@ struct StudioSheetView: View {
             }
         } else {
             ForEach(studio.live.log.reversed()) { entry in
-                Text(String(format: "%.3f s ago    %@", max(0, studio.frame.time - entry.time), entry.decision.rawValue))
+                Text(String(format: "+%.3f s    %@", max(0, entry.time - (studio.live.firstDelivery ?? entry.time)), entry.decision.rawValue))
             }
         }
     }

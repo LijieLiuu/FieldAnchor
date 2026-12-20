@@ -186,6 +186,37 @@ private struct ProfilePlot: View, Equatable {
     }
 }
 
+/// Each window owns its own prompt and the specific take under review.
+struct CaptureButton: View {
+    let studio: AppModel
+    let label: String
+    @State private var confirming = false
+    @State private var candidate: SpatialTake?
+
+    var body: some View {
+        let active = studio.live.recordingActive
+        Button(active ? "Stop recording" : label) {
+            if active { studio.stopRecording() }
+            else if let take = studio.live.recording {
+                candidate = take
+                confirming = true
+            } else { studio.startRecording() }
+        }
+        .disabled(!active && studio.frame.state.trackingState != .tracked)
+        .onChange(of: active) { _, _ in
+            confirming = false
+            candidate = nil
+        }
+        .confirmationDialog("Replace the last recording?", isPresented: $confirming,
+                            titleVisibility: .visible, presenting: candidate) { take in
+            Button("Record new take", role: .destructive) { studio.startRecording(replacing: take) }
+            Button("Keep last take", role: .cancel) {}
+        } message: { _ in
+            Text("A new take replaces the recording in memory. Review and export the last take first if you want to keep it.")
+        }
+    }
+}
+
 struct LiveStrip: View {
     let studio: AppModel
     var body: some View {
@@ -204,9 +235,8 @@ struct LiveStrip: View {
             }
             Spacer(minLength: 4)
             if studio.isHardware {
-                Button(studio.live.recordingActive ? "Stop recording" : "Record take") { studio.toggleRecord() }
+                CaptureButton(studio: studio, label: "Record take")
                     .buttonStyle(StudioButton(prominent: true))
-                    .disabled(!studio.live.recordingActive && studio.frame.state.trackingState != .tracked)
             } else {
                 Button(studio.manualVisible ? "Hide box" : "Show box") { studio.manualVisible.toggle() }
                     .buttonStyle(StudioButton(prominent: true))

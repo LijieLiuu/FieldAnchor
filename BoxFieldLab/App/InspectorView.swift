@@ -183,10 +183,7 @@ struct InspectorView: View {
             }
         }
         if studio.live.recordingActive {
-            if let recorder = studio.live.recorder {
-                Text(String(format: "Recording   %.1f / 60 s", max(0, studio.frame.time - recorder.start)))
-                    .monospacedDigit().foregroundStyle(StudioTheme.coral)
-            } else { Text("Waiting for the next pose…") }
+            Text(studio.recordingLabel).monospacedDigit().foregroundStyle(StudioTheme.coral)
         } else if let take = studio.live.recording {
             Button("Review last recording") { studio.install(PreparedReplay(take), name: "Last recording") }
                 .buttonStyle(StudioButton())
@@ -236,7 +233,7 @@ private struct Telemetry: View {
                 }
             }
             HStack {
-                metric("Pose age", frame.age.map { Float($0 * 1000) }, "ms",
+                metric("Pose age", state.hasPose ? frame.age.map { Float($0 * 1000) } : nil, "ms",
                        color: state.trackingState == .tracked ? .white : StudioTheme.amber)
                 if studio.isReplay, let timing = studio.replay.take.timing {
                     let offset = studio.replay.take.frames[frame.index].deliveryOffsetUs
