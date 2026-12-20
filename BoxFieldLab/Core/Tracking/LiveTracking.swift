@@ -26,7 +26,12 @@ struct SensorClock: Sendable {
             futureCount = sensor > lastFuture ? futureCount + 1 : 1
             lastFuture = sensor
             guard futureCount == 3 else { return nil }
-            offset = abs(difference) > 30 ? difference : 0
+            // A new shared-clock reading can itself still be too far
+            // ahead. Keep the old mapping until a usable segment arrives.
+            futureCount = 0
+            let candidate = abs(difference) > 30 ? difference : 0
+            guard sensor + candidate <= received + 0.15 else { return nil }
+            offset = candidate
             didRealign = true
         }
         futureCount = 0

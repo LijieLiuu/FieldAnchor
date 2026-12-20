@@ -241,8 +241,11 @@ struct ReplayAnalysis: Sendable {
         self.heldGap = Statistics(points.compactMap { $0.state == .temporarilyLost ? $0.heldError : nil })
         self.heldAngle = Statistics(points.compactMap(\.heldAngle))
         self.poseAgeMS = Statistics(points.compactMap(\.poseAgeMS))
-        self.deliveryOffsetMS = Statistics(replay.take.frames.compactMap { frame in
-            frame.deliveryOffsetUs.map { Float($0) / 1000 }
+        // Match LiveDiagnostics. Count accepted translations once,
+        // including yaw-only rejection, and leave loss notices out.
+        self.deliveryOffsetMS = Statistics(zip(replay.take.frames, replay.checkpoints).compactMap { frame, checkpoint in
+            guard frame.event == .pose, checkpoint.decision != .outlier, checkpoint.decision != .ignored else { return nil }
+            return frame.deliveryOffsetUs.map { Float($0) / 1000 }
         })
         self.correction = Statistics(points.compactMap(\.correction))
         self.angleCorrection = Statistics(corrections)

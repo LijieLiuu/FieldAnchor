@@ -27,6 +27,10 @@ struct TrackingStabilizer: Sendable {
     // Body-local angular rate. Upright objects use only the Y component.
     private var angularVelocity = SIMD3<Float>.zero
     private static let maxAngularRate: Float = 5
+    // Converting an absolute clock to relative microseconds can put an
+    // exact boundary one floating-point step to either side. Resolve ties
+    // within half a replay tick. Keep event ordering and identity exact.
+    private static let halfTick = 0.5e-6
     private var angularResponse: Float {
         let speed = simd_length(angularVelocity)
         return preservesTilt ? ramp(speed, 0.1, 1) : ramp(speed, 0.15, 0.5)
@@ -53,13 +57,14 @@ struct TrackingStabilizer: Sendable {
 
     private func lifecycle(at time: TimeInterval, receivedAt: TimeInterval? = nil) -> TrackingLifecycleState {
         guard let last else { return .notSeen }
-        if wasRemoved || time > last.timestamp + parameters.temporaryLossDuration { return .lost }
+        if wasRemoved || time > last.timestamp + parameters.temporaryLossDuration + Self.halfTick { return .lost }
         // Measure silence from arrival. A regular 5 Hz stream delivered
         // 70 ms late is already 270 ms old just before the next report.
         // Bound age independently so a steady backlog still shows a gap.
-        let silent = (receivedAt ?? time) > (acceptedDelivery ?? last.timestamp) + staleAfter
+        let silent = (receivedAt ?? time) > (acceptedDelivery ?? last.timestamp) + staleAfter + Self.halfTick
         let maxAge = min(0.35, max(0.25, cadence + 0.15))
-        let stale = time > last.timestamp + maxAge || (silent && time > last.timestamp + staleAfter)
+        let stale = time > last.timestamp + maxAge + Self.halfTick ||
+            (silent && time > last.timestamp + staleAfter + Self.halfTick)
         return missing || stale ? .temporarilyLost : .tracked
     }
 
@@ -109,11 +114,11 @@ struct TrackingStabilizer: Sendable {
         let acquired = !same || last == nil
         // Learn cadence from accepted intervals even if the old timeout was too
         // short. A 5 Hz stream must not look like a series of new acquisitions.
-        let regular = !acquired && !missing && status != .lost && dt <= 0.25 && pendingJump == nil
+        let regular = !acquired && !missing && status != .lost && dt <= 0.25 + Self.halfTick && pendingJump == nil
         // At a learned 5 Hz cadence a dropped packet can leave 400 ms
         // between reports. Explicit loss still uses the shorter deadline.
         let resetAfter = missing ? 0.25 : min(0.5, max(0.25, cadence * 2.5))
-        var resetMotion = acquired || status == .lost || dt > resetAfter
+        var resetMotion = acquired || status == .lost || dt > resetAfter + Self.halfTick
         // A single near-half-turn on a symmetric object returning from a
         // short gap is ambiguous. Wait one report only when it exceeds the
         // modeled turn rate. Allow longer or smaller turns immediately.
@@ -174,7 +179,7 @@ struct TrackingStabilizer: Sendable {
             let first = prior.rawWorldTransform.translation - position
             let step = input.rawWorldTransform.translation - prior.rawWorldTransform.translation
             let distance = simd_length(step)
-            if interval <= 0.25, simd_length(first) > 0.05, distance > 0.05,
+            if interval <= 0.25 + Float(Self.halfTick), simd_length(first) > 0.05, distance > 0.05,
                distance <= 2.5 * interval, simd_dot(step, first) > 0.5 * distance * simd_length(first) {
                 relockVelocity = step / interval
                 cadence = 0.5 * dt
@@ -361,7 +366,7 @@ struct TrackingStabilizer: Sendable {
             // Sustained, consistent observations must eventually win over old yaw.
             if let candidate = turnCandidate,
                abs(shortestAngleDifference(from: candidate.yaw, to: yaw)) < .pi / 8 {
-                if time - candidate.start >= 0.48 {
+                if time - candidate.start >= 0.48 - Self.halfTick {
                     display = .worldUp(position: .zero, yaw: yaw)
                     turnCandidate = nil
                     return .turnConfirmed
