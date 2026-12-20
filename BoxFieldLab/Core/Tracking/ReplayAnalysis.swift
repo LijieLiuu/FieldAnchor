@@ -16,6 +16,15 @@ extension StabilizedTrackedState {
         return simd_distance(displayWorldTransform.translation, rawWorldTransform.translation) * 1000
     }
 
+    /// Lever-arm effect at the analytic field's center. The raw and
+    /// corrected anchors can coincide while their centers differ.
+    var centerCorrectionMM: Float? {
+        guard hasPose else { return nil }
+        let raw = rawWorldTransform.transformPoint(rawBoundingBoxCenter)
+        let display = displayWorldTransform.transformPoint(rawBoundingBoxCenter)
+        return simd_distance(display, raw) * 1_000
+    }
+
     var angleCorrectionDegrees: Float? {
         guard hasPose else { return nil }
         return radiansToDegrees(angularDistance(simd_quatf(rawWorldTransform).normalized,
@@ -23,9 +32,9 @@ extension StabilizedTrackedState {
     }
 
     var yawCorrectionDegrees: Float? {
-        guard hasPose else { return nil }
-        return abs(radiansToDegrees(shortestAngleDifference(from: rawWorldTransform.yawRadians,
-                                                           to: displayWorldTransform.yawRadians)))
+        guard hasPose, let raw = rawWorldTransform.diagnosticYawRadians,
+              let display = displayWorldTransform.diagnosticYawRadians else { return nil }
+        return abs(radiansToDegrees(shortestAngleDifference(from: raw, to: display)))
     }
 }
 

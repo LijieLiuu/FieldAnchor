@@ -92,10 +92,10 @@ struct StudioSheetView: View {
         control("Position gain α", $draft.predictionAlpha, 0.01...1)
         control("Velocity gain β", $draft.predictionBeta, 0...0.5)
         control("Prediction horizon", $draft.predictionLeadTime, 0...0.25, scale: 1000, unit: "ms")
-        control("Correction cap", $draft.maxPredictionStepMeters, 0...StabilizerParameters.maximumCorrectionMeters, scale: 1000, unit: "mm")
+        control("Anchor prediction cap", $draft.maxPredictionStepMeters, 0...StabilizerParameters.maximumCorrectionMeters, scale: 1000, unit: "mm")
         SectionTitle("Rotation and loss")
         Toggle("Full 3D orientation for all objects", isOn: $draft.fullOrientation)
-        Text("Phones always retain tilt. Upright mode rejects brief heading flips on symmetric objects.")
+        Text("Phones always retain tilt. Enable full orientation when tilting a box or keyboard. Upright mode rejects brief heading flips on symmetric objects.")
             .font(StudioTheme.small).foregroundStyle(StudioTheme.muted)
         control("Rotation gain", $draft.yawLerpFactor, 0.01...1)
         control("Flip threshold", $draft.yawFlipThresholdRadians, 0.1...Float.pi, scale: 180 / .pi, unit: "°")
@@ -217,9 +217,14 @@ struct StudioSheetView: View {
         let state = studio.frame.state
         SectionTitle("Pose in meters")
         if state.hasPose {
-            Text("Last raw    \(state.rawWorldTransform.translation.formattedVector)    \(number(radiansToDegrees(state.rawWorldTransform.yawRadians)))°")
-            Text("Display     \(state.displayWorldTransform.translation.formattedVector)    \(number(radiansToDegrees(state.displayWorldTransform.yawRadians)))°")
-            Text("Correction   \(number(state.correctionMM)) mm   ·   \(number(state.angleCorrectionDegrees))° total   ·   \(number(state.yawCorrectionDegrees))° yaw")
+            Text("Last raw    \(state.rawWorldTransform.translation.formattedVector)    \(number(state.rawWorldTransform.diagnosticYawRadians.map(radiansToDegrees)))°")
+            Text("Display     \(state.displayWorldTransform.translation.formattedVector)    \(number(state.displayWorldTransform.diagnosticYawRadians.map(radiansToDegrees)))°")
+            Text("Correction   \(number(state.correctionMM)) mm at origin   ·   \(number(state.centerCorrectionMM)) mm at bounds center")
+            Text("Rotation   \(number(state.angleCorrectionDegrees))° total   ·   \(number(state.yawCorrectionDegrees))° yaw")
+            if state.yawCorrectionDegrees == nil {
+                Text("Yaw is unreliable when the object's forward axis is nearly vertical.")
+                    .font(StudioTheme.small).foregroundStyle(StudioTheme.muted)
+            }
         } else { Text("No usable display pose at this instant.") }
         Text("The window shows the replay stage or a relative preview of live object motion. Immersive live content uses the ARKit world pose.")
             .font(StudioTheme.small).foregroundStyle(StudioTheme.muted)

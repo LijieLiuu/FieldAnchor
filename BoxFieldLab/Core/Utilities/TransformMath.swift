@@ -24,6 +24,14 @@ extension simd_float4x4 {
         return transform
     }
 
+    /// A nearly vertical local +Z axis has no reliable heading. Suppress
+    /// diagnostics when projection would amplify noise by more than 10x.
+    /// Keep the upright filter's separate fallback for compatibility.
+    var diagnosticYawRadians: Float? {
+        guard columns.2.x * columns.2.x + columns.2.z * columns.2.z >= 0.01 else { return nil }
+        return yawRadians
+    }
+
     var yawRadians: Float {
         let forward = SIMD3<Float>(columns.2.x, 0, columns.2.z)
         if simd_length_squared(forward) < 0.000_001 {

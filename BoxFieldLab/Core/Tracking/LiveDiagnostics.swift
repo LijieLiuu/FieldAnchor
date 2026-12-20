@@ -32,7 +32,7 @@ struct LiveDiagnostics: Sendable {
         let time: TimeInterval
         let correction: Float
         let angle: Float
-        let yaw: Float
+        let yaw: Float?
         let ageMS: Float
     }
 
@@ -88,9 +88,9 @@ struct LiveDiagnostics: Sendable {
             lifecycle = state.trackingState
         }
         if let correction = state.correctionMM, let angle = state.angleCorrectionDegrees,
-           let yaw = state.yawCorrectionDegrees, let age = frame.age {
+           let age = frame.age {
             Self.append(Measurement(time: now, correction: correction, angle: angle,
-                                    yaw: yaw, ageMS: Float(age * 1000)), to: &measurements)
+                                    yaw: state.yawCorrectionDegrees, ageMS: Float(age * 1000)), to: &measurements)
         }
         guard changed || now - publishedAt >= 0.25 else { return nil }
         publishedAt = now
@@ -106,7 +106,7 @@ struct LiveDiagnostics: Sendable {
             result.meanCorrectionMM = measurements.reduce(0) { $0 + $1.correction } / Float(measurements.count)
             result.peakCorrectionMM = measurements.lazy.map(\.correction).max()
             result.peakAngleDegrees = measurements.lazy.map(\.angle).max()
-            result.peakYawDegrees = measurements.lazy.map(\.yaw).max()
+            result.peakYawDegrees = measurements.lazy.compactMap(\.yaw).max()
             result.ageP95MS = Statistics(measurements.map(\.ageMS)).p95
         }
         summarizeEvents(at: now, into: &result)
