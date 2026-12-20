@@ -13,6 +13,15 @@ enum Dipole {
         return (3 * simd_dot(n, axis) * n - axis) / (r * r * r)
     }
 
+    /// The norm of the vector above is sqrt(r² + 3(p · a)²) / r⁴ for a
+    /// unit direction a. A grid can rotate the axis once per pose.
+    static func magnitude(at p: SIMD3<Float>, along direction: SIMD3<Float> = axis) -> Float? {
+        let r2 = simd_length_squared(p)
+        guard r2.isFinite, r2 >= 0.01 else { return nil }
+        let axial = simd_dot(p, direction)
+        return sqrt(r2 + 3 * axial * axial) / (r2 * r2)
+    }
+
     static func line(radius: Float, azimuth: Float, t: Float) -> SIMD3<Float> {
         // A meridian of an ideal point dipole has r = C sin²(theta).
         let theta = 0.55 + (.pi - 1.1) * t
@@ -202,9 +211,9 @@ struct FieldProbe: Sendable, Equatable {
     let magnitude: Float
 
     init?(_ local: SIMD3<Float>) {
-        guard simd_length(local) <= 1.45, let vector = Dipole.field(at: local) else { return nil }
+        guard simd_length(local) <= 1.45, let strength = Dipole.magnitude(at: local) else { return nil }
         self.local = local
-        magnitude = simd_length(vector)
+        magnitude = strength
     }
 
     init?(point: CGPoint, projection: StageCamera.Projection, state: StabilizedTrackedState) {

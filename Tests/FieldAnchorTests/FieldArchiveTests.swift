@@ -213,6 +213,56 @@ struct FieldArchiveTests {
         }
     }
 
+    @Test func fineGridPreservesSubmillimeterOffsetsAtLargeCoordinates() async throws {
+        let rotation = simd_quatf(angle: .pi / 5, axis: simd_normalize([1, 2, 3]))
+        let pose = SpatialTake.Pose(position: [2.5, 2.5, -2.5], rotation: rotation.vector)
+        let take = try SpatialTake(source: .arkit, kind: .phone, center: [1, -1, 1],
+            extent: SIMD3(repeating: 0.00011), parameters: .defaults, frames: [
+                .init(timeUs: 0, event: .pose, observation: pose, reference: nil),
+                .init(timeUs: 1_000, event: .removed, observation: nil, reference: nil)
+            ])
+        let data = try await FieldArchive.encode(PreparedReplay(take))
+        try inspect(data) { manifest, timeline, _, read in
+            let grid = manifest.models[0].fields[0].box
+            let display = try #require(timeline.frames.first?.display)
+            let q = simd_quatd(vector: SIMD4<Double>(display.rotation)).normalized
+            let brick = try read("fields/dipole/0001.bin")
+            var worst = 0.0
+            var maskErrors = 0
+            for i in brick.indices {
+                let cell = SIMD3(Double(i % 32), Double(i / 32 % 32), Double(i / 1024))
+                let world = SIMD3<Double>(grid.origin) + SIMD3<Double>(grid.size) * ((cell + 0.5) / 32)
+                let delta = q.inverse.act(world - SIMD3<Double>(display.position)) - SIMD3<Double>(take.center)
+                let p = delta / Double(take.extent.max())
+                let r = simd_length(p)
+                if (r < 0.1) != (brick[i] == 0) { maskErrors += 1 }
+                guard r >= 0.1 else { continue }
+                let exact = sqrt(1 + 3 * p.x * p.x / (r * r)) / (r * r * r)
+                worst = max(worst, abs((Double(brick[i]) - 1) / 20 - min(12.7, exact)))
+            }
+            #expect(maskErrors == 0)
+            #expect(worst < 0.0251)
+        }
+    }
+
+    @Test func radialNormMatchesTheVectorAfterRotatingTheMoment() throws {
+        let q = simd_quatf(angle: 1.83, axis: simd_normalize([1, -2, 0.5]))
+        let direction = q.act(Dipole.axis)
+        var largest: Float = 0
+        for index in 0..<1000 {
+            let t = Float(index)
+            let n = simd_normalize(SIMD3<Float>(cos(t * 0.7), sin(t * 1.3), sin(t * 1.7)))
+            let p = n * (0.11 + 0.002 * t)
+            let vector = try #require(Dipole.field(at: p))
+            let strength = try #require(Dipole.magnitude(at: q.act(p), along: direction))
+            largest = max(largest, abs(strength / simd_length(vector) - 1))
+        }
+        #expect(largest < 0.000005)
+        #expect(Dipole.magnitude(at: [0.099, 0, 0]) == nil)
+        #expect(Dipole.magnitude(at: [0.1, 0, 0]) != nil)
+        #expect(Dipole.magnitude(at: [.nan, 0, 0]) == nil)
+    }
+
     @Test func cancellationDoesNotPublishAnArchive() async throws {
         let replay = PreparedReplay(try TrackingScenario.hiddenMotion.makeTake())
         let task = Task { try await FieldArchive.encode(replay) }

@@ -172,18 +172,21 @@ enum FieldArchive {
             // Never turn a predicted pose into a scalar reading or fade values
             // toward a false numeric zero. The singular center is also absent.
             guard frame.state == TrackingLifecycleState.tracked.rawValue, let pose = frame.display else { return data }
-            let inverse = simd_quatf(vector: pose.rotation).inverse
-            let pitch = size / Float(n)
+            // Subtract meter-scale anchors and rotated mesh offsets before
+            // sampling a fine grid to avoid cancellation for tiny objects.
+            let q = simd_quatd(vector: SIMD4<Double>(pose.rotation)).normalized
+            let originOffset = SIMD3<Double>(origin) - SIMD3<Double>(pose.position) - q.act(SIMD3<Double>(take.center))
+            let direction = SIMD3<Float>(q.act(SIMD3<Double>(Dipole.axis)))
+            let pitch = SIMD3<Double>(size) / Double(n)
             let scale = take.extent.max()
             data.withUnsafeMutableBytes { (bytes: UnsafeMutableRawBufferPointer) in
                 for z in 0..<n {
                     for y in 0..<n {
                         for x in 0..<n {
-                            let cell = SIMD3(Float(x), Float(y), Float(z)) + 0.5
-                            let world = origin + cell * pitch
-                            let local = (inverse.act(world - pose.position) - take.center) / scale
-                            if let field = Dipole.field(at: local) {
-                                bytes[x + n * (y + n * z)] = 1 + UInt8(min(254, (simd_length(field) * 20).rounded()))
+                            let cell = SIMD3(Double(x), Double(y), Double(z)) + 0.5
+                            let delta = SIMD3<Float>(originOffset + cell * pitch)
+                            if let strength = Dipole.magnitude(at: delta / scale, along: direction) {
+                                bytes[x + n * (y + n * z)] = 1 + UInt8(min(254, (strength * 20).rounded()))
                             }
                         }
                     }

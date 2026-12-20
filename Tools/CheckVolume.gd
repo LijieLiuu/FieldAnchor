@@ -75,9 +75,31 @@ func inspect(archive: ZIPReader) -> String:
             return "Step %d. %s" % [i + 1, issue]
     return "" if frames.back().timeUs == end else "Missing final frame."
 
+# Vector3 stores single precision in standard builds. Subtract meter-scale
+# offsets in 64-bit scalars before casting millimeter-scale cell differences.
+func grid_offset(origin: Vector3, anchor: Vector3, center: Vector3, r: Array) -> PackedFloat64Array:
+    var q := Quaternion(r[0], r[1], r[2], r[3])
+    var length2 := q.x * q.x + q.y * q.y + q.z * q.z + q.w * q.w
+    var tx := 2.0 * (q.y * center.z - q.z * center.y)
+    var ty := 2.0 * (q.z * center.x - q.x * center.z)
+    var tz := 2.0 * (q.x * center.y - q.y * center.x)
+    return PackedFloat64Array([
+        origin.x - anchor.x - center.x - (q.w * tx + q.y * tz - q.z * ty) / length2,
+        origin.y - anchor.y - center.y - (q.w * ty + q.z * tx - q.x * tz) / length2,
+        origin.z - anchor.z - center.z - (q.w * tz + q.x * ty - q.y * tx) / length2
+    ])
+
 func verify_frame(event: Dictionary, scene: Node, field: Dictionary, data: PackedByteArray, take: Dictionary) -> String:
     var display := Transform3D.IDENTITY
     var tracked: bool = event.state == "tracked"
+    if event.state not in ["tracked", "temporarilyLost", "lost", "notSeen"] or event.has("reference") != (take.source == "synthetic"):
+        return "Unexpected tracking state or reference."
+    var bounds := scene.find_child("Bounds", true, false) as MeshInstance3D
+    if bounds == null or bounds.mesh == null or not bounds.transform.is_equal_approx(Transform3D.IDENTITY):
+        return "Missing or displaced grid markers."
+    var box := bounds.get_aabb()
+    if box.position.distance_to(vec(field.box.origin)) > 0.000005 or box.size.distance_to(vec(field.box.size)) > 0.000005:
+        return "Grid markers disagree with the scalar box."
     if event.has("display") != (tracked or event.state == "temporarilyLost") or event.has("raw") != tracked:
         return "Pose availability disagrees with the tracking state."
     for key in ["display", "raw", "reference"]:
@@ -93,6 +115,14 @@ func verify_frame(event: Dictionary, scene: Node, field: Dictionary, data: Packe
         max_deg = maxf(max_deg, rad_to_deg(2 * atan2(Vector3(delta.x, delta.y, delta.z).length(), absf(delta.w))))
         if max_mm > 1.0 or max_deg > 0.1 or node.mesh == null or node.mesh.get_surface_count() != 1:
             return "Unexpected mesh or transform for %s." % key
+        if not node.scale.is_equal_approx(Vector3.ONE) or node.get_aabb().get_center().distance_to(vec(take.center)) > 0.000005:
+            return "Scaled or misplaced outline for %s." % key
+        var material := node.mesh.surface_get_material(0) as BaseMaterial3D
+        var opacity: float = event.opacity if key == "display" else 1.0
+        if material == null or absf(material.albedo_color.a - opacity) > 0.00001:
+            return "Unexpected opacity for %s." % key
+        if opacity < 1 and material.transparency == BaseMaterial3D.TRANSPARENCY_DISABLED:
+            return "Missing transparency on %s." % key
         if key == "display":
             display = node.transform
         poses += 1
@@ -108,14 +138,16 @@ func verify_frame(event: Dictionary, scene: Node, field: Dictionary, data: Packe
     var center := vec(take.center)
     var extent := vec(take.extent)
     var scale_m: float = extent[extent.max_axis_index()]
-    var inverse := display.affine_inverse()
+    var inverse := display.basis.transposed()
+    var offset := grid_offset(origin, display.origin, center, event.display.rotation)
     var quantum: float = (field.range[1] - field.range[0]) / 254.0
     # A prime stride crosses rows and slices. Sample cell centers, x fastest.
     for idx in range(0, data.size(), 127):
         @warning_ignore("integer_division")
         var cell := Vector3(idx % dims.x, (idx / dims.x) % dims.y, idx / (dims.x * dims.y))
-        var p := origin + (cell + Vector3.ONE * 0.5) * size / Vector3(dims)
-        var local := (inverse * p - center) / scale_m
+        var relative := Vector3(offset[0] + (cell.x + 0.5) * size.x / dims.x,
+            offset[1] + (cell.y + 0.5) * size.y / dims.y, offset[2] + (cell.z + 0.5) * size.z / dims.z)
+        var local := (inverse * relative) / scale_m
         var r := local.length()
         if absf(r - 0.1) < 0.00001:
             continue
