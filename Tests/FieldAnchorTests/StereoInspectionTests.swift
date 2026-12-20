@@ -141,6 +141,53 @@ struct StereoInspectionTests {
         #expect(pair.matches.count == 5 && pair.medianDisparity == 20 && pair.verticalP95 == 1)
     }
 
+    @Test(arguments: [-1, 0, 1])
+    func affineRivalsSuppressDepthButKeepBothCoordinates(shear: Int) throws {
+        // A 4 px shift is the correct correspondence. One extra repetition
+        // cancels a right-eye exposure change and has zero SAD. Shear moves
+        // this false match by one row in either direction.
+        let pixels = texture(seed: 7)
+        func eye(_ right: Bool) throws -> CGImage {
+            var values = [UInt8]()
+            for y in 0..<height {
+                for column in 0..<width {
+                    let x = column + (right ? 4 : 0), band = x / 4
+                    let row = (y + height - shear * band) % height
+                    let detail = pixels[row * width + x % 4] / 2
+                    values.append(detail + UInt8(4 * (band % 16)) + (right ? 4 : 0))
+                }
+            }
+            return try image(values)
+        }
+        let left = try eye(false), right = try eye(true)
+        let coverage = try StereoInspection.matchCoverage(left: left, right: right)
+        let pair = StereoInspection(left: left, right: right, coverage: coverage,
+                                    focalPixels: 250, baselineMeters: 0.012, adjustment: 0)
+        let aliases = pair.matches.filter { $0.disparity == 8 && $0.verticalOffset == Double(shear) }
+        #expect(aliases.count > 100)
+        #expect(aliases.allSatisfy { $0.ambiguous })
+        #expect(aliases.allSatisfy { pair.estimatedDepth(for: $0) == nil && pair.roundingSensitivity(for: $0) == nil })
+        #expect(pair.medianDisparity == 8)
+        #expect(pair.verticalP95 == Double(abs(shear)))
+    }
+
+    @Test func uniqueTextureKeepsDepthAcrossAGainAndOffsetChange() throws {
+        let a = texture(seed: 33).map { $0 / 2 + 32 }
+        var b = [UInt8](repeating: 128, count: a.count)
+        for y in 0..<height {
+            for x in 0..<(width - 8) {
+                let detail = a[y * width + x + 8]
+                b[y * width + x] = detail + detail / 12 - 3
+            }
+        }
+        let left = try image(a), right = try image(b)
+        let coverage = try StereoInspection.matchCoverage(left: left, right: right)
+        let pair = StereoInspection(left: left, right: right, coverage: coverage,
+                                    focalPixels: 250, baselineMeters: 0.012, adjustment: 0)
+        #expect(pair.matches.count > 200)
+        #expect(pair.matches.allSatisfy { !$0.ambiguous && pair.estimatedDepth(for: $0) == 0.375 })
+    }
+
     @Test func validatesInputAndHonorsCancellation() async {
         await #expect(throws: StereoInspection.Problem.invalid) {
             try await StereoInspection.analyze(Data())

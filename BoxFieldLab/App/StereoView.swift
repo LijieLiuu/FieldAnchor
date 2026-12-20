@@ -85,7 +85,9 @@ struct StereoView: View {
                 if mode == .matches {
                     matches(stereo)
                 } else if mode == .coverage {
-                    coverage(stereo)
+                    ScrollView {
+                        coverage(stereo)
+                    }.scrollBounceBehavior(.basedOnSize)
                 } else {
                     calibration(stereo)
                 }
@@ -212,7 +214,7 @@ struct StereoView: View {
     }
 
     private func coverage(_ pair: StereoInspection) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 7) {
             HStack(spacing: 18) {
                 Label("\(pair.matches.count) matched", systemImage: "circle")
                     .foregroundStyle(StudioTheme.amber)
@@ -224,12 +226,29 @@ struct StereoView: View {
             if pair.attemptedCount == 0 {
                 Text("No sampled left-eye patch passed the texture test. Try a brighter moment.")
             } else {
-                Text("Each mark is a textured detail in the left eye. A ring marks a match that passed both search directions. A cross marks an unsuccessful attempt.")
-                Text("Vertical search ±\(StereoInspection.verticalSearchRadius) px. Unmatched details drop out of the statistics. A small vertical shift can coexist with poor coverage.")
-                    .foregroundStyle(StudioTheme.muted)
+                Text("Only mutual matches count toward shift statistics. Vertical search ±\(StereoInspection.verticalSearchRadius) px.")
+                    .font(StudioTheme.small).foregroundStyle(StudioTheme.muted)
+                let similar = pair.matches.indices.filter { pair.matches[$0].ambiguous }
+                if let first = similar.first {
+                    HStack {
+                        Text("Similar details in \(similar.count) of \(pair.matches.count) matches. Depth hidden.")
+                            .foregroundStyle(StudioTheme.amber)
+                        Spacer()
+                        Button(similar.count == 1 ? "Inspect match" : "Inspect next") {
+                            selected = similar.first { $0 > selected } ?? first
+                            mode = .matches
+                        }
+                        .buttonStyle(StudioButton(compact: true))
+                        .accessibilityHint("Shows a match with another similar patch in either eye.")
+                    }
+                } else {
+                    Text("A small vertical shift can coexist with poor coverage.")
+                        .font(StudioTheme.small).foregroundStyle(StudioTheme.muted)
+                }
             }
         }
         .font(StudioTheme.body)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .fixedSize(horizontal: false, vertical: true)
     }
 
@@ -264,6 +283,7 @@ struct StereoView: View {
                             Group {
                                 if abs(match.verticalOffset) > 1 { Text("Depth uncertain · vertical mismatch") }
                                 else if match.disparity <= 1 { Text("Depth uncertain · weak disparity") }
+                                else if match.ambiguous { Text("Depth uncertain · similar detail") }
                                 else { Text("Depth uncertain · outside scene") }
                             }.foregroundStyle(StudioTheme.amber)
                         }

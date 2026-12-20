@@ -8,7 +8,7 @@ These measurements use an Apple M2 Pro Mac, macOS 26.7.3, Xcode 27.3 and Swift 6
 
 ## Reproduce
 
-Run from the repository root with a full Git history. The tracking and renderer comparisons compile the actual sources from `b50b556d32c99ab485a282a5cef1a252378887d3`. The studio comparison starts from `da1d4d5`. The remaining benchmarks work with the sources in this checkout. Use a Mac with Metal, HEIC and multiview video support for the complete suite.
+Run from the repository root with a full Git history. The tracking and renderer comparisons compile the actual sources from `b50b556d32c99ab485a282a5cef1a252378887d3`. The studio comparison starts from `da1d4d5` and the matcher comparison starts from `a960b7f`. The remaining benchmarks work with the sources in this checkout. Use a Mac with Metal, HEIC and multiview video support for the complete suite.
 
 ```sh
 out=$(mktemp -d)
@@ -198,7 +198,7 @@ An optimized offscreen Mac run with synthetic takes and a reopened movie produce
 
 [The matching benchmark](../../Tools/MatcherBenchmark.swift) compiles the scalar implementation from `a960b7f` and the current matcher into one optimized binary. It encodes each synthetic HEIC once, warms both implementations, then runs six ABBA blocks for twelve samples per method. It checks ordered coordinates of both accepted and rejected patches outside the timed region. `matchCoverage` includes conversion to grayscale. `analyze` also checks and decodes the original HEIC. These are elapsed CPU-side measurements on a Mac.
 
-[First optimization](Measurements/matcher-simd.csv) · The 11 × 11 patch uses two overlapping eight-byte reads per row and masks the repeated columns. Summing the center rows first can rule out an offset before evaluating all 121 absolute differences. All differences combined fit in 16 bits. Rolling column sums reuse two thirds of each Sobel stencil. A tile is skipped only when its intensity range bounds every possible corner response below the threshold.
+[First optimization at `0584e8f`](Measurements/matcher-simd.csv) · The 11 × 11 patch uses two overlapping eight-byte reads per row and masks the repeated columns. Summing the center rows first can rule out an offset before evaluating all 121 absolute differences. All differences combined fit in 16 bits. Rolling column sums reuse two thirds of each Sobel stencil. A tile is skipped only when its intensity range bounds every possible corner response below the threshold.
 
 | Input | Scalar median, ms | SIMD median, ms |
 |---|---:|---:|
@@ -216,6 +216,67 @@ The six field scenes produced 95 matches from 171 candidates. Ordered matches an
 The [initial run](Measurements/truth-calibration.csv) used three texture seeds at each of four widths. With distinct texture 11,189 of 11,567 candidates matched exactly. With a 13-pixel repetition only two patches matched. Moving the right image up three source pixels preserved all 11,189 matches but disabled depth labels. At four pixels none matched. Within each seed and resolution the distinct, noisy and vertical trials assert identical left-eye candidates.
 
 A deliberate failure case makes the far-plane texture repeat every far-disparity pixels. Each repetition gets four gray levels brighter until the pattern cycles. Adding four levels to the right eye makes the adjacent copy look correct. A far point can acquire exactly the expected near disparity, passing both reciprocal matching and the calibrated depth envelope. Of 7,600 depth labels, 6,310 gave the wrong distance. This is an adversarial input designed to reveal ambiguity, not an estimate of its prevalence.
+
+### When to withhold a depth
+
+A mutual match is evidence about the images. A depth label adds a geometric interpretation. The app now checks for a similar detail in either eye before displaying that interpretation or its rounding range. It preserves both matched coordinates. [Hirschmüller and Scharstein](https://www.cs.middlebury.edu/~schar/papers/evalcosts-pami08.pdf) discuss the sensitivity of matching costs to radiometric changes.
+
+For each direction, fit the source patch as a positive or zero gain times the target plus an offset. Compare the sum of squared errors with other patches in the same image and the opposite image. Use the original horizontal range and all three rows eligible for a depth label. Withhold depth when a rival costs at most two additional squared gray levels per pixel. This is an empirical margin. Even a label that survives the check can be wrong.
+
+[Results on 180 generated pairs](Measurements/truth-depth.csv) compare the old and new label rules on the **same raw matches**. Each row below sums four resolutions. Correct here means that the numerical distance agrees with the known plane to within 1 µm. The CSV separately flags incorrect coordinates and occlusion, since a wrong correspondence can predict the right distance by chance.
+
+| Texture and exposure | Correct before | Correct retained | Wrong before | Wrong retained |
+|---|---:|---:|---:|---:|
+| Distinct | 11,189 | 11,189 | 0 | 0 |
+| Distinct, right noise up to 12 levels | 11,132 | 11,132 | 0 | 0 |
+| 13 px repeats | 2 | 2 | 0 | 0 |
+| Same-row repeats, brightness offset | 1,290 | 1,290 | 6,310 | 135 |
+| Diagonal repeats, brightness offset | 1,299 | 1,299 | 7,273 | 20 |
+| Staggered repeats, additive offset | 2,991 | 2,966 | 1,002 | 0 |
+| Staggered repeats, contrast change | 1,392 | 1,385 | 5,404 | 0 |
+| Same contrast test, both eyes noisy | 1,419 | 1,413 | 5,431 | 0 |
+| Nonrepeating, brighter right eye | 11,004 | 11,004 | 0 | 0 |
+| Uneven far-plane lighting, mixed exposures | 14,609 | 14,502 | 2,546 | 189 |
+
+The two vertical controls produce no depth labels. The mixed-exposure set uses 12 additional texture seeds per resolution. Each gain (0.91, 0.97, 1.03 or 1.09) and noise limit (1, 3 or 5 levels) combination gets one seed. Texture also changes across those cells. The inputs stress particular failure modes and were used in development. Their frequencies have no population interpretation.
+
+Three exploratory runs informed this choice. Checking only the selected row missed all 7,273 diagonal errors. Allowing a change in brightness alone left most contrast errors intact. With both eyes noisy, increasing the mean squared error margin from 0 to 1 to 2 left 415, 2 and 0 wrong labels. All three retained 1,413 correct labels. The same sweep hid 24, 25 and 25 labels in the [219 decoded HEIC pairs](Measurements/stereo-depth.csv). The 4,071 matches and 1,811 rejections were unchanged. Of 3,975 previously displayed depths, 3,950 remain. No ground truth is assumed for the rendered overlays.
+
+**Cost.** The residual of any partial fit is a lower bound on the full cost. Three points suffice to reject many alternatives before scanning rows. A high and low source value plus a corner reduced the dense texture median from 22.73 to 16.93 ms in a separate 12-trial comparison with a fixed triplet. A four-point fit used more time on dense texture. [Final paired measurements](Measurements/matcher-depth.csv) include the ambiguity checks and use the original scalar method as the baseline. The matcher benchmark verifies ordered coordinates and rejections. The plane benchmark checks the separate depth decisions.
+
+| Input | Scalar median, ms | SIMD plus depth checks, ms |
+|---|---:|---:|
+| Hidden stop at 1.625 s, matching | 11.35 | 2.66 |
+| Same HEIC, complete analysis | 46.11 | 37.61 |
+| 1920 × 1080 shifted texture | 96.59 | 16.85 |
+| 1920 × 1080 exhaustive ties | 175.70 | 15.01 |
+
+### Photographed stereo scenes
+
+The [Middlebury 2001 stereo data](https://vision.middlebury.edu/stereo/data/scenes2001/) by Daniel Scharstein, Padma Ugbabe and Rick Szeliski provide independent disparity maps. See D. Scharstein and R. Szeliski, [A Taxonomy and Evaluation of Dense Two-Frame Stereo Correspondence Algorithms](https://vision.middlebury.edu/stereo/taxonomy-IJCV.pdf), IJCV 47, 2002. The [local runner](../../Tools/Middlebury.swift) reads two unmodified native-resolution pairs. No dataset files ship with the repository.
+
+```sh
+scenes=$(mktemp -d)
+base=https://vision.middlebury.edu/stereo/data/scenes2001/data
+for scene in sawtooth venus; do
+    mkdir "$scenes/$scene"
+    for f in im2.ppm im6.ppm disp2.pgm disp6.pgm; do
+        curl -fLsS "$base/$scene/$f" -o "$scenes/$scene/$f"
+    done
+done
+bash Tools/middlebury.sh "$scenes"
+```
+
+The runner verifies SHA-256 and exact file sizes, uses image 2 as left and 6 as right, and divides disparity bytes by eight. [Measured horizontal shifts](Measurements/middlebury.csv) are in pixels. The app's camera-independent checks retained all accepted pairs. No FieldAnchor calibration or depth conversion is applied.
+
+| Scene | Accepted / tested | Mean absolute error | P95 | Worst | Errors over 1 px |
+|---|---:|---:|---:|---:|---:|
+| Sawtooth | 82 / 126 | 0.314 | 0.500 | 7.000 | 2 |
+| Venus | 94 / 125 | 0.211 | 0.375 | 0.625 | 0 |
+
+The headline includes points beyond the 17 px search range. The CSV separates those first. For the remainder it projects the ground truth into the right map and checks both bracketing samples. Agreement within 1 px suggests visibility. Two samples more than 1 px nearer suggest occlusion. Mixed results remain uncertain. This is a consistency proxy. These sparse results cannot be compared directly with a dense leaderboard.
+
+Both gross errors occurred where a textured foreground crossed an 11 × 11 patch centered on the background. At zero-based (178, 131) the shift was 10 px versus 7.375 px. At (277, 173) it was 11 px versus 4 px. Both had zero vertical shift. A 5 × 5 search recovered the first horizontal shift to within one pixel and still missed the second. The inspector exposes the source crops so the viewer can see such boundaries.
 
 ## Decoded media
 

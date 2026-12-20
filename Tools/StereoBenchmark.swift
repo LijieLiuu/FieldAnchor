@@ -11,7 +11,8 @@ import Foundation
         "median_dx_px", "center_dx_px", "median_minus_center_px", "center_reprojection_px",
         "p95_abs_dy_px", "max_abs_dy_px", "over_1px_dy", "nonpositive_dx", "over_window_dx",
         "min_dx_px", "max_dx_px", "bright_pixels", "bright_luma_psnr_db",
-        "attempted_patches", "unmatched_patches", "vertical_search_radius_px"
+        "attempted_patches", "unmatched_patches", "vertical_search_radius_px",
+        "ambiguous_matches", "depth_labels"
     ]
 
     static func main() async {
@@ -111,7 +112,8 @@ import Foundation
             value(pair.verticalP95), value(dy.max()), String(dy.filter { $0 > 1 }.count),
             String(nonpositive), String(overWindow), value(shifts.min()), value(shifts.max()),
             String(bright), psnr(leftError.bright + rightError.bright, bright),
-            String(pair.attemptedCount), String(pair.coverage.unmatched.count), String(StereoInspection.verticalSearchRadius)
+            String(pair.attemptedCount), String(pair.coverage.unmatched.count), String(StereoInspection.verticalSearchRadius),
+            String(pair.matches.filter(\.ambiguous).count), String(pair.matches.compactMap(pair.estimatedDepth).count)
         ]
     }
 

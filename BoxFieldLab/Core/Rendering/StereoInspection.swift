@@ -10,6 +10,8 @@ struct StereoInspection: Sendable {
     struct Match: Equatable, Sendable {
         let leftPoint: CGPoint
         let rightPoint: CGPoint
+        // A mutual match may still admit a similar patch after exposure changes.
+        var ambiguous = false
 
         var disparity: Double { leftPoint.x - rightPoint.x }
         var verticalOffset: Double { leftPoint.y - rightPoint.y }
@@ -37,7 +39,7 @@ struct StereoInspection: Sendable {
     /// including poor ones. Avoid showing a precise depth when
     /// the rays miss or the integer-pixel shift is too small to resolve.
     func estimatedDepth(for match: Match) -> Double? {
-        guard match.disparity > 1, abs(match.verticalOffset) <= 1 else { return nil }
+        guard !match.ambiguous, match.disparity > 1, abs(match.verticalOffset) <= 1 else { return nil }
         if adjustment > 0 {
             // FieldAnchor fits visible geometry inside 0.60d...1.82d,
             // including the grid. Its window shift is ceil-rounded to a
@@ -230,6 +232,83 @@ struct StereoInspection: Sendable {
             return true
         }
 
+        // Fit source ≈ gain × target + offset, with nonnegative gain. This
+        // minimizes squared error after exposure compensation. Use integer
+        // moments until division. For 121 bytes even (121² × 255²)² fits in
+        // 64 bits. A partial fit gives a lower bound on the full residual.
+        func residual(_ source: UnsafeRawBufferPointer, _ i: Int,
+                      _ target: UnsafeRawBufferPointer, _ j: Int, stop: Double) -> Double {
+            var sx = 0, sy = 0, xx = 0, yy = 0, xy = 0, n = 0
+            var cost = 0.0
+            for row in -radius...radius {
+                let line = row * w
+                for x in -radius...radius {
+                    let u = Int(source[i + line + x]), v = Int(target[j + line + x])
+                    sx += u
+                    sy += v
+                    xx += u * u
+                    yy += v * v
+                    xy += u * v
+                }
+                n += 2 * radius + 1
+                let vx = n * xx - sx * sx, vy = n * yy - sy * sy
+                let cov = max(0, n * xy - sx * sy)
+                cost = vy == 0 ? Double(vx) / Double(n) : Double(vx * vy - cov * cov) / Double(n * vy)
+                if cost > stop { return cost }
+            }
+            return cost
+        }
+
+        // Preserve the original mutual match for the shift diagnostics. For
+        // depth, either eye may contain another copy of the same detail.
+        // Check all three rows eligible for a label in both directions.
+        func ambiguous(_ i: Int, _ j: Int) -> Bool {
+            guard i % w - j % w > 1, abs(i / w - j / w) <= 1 else { return false }
+            func hasRival(_ source: UnsafeRawBufferPointer, _ u: Int,
+                          _ target: UnsafeRawBufferPointer, _ v: Int) -> Bool {
+                let best = residual(source, u, target, v, stop: .infinity)
+                // Leave two squared gray levels per pixel for small noise
+                // in both eyes. This is an empirical near-tie margin.
+                let limit = best + 2 * Double(area)
+                let x = u % w
+                // Two high-contrast samples make the lower bound useful
+                // early. Keep the corner as a distinct third observation.
+                var low = u, high = u
+                for row in -4...4 {
+                    for column in -4...4 {
+                        let p = u + row * w + column
+                        if source[p] < source[low] { low = p }
+                        if source[p] > source[high] { high = p }
+                    }
+                }
+                let dark = low - u, light = high - u, corner = -radius * (w + 1)
+                let ax = Int(source[low]) - Int(source[u + corner])
+                let ay = Int(source[high]) - Int(source[u + corner])
+                func rival(_ image: UnsafeRawBufferPointer, _ index: Int) -> Bool {
+                    let y = u / w
+                    for r in max(radius, y - 1)...min(h - radius - 1, y + 1) {
+                        let row = r * w
+                        for col in max(radius, x - rangeX)...min(w - radius - 1, x + rangeX)
+                            where row + col != index {
+                            // The minimum squared residual of three points alone
+                            // bounds the full fit, even if either sign of gain is allowed.
+                            // det² / variance is the least-squares line error.
+                            let p = row + col
+                            let bx = Int(image[p + dark]) - Int(image[p + corner])
+                            let by = Int(image[p + light]) - Int(image[p + corner])
+                            let det = ax * by - ay * bx
+                            let variance = bx * bx + by * by + (bx - by) * (bx - by)
+                            if variance > 0 && Double(det * det) / Double(variance) > limit { continue }
+                            if residual(source, u, image, p, stop: limit) <= limit { return true }
+                        }
+                    }
+                    return false
+                }
+                return rival(source, u) || rival(target, v)
+            }
+            return hasRival(a, i, b, j) || hasRival(b, j, a, i)
+        }
+
         // Limit work and keep one highly textured patch from dominating.
         let tile = max(8, w / 44, h / 25)
         let mx = radius + rangeX, my = radius + rangeY
@@ -263,7 +342,7 @@ struct StereoInspection: Sendable {
                     unmatched.append(point(feature))
                     continue
                 }
-                pairs.append(Match(leftPoint: point(feature), rightPoint: point(j)))
+                pairs.append(Match(leftPoint: point(feature), rightPoint: point(j), ambiguous: ambiguous(feature, j)))
             }
         }
         try Task.checkCancellation()
