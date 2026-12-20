@@ -53,7 +53,10 @@ struct MovieIntegrityTests {
             buffer.accessUnsafeMutableRawPlaneBytes { planes in
                 for plane in planes { plane.bytes.initializeMemory(as: UInt8.self, repeating: 0) }
             }
-            try await receiver.append(CVReadOnlyPixelBuffer(buffer), with: CMTime(value: t, timescale: 60_000))
+            let pixels = CVReadOnlyPixelBuffer(buffer)
+            try await TakeMovie.appendWhenReady {
+                try receiver.appendImmediately(pixels, with: CMTime(value: t, timescale: 60_000))
+            }
         }
         writer.endSession(atSourceTime: CMTime(value: end, timescale: 60_000))
         receiver.finish()
