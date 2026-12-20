@@ -14,7 +14,7 @@ struct ImmersiveTrackingView: View {
     var body: some View {
         let renderer = studio.renderer
         let owner = id
-        let needsAsset = studio.space == .open && studio.hasWindow &&
+        let needsAsset = studio.space == .open && studio.hasVisibleWindow &&
             studio.options.showField && !studio.analytic && !studio.options.showSection
         RealityView { [weak studio] content, attachments in
             guard let studio, !Task.isCancelled, studio.space == .opening || studio.space == .open else { return }
@@ -25,7 +25,7 @@ struct ImmersiveTrackingView: View {
             // when the last window closes and tracking is suspended.
             if let recovery = attachments.entity(for: "controls") {
                 recovery.position = [0, 1.38, -1.1]
-                recovery.isEnabled = !studio.hasWindow
+                recovery.isEnabled = !studio.hasVisibleWindow
                 content.add(recovery)
             }
             updates = content.subscribe(to: SceneEvents.Update.self) { [weak studio] _ in
@@ -41,7 +41,7 @@ struct ImmersiveTrackingView: View {
             }
             #endif
         } update: { _, attachments in
-            attachments.entity(for: "controls")?.isEnabled = !studio.hasWindow
+            attachments.entity(for: "controls")?.isEnabled = !studio.hasVisibleWindow
         } placeholder: {
             ProgressView("Preparing immersive scene")
         } attachments: {
@@ -57,9 +57,9 @@ struct ImmersiveTrackingView: View {
             }
         }
         #if targetEnvironment(simulator)
-        .task(id: studio.hasWindow) {
+        .task(id: studio.hasVisibleWindow) {
             // Exercise the recovery action in automated simulator rehearsals.
-            guard !studio.hasWindow, CommandLine.arguments.contains("--restore-controls") else { return }
+            guard !studio.hasVisibleWindow, CommandLine.arguments.contains("--restore-controls") else { return }
             do { try await Task.sleep(for: .seconds(2)) } catch { return }
             reopenControls()
         }
@@ -102,7 +102,7 @@ struct ImmersiveTrackingView: View {
     }
 
     private func reopenControls() {
-        guard studio.space == .open, !studio.hasWindow else { return }
+        guard studio.space == .open, !studio.hasVisibleWindow else { return }
         openWindow(id: "studio")
     }
 }

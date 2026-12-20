@@ -112,7 +112,7 @@ struct RootView: View {
             }
         }
         .onAppear {
-            studio.connectWindow(windowID, autoplay: !hasStarted && !reduceMotion)
+            studio.connectWindow(windowID, autoplay: !hasStarted && !reduceMotion, visible: scenePhase != .background)
             hasStarted = true
         }
         .onDisappear {
@@ -125,8 +125,7 @@ struct RootView: View {
             if enabled && studio.isReplay { studio.pause() }
         }
         .onChange(of: scenePhase) { _, state in
-            if state == .background { studio.window(windowID, active: false) }
-            if state == .active { studio.window(windowID, active: true) }
+            studio.window(windowID, visible: state != .background)
         }
         .sheet(item: $sheet, onDismiss: { files.sheetDismissed() }) { section in
             StudioSheetView(studio: studio, section: section, owner: files)

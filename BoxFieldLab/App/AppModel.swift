@@ -66,7 +66,9 @@ final class AppModel {
     @ObservationIgnored private var evaluation: Task<Void, Never>?
     @ObservationIgnored private var suspended = false
     private var windows: [UUID: Bool] = [:]
-    var hasWindow: Bool { !windows.isEmpty }
+    // Closing the last window can background it without a corresponding
+    // onDisappear. A retained window cannot serve as immersive controls.
+    var hasVisibleWindow: Bool { windows.values.contains(true) }
     @ObservationIgnored private var previousTime: Double?
     @ObservationIgnored private var nextPin = 0
     @ObservationIgnored private var lastIdentity: UUID?
@@ -146,23 +148,22 @@ final class AppModel {
         if openingWindow === window { openingWindow = nil }
     }
 
-    func connectWindow(_ id: UUID, autoplay: Bool) {
-        windows[id] = true
-        if display == nil { appear(autoplay: autoplay) }
-        else if suspended { resume() }
+    func connectWindow(_ id: UUID, autoplay: Bool, visible: Bool = true) {
+        windows[id] = visible
+        if !hasVisibleWindow { suspend() }
+        else if display == nil { appear(autoplay: autoplay) }
+        else { resume() }
     }
 
-    func window(_ id: UUID, active: Bool) {
+    func window(_ id: UUID, visible: Bool) {
         guard windows[id] != nil else { return }
-        windows[id] = active
-        if windows.values.contains(true) { resume() }
-        else { suspend() }
+        connectWindow(id, autoplay: false, visible: visible)
     }
 
     func disconnectWindow(_ id: UUID) -> Bool {
         windows[id] = nil
         guard windows.isEmpty else {
-            if !windows.values.contains(true) { suspend() }
+            if !hasVisibleWindow { suspend() }
             return false
         }
         disappear()
@@ -591,7 +592,7 @@ final class AppModel {
         sceneInstalled = true
         compact = true
         space = .open
-        if hasWindow { restartInput(resetCamera: !isReplay) }
+        if hasVisibleWindow { restartInput(resetCamera: !isReplay) }
     }
 
     func uninstalled() {
@@ -603,7 +604,7 @@ final class AppModel {
     }
 
     func updateScene() {
-        guard sceneInstalled, hasWindow, !suspended else { return }
+        guard sceneInstalled, hasVisibleWindow, !suspended else { return }
         let now = CACurrentMediaTime()
         let sample: ReplayFrame
         if isReplay {
