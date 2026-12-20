@@ -219,6 +219,52 @@ struct StabilizerTests {
         #expect(filter.sample(at: 0.12).trackingState == .notSeen)
     }
 
+    @Test(arguments: [5, 8])
+    func canReturnImmediatelyAfterTwoCoherentFalseReports(hz: Int) {
+        var filter = TrackingStabilizer()
+        let dt = 1 / Double(hz)
+        for i in 0...10 { filter.ingest(observation(Double(i) * dt)) }
+        #expect(filter.ingest(observation(11 * dt, x: 0.07)) == .outlier)
+        #expect(filter.ingest(observation(12 * dt, x: 0.14)) == .reacquired)
+        #expect(filter.ingest(observation(13 * dt)) == .corrected)
+        #expect(abs(filter.sample(at: 13 * dt).displayWorldTransform.translation.x) < 0.001)
+    }
+
+    @Test(arguments: [false, true])
+    func sparseReversalAfterBrakingDoesNotRequireATurn(turn: Bool) {
+        var filter = TrackingStabilizer()
+        for i in 0...10 {
+            let x = Float(min(i, 8)) * 0.09
+            filter.ingest(observation(Double(i) * 0.2, x: x, yaw: turn ? 3 * x : 0))
+        }
+        #expect(filter.ingest(observation(2.2, x: 0.63, yaw: turn ? 1.89 : 0)) == .corrected)
+        #expect(abs(filter.sample(at: 2.2).displayWorldTransform.translation.x - 0.63) < 0.001)
+    }
+
+    @Test func aStalePositionIsTooFarForOneEighthOfASecond() {
+        var filter = TrackingStabilizer()
+        for i in 0...12 { filter.ingest(observation(Double(i) / 8, x: Float(min(i, 8)) * 0.05625)) }
+        var plausible = filter
+        #expect(plausible.ingest(observation(1.625, x: 0.39375)) == .corrected)
+        #expect(filter.ingest(observation(1.625, x: 0.36)) == .outlier)
+    }
+
+    @Test func recentMotionDoesNotExcuseUnrelatedReports() {
+        var stopped = TrackingStabilizer()
+        for i in 0...10 { stopped.ingest(observation(Double(i) * 0.2, x: Float(min(i, 8)) * 0.09)) }
+        for position: SIMD3<Float> in [[0.72, 1.09, -1], [0.81, 1, -1], [0.55, 1, -1]] {
+            var test = stopped
+            let jump = observation(2.2, transform: .worldUp(position: position, yaw: 0))
+            #expect(test.ingest(jump) == .outlier)
+        }
+        var gap = stopped
+        #expect(gap.miss(at: 2.1) == .missed)
+        #expect(gap.ingest(observation(2.2, x: 0.63)) == .outlier)
+        #expect(gap.sample(at: 2.2).trackingState == .temporarilyLost)
+        for i in 11...20 { stopped.ingest(observation(Double(i) * 0.2, x: 0.72)) }
+        #expect(stopped.ingest(observation(4.2, x: 0.63)) == .outlier)
+    }
+
     private func moving(hz: Int = 30, speed: Float = 0.3, seconds: Int = 1) -> TrackingStabilizer {
         var filter = TrackingStabilizer()
         for i in 0...(seconds * hz) {

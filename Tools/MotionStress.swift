@@ -75,7 +75,7 @@ private enum Motion: String {
     case still, noisyStill, slow, sweep, stopGo, reversal, occlusion, impulses
     case reach, fastPickup, tiltStill, tiltNoisy, tiltCarry, tiltTurn, tiltSpike
     case slide300, slide500, interruptedSlide, pairedClutter, pairedRamp
-    case lateralSpike, corner
+    case lateralSpike, corner, pauseReturn, pauseEcho
 
     static let standard: [Self] = [
         .still, .noisyStill, .slow, .sweep, .stopGo, .reversal, .occlusion, .impulses,
@@ -83,7 +83,8 @@ private enum Motion: String {
         .lateralSpike, .corner
     ]
     static let sparse: [Self] = [
-        .still, .slide300, .slide500, .interruptedSlide, .stopGo, .reversal, .impulses, .pairedClutter, .pairedRamp
+        .still, .slide300, .slide500, .interruptedSlide, .stopGo, .reversal, .impulses, .pairedClutter, .pairedRamp,
+        .pauseReturn, .pauseEcho
     ]
 
     var sixDOF: Bool {
@@ -127,6 +128,13 @@ private enum Motion: String {
             let phase = t.truncatingRemainder(dividingBy: 2)
             let travel = min(0.6, max(0, 0.8 - abs(phase - 0.8)))
             return [0.45 * travel, 0, 0]
+        case .pauseReturn, .pauseEcho:
+            // Keep heading fixed. Slide 36 cm, pause for 0.4 s (or 0.8 s
+            // with a stale report during the pause), then slide back.
+            let half: Float = self == .pauseEcho ? 1.6 : 1.2
+            let phase = t.truncatingRemainder(dividingBy: 2 * half)
+            let travel = min(0.8, max(0, half - abs(phase - half)))
+            return [0.45 * travel, 0, 0]
         case .reversal:
             let phase = t.truncatingRemainder(dividingBy: 1)
             return [0.55 * abs(phase - 0.5), 0, 0]
@@ -141,7 +149,7 @@ private enum Motion: String {
         let angles: Vector
         switch self {
         case .still, .noisyStill, .impulses, .slide300, .slide500, .interruptedSlide,
-             .pairedClutter, .pairedRamp, .lateralSpike, .corner: angles = .zero
+             .pairedClutter, .pairedRamp, .lateralSpike, .corner, .pauseReturn, .pauseEcho: angles = .zero
         case .slow: angles = [0, Float(0.19 * sin(t * 1.2)), 0]
         case .stopGo: angles = [0, truth(t).x * 3, 0]
         case .reversal: angles = [0, truth(t).x * 4.5, 0]
@@ -188,9 +196,14 @@ private enum Motion: String {
             // 2 mm X noise, ±15% cadence jitter, 4% drops and 8–38 ms latency.
             // .interruptedSlide adds explicit absence for 400 ms every 3 s.
             var index = 0
+            var echoTime = 1.2
             while t < Double(duration) {
                 let delay = 0.008 + 0.03 * noise.uniform()
-                let offset = sigma * noise.normal() + clutter(at: index)
+                var offset = sigma * noise.normal() + clutter(at: index)
+                if self == .pauseEcho && t >= echoTime {
+                    offset += truth(t).x > 0.18 ? -0.09 : 0.09
+                    echoTime += 1.6
+                }
                 let missing = self == .interruptedSlide && t.truncatingRemainder(dividingBy: 3) < 0.4
                 if noise.uniform() > 0.04 {
                     let event = observation(at: t, position: truth(t) + [offset, 0, 0],

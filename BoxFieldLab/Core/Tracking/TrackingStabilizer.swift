@@ -22,6 +22,7 @@ struct TrackingStabilizer: Sendable {
     private var position = SIMD3<Float>.zero
     private var velocity = SIMD3<Float>.zero
     private var smoothedVelocity = SIMD3<Float>.zero
+    private var recentVelocity = SIMD3<Float>.zero
     private var innovationScale: Float = 0.0045
     // Body-local angular rate. Upright objects use only the Y component.
     private var angularVelocity = SIMD3<Float>.zero
@@ -83,6 +84,7 @@ struct TrackingStabilizer: Sendable {
         turnCandidate = nil
         guard changesState else { return .ignored }
         missing = true
+        recentVelocity = .zero
         return .missed
     }
 
@@ -135,13 +137,23 @@ struct TrackingStabilizer: Sendable {
             let projected = max(abs(simd_dot(smoothedVelocity, residual)),
                                 abs(simd_dot(velocity, residual))) / max(delta, 1e-6)
             let speedAllowance = min(2.5, 3 * mix(projected, speed, ramp(Float(dt), 0.06, 0.11)))
+            var bound = 0.05 + speedAllowance * Float(dt)
+            // At 5 Hz a pause can erase all current speed before a reversal.
+            // Only widen the gate back along the recent path. Cap the whole
+            // extra hypothesis at 0.55 m/s, including the 50 mm noise margin.
+            // Never use this history to extrapolate or extend a loss.
+            let returnLimit = 0.55 * Float(dt)
+            if bound < returnLimit {
+                let reverse = -simd_dot(recentVelocity, residual) / max(delta, 1e-6)
+                bound = max(bound, min(returnLimit, 0.05 + 3 * reverse * Float(dt)))
+            }
             // Test rotation separately for 6-DoF targets. The upright path
             // handles symmetry below without discarding valid translation.
             func rotationJump(from old: simd_float4x4, after seconds: Double) -> Bool {
                 preservesTilt && angularDistance(simd_quatf(old), simd_quatf(input.rawWorldTransform)) >
                     0.4 + 7 * Float(seconds)
             }
-            if delta > 0.05 + speedAllowance * Float(dt) || rotationJump(from: display, after: dt) {
+            if delta > bound || rotationJump(from: display, after: dt) {
                 guard let prior = pendingJump?.observation,
                       simd_distance(input.rawWorldTransform.translation, prior.rawWorldTransform.translation) <
                         0.04 + Float(time - prior.timestamp) * 2.5,
@@ -164,7 +176,7 @@ struct TrackingStabilizer: Sendable {
             let distance = simd_length(step)
             if interval <= 0.25, simd_length(first) > 0.05, distance > 0.05,
                distance <= 2.5 * interval, simd_dot(step, first) > 0.5 * distance * simd_length(first) {
-                relockVelocity = step * (0.6 / interval)
+                relockVelocity = step / interval
                 cadence = 0.5 * dt
             }
         }
@@ -189,8 +201,11 @@ struct TrackingStabilizer: Sendable {
         if resetMotion {
             if acquired || status == .lost { cadence = 0 }
             position = input.rawWorldTransform.translation
-            velocity = relockVelocity
+            // Gate the next report at the observed rate. Continue to
+            // discount extrapolation until further motion corroborates it.
+            velocity = relockVelocity * 0.6
             smoothedVelocity = relockVelocity
+            recentVelocity = .zero
             innovationScale = 0.0045
             angularVelocity = .zero
             // A slower relocation needs one further coherent observation
@@ -300,6 +315,13 @@ struct TrackingStabilizer: Sendable {
         // velocity, so one noisy difference cannot switch to fast-motion gains.
         smoothedVelocity += (velocity - smoothedVelocity) * velocityGain
         motion = max(speedWeight, ramp(simd_length(smoothedVelocity), 3 * noise, 15 * noise))
+
+        // Decay the peak speed with a 0.5 s time constant, retaining its
+        // direction so a stopped object gains no extra lateral tolerance.
+        recentVelocity *= exp(-2 * dt)
+        if simd_length_squared(smoothedVelocity) > simd_length_squared(recentVelocity) {
+            recentVelocity = smoothedVelocity
+        }
 
         let previous = display.translation
         let projected = previous + velocity * (motion * dt)
