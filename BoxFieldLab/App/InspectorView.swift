@@ -42,9 +42,19 @@ struct InspectorView: View {
                         Text(placement + " · Measurements use the original size").font(StudioTheme.small)
                             .foregroundStyle(StudioTheme.amber)
                     }
-                    Toggle("Analytic field", isOn: $studio.analytic).disabled(studio.options.showSection)
-                    Text(studio.analytic || studio.options.showSection ? "Modeled dipole in object space" : studio.assetStatus)
-                        .font(StudioTheme.small).foregroundStyle(StudioTheme.muted)
+                    Toggle("Analytic field", isOn: $studio.analytic)
+                        .disabled(studio.options.showSection || !studio.options.showField)
+                    Group {
+                        if !studio.options.showField {
+                            Text("Field hidden. Turn on Field in the preview or Pose & events.")
+                        } else if studio.options.showSection {
+                            Text("Probe uses the analytic field until you close the section.")
+                        } else if studio.analytic {
+                            Text("Modeled dipole in object space")
+                        } else {
+                            Text("\(studio.assetStatus)\nThe preview and exports use the analytic field.")
+                        }
+                    }.font(StudioTheme.small).foregroundStyle(StudioTheme.muted)
                 }
                 #endif
             }

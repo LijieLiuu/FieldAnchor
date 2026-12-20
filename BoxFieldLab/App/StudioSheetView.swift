@@ -270,24 +270,31 @@ struct StudioSheetView: View {
         Toggle("Show field", isOn: $studio.options.showField)
         #if os(visionOS)
         SectionTitle("Immersive diagnostics")
+        Toggle("Show raw observation", isOn: $studio.options.showRaw)
+        Text("The raw trail samples reported poses, including rejected jumps. The display trail follows the estimate.")
+            .font(StudioTheme.small).foregroundStyle(StudioTheme.muted)
         Grid(alignment: .leading, horizontalSpacing: 34, verticalSpacing: 8) {
             GridRow {
                 Toggle("Raw axes", isOn: $studio.debug.showRawAnchorGizmo)
+                    .disabled(!studio.options.showRaw)
                 Toggle("Display axes", isOn: $studio.debug.showDisplayAnchorGizmo)
             }
             GridRow {
                 Toggle("Raw ghost", isOn: $studio.debug.showRawPoseGhost)
+                    .disabled(!studio.options.showRaw)
                 Toggle("Display ghost", isOn: $studio.debug.showDisplayPoseGhost)
             }
             GridRow {
                 Toggle("Raw trail", isOn: $studio.debug.showRawTrail)
+                    .disabled(!studio.options.showRaw)
                 Toggle("Display trail", isOn: $studio.debug.showDisplayTrail)
             }
             GridRow {
                 Toggle("Mount", isOn: $studio.debug.showFieldMountMarker)
                 Toggle("Offset", isOn: $studio.debug.showAttachmentOffsetMarker)
             }
-            Toggle("Bounding box", isOn: $studio.debug.showBoundingBox)
+            Toggle("Raw bounds", isOn: $studio.debug.showBoundingBox)
+                .disabled(!studio.options.showRaw)
         }
         #endif
         Divider()

@@ -330,8 +330,9 @@ private struct SpaceControls: View {
                 Image(systemName: "cube.transparent").font(.title2).foregroundStyle(StudioTheme.cyan)
                 VStack(alignment: .leading, spacing: 1) {
                     Text("FieldAnchor").font(.headline)
-                    Text(studio.source).font(StudioTheme.small).foregroundStyle(StudioTheme.muted)
-                }
+                    Text(studio.isHardware ? studio.targetLabel : studio.source)
+                        .font(StudioTheme.small).foregroundStyle(StudioTheme.muted)
+                }.frame(width: studio.isHardware ? 124 : nil, alignment: .leading)
                 // Keep gaze targets stationary as the status and values change.
                 StatusBadge(frame: studio.frame).frame(width: 164)
                 if studio.isReplay {

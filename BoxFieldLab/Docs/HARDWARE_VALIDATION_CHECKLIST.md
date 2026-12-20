@@ -15,7 +15,7 @@
 
 1. In **Replay**, start **Hidden stop** and enter the mixed space. Check depth, scale, orientation, menu readability and reachability. Scrub backwards and forwards. Verify that pose, field and timeline agree at a repeatable time. Toggle the procedural and original asset views.
 2. In **Manual**, hide the box, wait for the pose to fade and the diagnostics to settle, then show it again. Ensure playback resumes and stale trails do not jump between sources.
-3. Select **Vision Pro**, pick one reference and **Enter space**. Deny world sensing on the first run. Verify that the app explains the state and that Replay still works. Grant access in Settings and choose **Restart tracking**. Log the actual authorization and provider state. An unsupported provider is different from a denied request.
+3. Select **Vision Pro**, pick one reference and **Enter space**. Before acquisition, check that both the preview and compact controls name the requested object. With **Any loaded reference**, check that the label changes to the actual target on acquisition. Deny world sensing on the first run. Verify that the app explains the state and that Replay still works. Grant access in Settings and choose **Restart tracking**. Log the actual authorization and provider state. An unsupported provider is different from a denied request.
 4. Load several references, then one at a time. In a separate development build with a missing optional asset, check that usable references still work, skipped assets are reported and an explicitly missing selection fails cleanly. Restore the original bundle before measurement.
 
 ## Motion and recovery
@@ -27,6 +27,7 @@ Use at least five passes per condition. Keep source, target selection and filter
 | Stationary for 10 s | Estimate remains attached with no growing drift. The window fits the first bounds and preserves manual zoom. Measure raw and displayed jitter after acquisition. |
 | Slow slide, abrupt stop, reversal | Inspect residual lag, overshoot and reacquisition. Compare hold on a recording only when an independent reference is available for error scoring. |
 | Yaw near ±180° and a real 120° turn after occlusion | Check for a one-frame symmetry flip and for a real turn that stays incorrectly suppressed. |
+| Raw and display trails | In **Pose & events**, toggle **Show raw observation**. Confirm that raw axes, ghost, trail and bounds become unavailable together. Each visible rejected jump should retain its original update time. Recheck field visibility and the asset label during probe use. |
 | Phone lift with pitch and roll | The field rotates about the local object center. Check that the center can move even when the origin is almost fixed. Heading may disappear for a vertical forward axis. |
 | Brief cover, extended cover, removal | Watch for prediction, fading and expiry. An explicit removal must hide immediately. Record the actual ARKit events before judging a missing fade. |
 | Two matching objects in view | No velocity bridge between identities. Probes and history reset on a new subject. A recording never combines different anchors. |

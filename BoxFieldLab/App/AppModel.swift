@@ -154,6 +154,17 @@ final class AppModel {
         }
     }
 
+    /// Until an ARKit anchor arrives the filter's placeholder has no
+    /// object identity. Describe the requested target in both windows.
+    var targetLabel: String {
+        #if os(visionOS)
+        if isHardware && frame.state.trackingState == .notSeen {
+            return reference?.label ?? "Any reference"
+        }
+        #endif
+        return frame.state.kind.label
+    }
+
     func beginOpening(in window: StudioFiles) {
         openingWindow?.cancel()
         openingWindow = window

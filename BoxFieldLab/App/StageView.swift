@@ -61,7 +61,7 @@ struct StageView: View {
                         studio.pin(FieldProbe(point: event.location, projection: projection, state: frame.state))
                     })
                     .accessibilityLabel("Tracking preview")
-                    .accessibilityValue("\(frame.state.trackingState.label), \(frame.state.kind.label)")
+                    .accessibilityValue("\(frame.state.trackingState.label), \(studio.targetLabel)")
                     .accessibilityHint("Drag to rotate. Pinch to zoom.")
                     .accessibilityAction(named: "Rotate left") { studio.camera.azimuth -= .pi / 12 }
                     .accessibilityAction(named: "Rotate right") { studio.camera.azimuth += .pi / 12 }
@@ -73,14 +73,12 @@ struct StageView: View {
                 if frame.state.trackingState == .notSeen {
                     ContentUnavailableView(studio.isHardware ? "Waiting for an object" : "Object hidden",
                                            systemImage: "viewfinder",
-                                           description: Text(studio.isHardware ?
-                                            "Enter the space and show a matching reference object." :
-                                            "Show the box to start tracking."))
+                                           description: Text(waitingInstructions))
                 }
                 VStack(spacing: 12) {
                     HStack(alignment: .top) {
                         VStack(alignment: .leading, spacing: 4) {
-                            SectionTitle("\(studio.source)    /    \(frame.state.kind.label)")
+                            SectionTitle("\(studio.source)    /    \(studio.targetLabel)")
                             Text(studio.titleForStage)
                                 .font(.system(size: 24, weight: .semibold, design: .rounded))
                                 .lineLimit(1).truncationMode(.middle)
@@ -134,6 +132,18 @@ struct StageView: View {
         .frame(minHeight: 290)
         .clipShape(RoundedRectangle(cornerRadius: 22))
         .overlay(RoundedRectangle(cornerRadius: 22).strokeBorder(StudioTheme.stroke))
+    }
+
+    private var waitingInstructions: String {
+        #if os(visionOS)
+        if studio.isHardware {
+            guard TrackingCoordinator.supported else { return "Object tracking is unavailable. Try Replay or Manual." }
+            guard studio.space == .open else { return "Enter the space to start tracking." }
+            if studio.provider.error != nil { return "Check the tracking status in the inspector." }
+            return "Bring a matching reference object into view."
+        }
+        #endif
+        return "Show the box to start tracking."
     }
 
     private var orbit: some Gesture {
