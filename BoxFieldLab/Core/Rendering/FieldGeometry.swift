@@ -196,3 +196,61 @@ struct FieldProbe: Sendable, Equatable {
         state.displayWorldTransform.transformPoint(state.rawBoundingBoxCenter + local * state.rawBoundingBoxExtent.max())
     }
 }
+
+/// In object-local coordinates, the convex shadow behind a solid box as
+/// seen by one eye. For each visible face, include its supporting plane
+/// and the planes joining the eye to its silhouette edges.
+struct BoxOcclusion {
+    private let planes: [SIMD4<Float>]
+
+    init(eye: SIMD3<Float>, half: SIMD3<Float>) {
+        // Negative inside, with opposite faces in adjacent pairs.
+        let faces: [SIMD4<Float>] = [
+            [1, 0, 0, -half.x], [-1, 0, 0, -half.x],
+            [0, 1, 0, -half.y], [0, -1, 0, -half.y],
+            [0, 0, 1, -half.z], [0, 0, -1, -half.z]
+        ]
+        let camera = SIMD4<Float>(eye, 1)
+        var shadow: [SIMD4<Float>] = []
+        shadow.reserveCapacity(9)
+        for (i, front) in faces.enumerated() {
+            let d = simd_dot(front, camera)
+            guard d > 0 else { continue }
+            shadow.append(front)
+            for (j, back) in faces.enumerated() where i / 2 != j / 2 {
+                let f = simd_dot(back, camera)
+                // Combining adjacent planes cancels the value at the eye
+                // and keeps the box in the negative half-space.
+                if f <= 0 {
+                    shadow.append(d * back - f * front)
+                }
+            }
+        }
+        planes = shadow
+    }
+
+    func hides(_ point: SIMD3<Float>) -> Bool {
+        let p = SIMD4(point, 1)
+        return planes.allSatisfy { simd_dot($0, p) <= 0 }
+    }
+
+    /// Parameter interval hidden by the box along the segment from a to b.
+    /// Both endpoints may be visible even when the middle is hidden.
+    func interval(from a: SIMD3<Float>, to b: SIMD3<Float>) -> ClosedRange<Float>? {
+        var start: Float = 0
+        var end: Float = 1
+        let p = SIMD4(a, 1), q = SIMD4(b, 1)
+        for plane in planes {
+            let left = simd_dot(plane, p)
+            let right = simd_dot(plane, q)
+            if left > 0 {
+                guard right <= 0 else { return nil }
+                start = max(start, left / (left - right))
+            } else if right > 0 {
+                end = min(end, left / (left - right))
+            }
+            if start >= end { return nil }
+        }
+        return start...end
+    }
+}

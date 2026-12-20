@@ -127,10 +127,9 @@ struct StagePainter {
             if options.showField {
                 glow(projection.point(center), radius: radius * 1.55,
                      color: ink(0x0BABCA, 0.22 * opacity), aspect: 0.8)
-                flux(center, orientation, scale: scale, front: false)
             }
             body(center, orientation, extent: extent)
-            if options.showField { flux(center, orientation, scale: scale, front: true) }
+            if options.showField { flux(center, orientation, scale: scale) }
             if options.showSection { section(center, orientation, scale: scale) }
         }
 
@@ -201,25 +200,54 @@ struct StagePainter {
         context.restoreGState()
     }
 
-    private func flux(_ center: SIMD3<Float>, _ rotation: simd_quatf, scale: Float, front: Bool) {
-        // Use the shared camera center to avoid alternating line brightness
-        // between eyes when a field line is nearly edge-on.
+    private func flux(_ center: SIMD3<Float>, _ rotation: simd_quatf, scale: Float) {
+        let eye = rotation.inverse.act(projection.eye - center) / scale
+        let shadow = BoxOcclusion(eye: eye, half: frame.state.rawBoundingBoxExtent * (0.5 / scale))
+        // Shared brightness across eyes, but independent geometric visibility.
         let view = rotation.inverse.act(projection.focus + projection.toward * projection.distance - center)
+        let direction = view / max(1e-6, simd_length(view))
+        var points: [CGPoint] = []
+        points.reserveCapacity(Dipole.paths.first?.points.count ?? 0)
+        func project(_ p: SIMD3<Float>) -> CGPoint { projection.point(center + rotation.act(p * scale)) }
+        func segment(_ a: SIMD3<Float>, _ b: SIMD3<Float>) {
+            if points.isEmpty { points.append(project(a)) }
+            points.append(project(b))
+        }
+
         for path in Dipole.paths {
-            let v = path.points[24]
-            guard (simd_dot(v, view) >= 0) == front else { continue }
-            let points = path.points.map { projection.point(center + rotation.act($0 * scale)) }
             let tint: UInt32 = path.outer ? 0x57E4FC : 0x62FFCB
-            let alpha = opacity * (front ? 0.72 : 0.32)
-            stroke(points, ink(tint, 0.13 * alpha), path.outer ? 4.5 : 3.25)
-            stroke(points, ink(tint, alpha), path.outer ? 1.4 : 1.05)
+            let cosAngle = simd_dot(simd_normalize(path.points[path.points.count / 2]), direction)
+            let alpha = opacity * (0.52 + 0.20 * CGFloat(cosAngle))
+            let glowInk = ink(tint, 0.13 * alpha)
+            let lineInk = ink(tint, alpha)
+            func flush() {
+                guard !points.isEmpty else { return }
+                stroke(points, glowInk, path.outer ? 4.5 : 3.25)
+                stroke(points, lineInk, path.outer ? 1.4 : 1.05)
+                points.removeAll(keepingCapacity: true)
+            }
+            for i in 1..<path.points.count {
+                let a = path.points[i - 1], b = path.points[i]
+                if let hidden = shadow.interval(from: a, to: b) {
+                    if hidden.lowerBound > 0 {
+                        segment(a, a + (b - a) * hidden.lowerBound)
+                    }
+                    flush()
+                    if hidden.upperBound < 1 {
+                        segment(a + (b - a) * hidden.upperBound, b)
+                    }
+                } else { segment(a, b) }
+            }
+            flush()
+            // Interpolate in 3D so both eyes see the same particle.
             let phase = (Float(frame.time.truncatingRemainder(dividingBy: 3)) / 3 + path.phase)
                 .truncatingRemainder(dividingBy: 1)
-            let scaled = max(0, phase) * Float(points.count - 1)
-            let i = min(points.count - 2, Int(scaled))
-            let t = CGFloat(scaled - Float(i))
-            let spot = CGPoint(x: points[i].x * (1-t) + points[i+1].x * t,
-                               y: points[i].y * (1-t) + points[i+1].y * t)
+            let scaled = max(0, phase) * Float(path.points.count - 1)
+            let i = min(path.points.count - 2, Int(scaled))
+            let a = path.points[i], b = path.points[i + 1]
+            let particle = a + (b - a) * (scaled - Float(i))
+            guard !shadow.hides(particle) else { continue }
+            let spot = project(particle)
             dot(spot, radius: 4, color: ink(tint, 0.27 * alpha))
             dot(spot, radius: 1.8, color: ink(0xE6FFF8, alpha))
         }
