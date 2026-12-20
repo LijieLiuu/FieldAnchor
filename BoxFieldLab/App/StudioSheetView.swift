@@ -279,6 +279,20 @@ struct StudioSheetView: View {
             let metrics = studio.metrics
             SectionTitle("Last 8 seconds · \(metrics.sampleCount) display samples")
             Text("Accepted \(number(metrics.sourceHz)) Hz     P95 age \(number(metrics.ageP95MS)) ms")
+            if let delay = metrics.deliveryP95MS {
+                Text("P95 update to app   \(number(delay)) ms")
+                #if os(visionOS)
+                Text(studio.provider.mappedClock
+                     ? "The first event aligned the clocks. Signed offsets are relative to that estimate."
+                     : "Includes scheduling until the ARKit callback ran. Display latency is unknown.")
+                    .font(StudioTheme.small).foregroundStyle(StudioTheme.muted)
+                #endif
+            }
+            if let offset = metrics.perceivedOffsetP95MM {
+                Text("P95 ARKit perceived to metric offset   \(number(offset)) mm")
+                Text("The system adjusts perceived positions for visual alignment. This compares the two ARKit positions before filtering. It cannot measure physical accuracy.")
+                    .font(StudioTheme.small).foregroundStyle(StudioTheme.muted)
+            }
             Text("Mean correction \(number(metrics.meanCorrectionMM)) mm    Peak \(number(metrics.peakCorrectionMM)) mm")
             Text("Peak orientation \(number(metrics.peakAngleDegrees))°    Peak yaw \(number(metrics.peakYawDegrees))°")
             Text("\(metrics.gapCount) gaps    \(metrics.lossCount) losses    \(metrics.jumpRejects) jumps    \(metrics.yawRejects) flips rejected")

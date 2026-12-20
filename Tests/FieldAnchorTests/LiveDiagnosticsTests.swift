@@ -75,6 +75,34 @@ struct LiveDiagnosticsTests {
         #expect(after.transitions.isEmpty && after.jumpRejects == 0)
     }
 
+    @Test func providerOffsetsUseAcceptedTranslationsOnceAndExpire() throws {
+        var stats = LiveDiagnostics()
+        let first = 1.0
+        for i in 0..<20 {
+            let t = first + Double(i) * 0.05
+            let decision: TrackingDecision = i == 0 ? .acquired : i == 18 ? .yawRejected : .corrected
+            stats.record(decision, at: t, receivedAt: t + Double(i) / 1000, perceivedOffsetMM: Float(i) / 2)
+        }
+        stats.record(.ignored, at: 2, receivedAt: 2.7, perceivedOffsetMM: 700)
+        stats.record(.outlier, at: 2.1, receivedAt: 2.95, perceivedOffsetMM: 850)
+        stats.record(.missed, at: 2.2, receivedAt: 3, perceivedOffsetMM: 800)
+        for i in 0..<90 { _ = stats.sample(pose(at: 3 + Double(i) / 90)) }
+        let aggregate = try snapshot(stats.sample(pose(at: 4.25)))
+        #expect(aggregate.sampleCount == 91)
+        #expect(aggregate.deliveryP95MS == 18 && aggregate.perceivedOffsetP95MM == 9)
+        #expect(aggregate.yawRejects == 1 && aggregate.jumpRejects == 1)
+        let expired = try snapshot(stats.sample(pose(at: 11)))
+        #expect(expired.deliveryP95MS == nil && expired.perceivedOffsetP95MM == nil)
+    }
+
+    @Test func negativeClockOffsetsRemainSignedAndUnavailableMetricsStayEmpty() throws {
+        var stats = LiveDiagnostics()
+        stats.record(.acquired, at: 1, receivedAt: 0.997)
+        stats.record(.corrected, at: 1.01, receivedAt: .infinity, perceivedOffsetMM: .nan)
+        let live = try snapshot(stats.sample(pose(at: 1.5)))
+        #expect(live.deliveryP95MS == -3 && live.perceivedOffsetP95MM == nil)
+    }
+
     @Test func eventBacklogAndDenseSamplingAreBounded() throws {
         var stats = LiveDiagnostics()
         for i in 0..<4000 { stats.record(.outlier, at: Double(i) / 4000) }

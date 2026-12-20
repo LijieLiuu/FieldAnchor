@@ -18,6 +18,8 @@ struct LiveDiagnostics: Sendable {
         var peakAngleDegrees: Float?
         var peakYawDegrees: Float?
         var ageP95MS: Float?
+        var deliveryP95MS: Float?
+        var perceivedOffsetP95MM: Float?
         var sourceHz: Float?
         var jumpRejects = 0
         var yawRejects = 0
@@ -34,7 +36,14 @@ struct LiveDiagnostics: Sendable {
         let ageMS: Float
     }
 
-    private var events: [(time: TimeInterval, decision: TrackingDecision)] = []
+    private struct Event: Sendable {
+        let time: TimeInterval
+        let decision: TrackingDecision
+        let deliveryMS: Float?
+        let perceivedOffsetMM: Float?
+    }
+
+    private var events: [Event] = []
     private var measurements: [Measurement] = []
     private var transitions: [Transition] = []
     private var lifecycle = TrackingLifecycleState.notSeen
@@ -54,10 +63,13 @@ struct LiveDiagnostics: Sendable {
         history.append(item)
     }
 
-    mutating func record(_ decision: TrackingDecision, at time: TimeInterval) {
+    mutating func record(_ decision: TrackingDecision, at time: TimeInterval,
+                         receivedAt: TimeInterval? = nil, perceivedOffsetMM: Float? = nil) {
         guard decision != .ignored, time.isFinite else { return }
         if let last = events.last, time < last.time || (time == last.time && last.decision == decision) { return }
-        Self.append((time, decision), to: &events)
+        let delay = receivedAt.map { Float(($0 - time) * 1_000) }
+        Self.append(Event(time: time, decision: decision, deliveryMS: delay,
+                          perceivedOffsetMM: perceivedOffsetMM), to: &events)
     }
 
     /// Publish changes at most four times per second, plus observed state transitions.
@@ -107,6 +119,8 @@ struct LiveDiagnostics: Sendable {
         // Estimate the effective rate of accepted translations over the most
         // recent two seconds of the current segment. Rejecting only yaw still
         // accepts position. Never bridge a loss or count a duplicate timestamp.
+        var deliveries: [Float] = []
+        var offsets: [Float] = []
         var first = 0.0
         var last = 0.0
         var count = 0
@@ -123,12 +137,18 @@ struct LiveDiagnostics: Sendable {
             case .acquired, .reacquired: count = 0
             case .corrected, .turnConfirmed: break
             }
+            // Sample each accepted translation once. Repeated display
+            // frames would overweight slow reports or a single outage.
+            if let delay = event.deliveryMS, delay.isFinite { deliveries.append(delay) }
+            if let shift = event.perceivedOffsetMM, shift.isFinite && shift >= 0 { offsets.append(shift) }
             guard event.time > now - 2 else { continue }
             if count == 0 { first = event.time }
             else if event.time == last { continue }
             last = event.time
             count += 1
         }
+        result.deliveryP95MS = Statistics(deliveries).p95
+        result.perceivedOffsetP95MM = Statistics(offsets).p95
         if lifecycle == .tracked, count >= 2 {
             let rate = Float(Double(count - 1) / (last - first))
             if rate.isFinite { result.sourceHz = rate }

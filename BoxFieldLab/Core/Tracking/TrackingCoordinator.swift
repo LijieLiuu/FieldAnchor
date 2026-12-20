@@ -2,6 +2,10 @@ import ARKit
 import Foundation
 import Observation
 import QuartzCore
+import simd
+#if compiler(>=6.4)
+import Spatial
+#endif
 
 /// One session for each presentation and target selection. The session identity
 /// guards every resumption, including authorization dialogs that outlive a space.
@@ -25,11 +29,12 @@ final class TrackingCoordinator {
     @ObservationIgnored private var startup: Task<Void, Never>?
     @ObservationIgnored private var events: Task<Void, Never>?
     @ObservationIgnored private var updates: Task<Void, Never>?
-    @ObservationIgnored private var route: ((SensorEvent, Double) -> Void)?
+    typealias Receiver = (SensorEvent, Double, Float?) -> Void
+    @ObservationIgnored private var route: Receiver?
     @ObservationIgnored private var interrupted: (() -> Void)?
 
     func start(kind: TrackedObjectKind?, highRate: Bool,
-               receive: @escaping (SensorEvent, Double) -> Void, onInterrupt: @escaping () -> Void) {
+               receive: @escaping Receiver, onInterrupt: @escaping () -> Void) {
         stop()
         guard Self.supported else {
             phase = "Unsupported"
@@ -75,6 +80,21 @@ final class TrackingCoordinator {
         }
     }
 
+    /// A display correction and our estimator's correction describe different
+    /// things. Compare the two ARKit translations on the *same* update. Keep
+    /// only a scalar distance out of band, never a second pose in the take.
+    private static func perceivedOffsetMM(_ anchor: ObjectAnchor) -> Float? {
+        #if compiler(>=6.4)
+        if #available(visionOS 27.0, *), anchor.isTracked {
+            let rendered = anchor.coordinateSpace(correction: .rendered).ancestorFromSpaceTransformFloat().matrix
+            let metric = anchor.coordinateSpace(correction: .none).ancestorFromSpaceTransformFloat().matrix
+            let distance = simd_distance(rendered.translation, metric.translation) * 1_000
+            return distance.isFinite ? distance : nil
+        }
+        #endif
+        return nil
+    }
+
     private func listen(to current: ARKitSession, provider: ObjectTrackingProvider,
                         kinds: [ReferenceObject.ID: TrackedObjectKind]) {
         updates = Task { [weak self] in
@@ -90,13 +110,13 @@ final class TrackingCoordinator {
                 if self.mappedClock != self.clock.mappedEpoch { self.mappedClock = self.clock.mappedEpoch }
                 let anchor = change.anchor
                 if change.event == .removed {
-                    self.route?(.removed(anchor.id, time), delivery)
+                    self.route?(.removed(anchor.id, time), delivery, nil)
                 } else {
                     self.route?(.update(.init(kind: kind, observationID: anchor.id, timestamp: time,
                         rawWorldTransform: anchor.originFromAnchorTransform,
                         rawBoundingBoxCenter: anchor.boundingBox.center,
                         rawBoundingBoxExtent: anchor.boundingBox.extent,
-                        isCurrentlyDetected: anchor.isTracked)), delivery)
+                        isCurrentlyDetected: anchor.isTracked)), delivery, Self.perceivedOffsetMM(anchor))
                 }
             }
             guard let self, self.session === current, !Task.isCancelled else { return }

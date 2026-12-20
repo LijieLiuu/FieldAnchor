@@ -504,9 +504,10 @@ final class AppModel {
         #if os(visionOS)
         provider.stop()
         if isHardware && sceneInstalled && !suspended {
-            provider.start(kind: reference, highRate: highRate, receive: { [weak self] event, delivery in
+            provider.start(kind: reference, highRate: highRate, receive: { [weak self] event, delivery, offset in
                 guard let self else { return }
-                self.receive(event, receivedAt: delivery, mappedClock: self.provider.mappedClock)
+                self.receive(event, receivedAt: delivery, mappedClock: self.provider.mappedClock,
+                             perceivedOffsetMM: offset)
             }, onInterrupt: { [weak self] in
                 self?.clearLive()
                 self?.resetRendering()
@@ -517,7 +518,8 @@ final class AppModel {
         tick(at: CACurrentMediaTime(), force: true)
     }
 
-    private func receive(_ event: SensorEvent, receivedAt: Double? = nil, mappedClock: Bool = false) {
+    private func receive(_ event: SensorEvent, receivedAt: Double? = nil, mappedClock: Bool = false,
+                         perceivedOffsetMM: Float? = nil) {
         let prior = live.count
         live.consume(event, receivedAt: receivedAt, mappedClock: mappedClock)
         guard prior != live.count else { return }
@@ -526,7 +528,8 @@ final class AppModel {
         case .update(let observation): observation.timestamp
         case .removed(_, let time): time
         }
-        diagnostics.record(live.decision, at: timestamp)
+        diagnostics.record(live.decision, at: timestamp, receivedAt: receivedAt,
+                           perceivedOffsetMM: perceivedOffsetMM)
         if lastIdentity != live.filter.activeID {
             lastIdentity = live.filter.activeID
             clearProbes()
