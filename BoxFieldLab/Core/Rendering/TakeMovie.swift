@@ -8,6 +8,7 @@ enum MovieProblem: String, LocalizedError {
     case pixels = "The video frame could not be drawn."
     case unsupported = "Choose a local FieldAnchor QuickTime movie with its embedded pose take."
     case duration = "The video timeline and embedded pose take do not match."
+    case calibration = "The stereo camera metadata does not match FieldAnchor. Open the original movie or the pose take."
     case minimum = "Record at least 0.1 seconds to export a movie."
     case playback = "AVPlayer could not play the movie. Its pose take can still be replayed."
     var errorDescription: String? { rawValue }
@@ -22,6 +23,8 @@ struct TakeMovie: Sendable {
     static let metadataKey = "com.fieldanchor.spatial-take.v1"
     static let fps: Int32 = 30
     static let timeScale: Int32 = 60_000
+    private static let baselineMicrometers = UInt32((StageCamera.baselineMeters * 1_000_000).rounded())
+    private static let fieldOfViewMillidegrees = UInt32((StageCamera.horizontalFOV * 1_000).rounded())
 
     /// Both the author and player convert from the take's microsecond clock
     /// using the same rounding rule. CMTime(seconds:) can truncate a frame edge.
@@ -65,9 +68,41 @@ struct TakeMovie: Sendable {
         try await inspect(url).take
     }
 
+    /// The seek contract needs one image at every 30 Hz boundary. Nominal
+    /// rate and total duration alone can hide dropped or retimed frames.
+    /// Walk the sample table in presentation order without decoding pixels.
+    private static func hasExpectedCadence(_ track: AVAssetTrack, end: CMTime) -> Bool {
+        guard let cursor = track.makeSampleCursor(presentationTimeStamp: .zero),
+              cursor.stepInPresentationOrder(byCount: -1) == 0 else { return false }
+        // The validated take bounds this to 1,800 samples, including a
+        // final image that may be displayed for as little as one tick.
+        let count = end.convertScale(fps, method: .roundTowardPositiveInfinity).value
+        for index in 0..<count {
+            guard cursor.presentationTimeStamp == CMTime(value: index, timescale: fps) else { return false }
+            let advanced = cursor.stepInPresentationOrder(byCount: 1)
+            guard advanced == (index + 1 == count ? 0 : 1) else { return false }
+        }
+        return true
+    }
+
+    /// Spatial playback options describe a format. They can be present even
+    /// when the declared baseline or field of view is zero. Require the v1
+    /// rig and its physical shift envelope before displaying a stereo pair.
+    private static func checkCalibration(_ video: CMFormatDescription, expectedAdjustment: Int32?) throws {
+        let closest = StageCamera(focus: .zero, distance: StageCamera.minimumDistance)
+        guard let info = CMFormatDescriptionGetExtensions(video) as? [String: Any],
+              info[kCMFormatDescriptionExtension_StereoCameraBaseline as String] as? UInt32 == baselineMicrometers,
+              info[kCMFormatDescriptionExtension_HorizontalFieldOfView as String] as? UInt32 == fieldOfViewMillidegrees,
+              let adjustment = info[kCMFormatDescriptionExtension_HorizontalDisparityAdjustment as String] as? Int32,
+              (1...closest.disparityAdjustment).contains(adjustment) else { throw MovieProblem.calibration }
+        // Only the writer knows the exact camera used for this file. Future
+        // filters can fit the same pose stream to a different working distance.
+        if let expectedAdjustment, adjustment != expectedAdjustment { throw MovieProblem.calibration }
+    }
+
     /// Accept a self-contained FieldAnchor file. Transcoding or trimming can
     /// invalidate the embedded motion's time axis, even with intact metadata.
-    static func inspect(_ url: URL) async throws -> (take: SpatialTake, format: Format) {
+    static func inspect(_ url: URL, expectedAdjustment: Int32? = nil) async throws -> (take: SpatialTake, format: Format) {
         guard url.isFileURL, url.pathExtension.lowercased() == "mov" else { throw MovieProblem.unsupported }
         let file = try url.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey])
         guard file.isRegularFile == true, let size = file.fileSize, size <= maximumFileBytes else {
@@ -80,14 +115,13 @@ struct TakeMovie: Sendable {
               let value = try await entry.load(.stringValue),
               value.utf8.count <= SpatialTake.maximumFileBytes else { throw MovieProblem.unsupported }
         let take = try SpatialTake.decode(Data(value.utf8))
-        let duration = try await asset.load(.duration).seconds
+        let duration = try await asset.load(.duration)
         let videos = try await asset.loadTracks(withMediaType: .video)
         guard videos.count == 1, let track = videos.first else { throw MovieProblem.unsupported }
         let range = try await track.load(.timeRange)
-        let tolerance = 1.0 / Double(timeScale)
-        guard take.duration >= 0.1, range.start == .zero,
-              abs(duration - take.duration) <= tolerance,
-              abs(range.duration.seconds - take.duration) <= tolerance else { throw MovieProblem.duration }
+        let end = timestamp(take.duration)
+        guard take.duration >= 0.1, range.start == .zero, duration == end, range.duration == end,
+              hasExpectedCadence(track, end: end) else { throw MovieProblem.duration }
         let formats = try await track.load(.formatDescriptions)
         guard formats.count == 1, let video = formats.first,
               (320...1920).contains(video.dimensions.width),
@@ -100,6 +134,7 @@ struct TakeMovie: Sendable {
             throw MovieProblem.unsupported
         }
         if video.mediaSubType == .hevc, options.contains(.spatialVideo), options.contains(.stereoMultiviewVideo) {
+            try checkCalibration(video, expectedAdjustment: expectedAdjustment)
             return (take, .spatial)
         }
         guard video.mediaSubType == .h264 && !options.contains(.stereoVideo) else { throw MovieProblem.unsupported }
@@ -119,10 +154,8 @@ struct TakeMovie: Sendable {
             compression[kVTCompressionPropertyKey_MVHEVCLeftAndRightViewIDs as String] = [0, 1]
             compression[kVTCompressionPropertyKey_HasLeftStereoEyeView as String] = true
             compression[kVTCompressionPropertyKey_HasRightStereoEyeView as String] = true
-            compression[kVTCompressionPropertyKey_StereoCameraBaseline as String] =
-                UInt32((StageCamera.baselineMeters * 1_000_000).rounded())
-            compression[kVTCompressionPropertyKey_HorizontalFieldOfView as String] =
-                UInt32((StageCamera.horizontalFOV * 1_000).rounded())
+            compression[kVTCompressionPropertyKey_StereoCameraBaseline as String] = Self.baselineMicrometers
+            compression[kVTCompressionPropertyKey_HorizontalFieldOfView as String] = Self.fieldOfViewMillidegrees
             compression[kVTCompressionPropertyKey_HorizontalDisparityAdjustment as String] = camera.disparityAdjustment
         }
         return [
@@ -243,7 +276,8 @@ struct TakeMovie: Sendable {
         await writer.finishWriting()
         guard writer.status == .completed else { throw writer.error ?? MovieProblem.writer }
         try Task.checkCancellation()
-        let checked = try await Self.inspect(url)
+        let checked = try await Self.inspect(url, expectedAdjustment: camera.disparityAdjustment)
+        try Task.checkCancellation()
         guard checked.take == take, checked.format == format else { throw MovieProblem.unsupported }
         completed = true
         await progress(1)

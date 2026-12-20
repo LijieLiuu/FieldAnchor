@@ -78,10 +78,12 @@ struct InspectMovie {
         }
         let formats = try await track.load(.formatDescriptions)
         guard formats.count == 1, let format = formats.first else { throw Failure("Ambiguous stream format.") }
+        guard try await track.load(.preferredTransform).isIdentity else { throw Failure("Unexpected track transform.") }
         let options = await AVAssetPlaybackAssistant(asset: asset).playbackConfigurationOptions
         let stereo = format.mediaSubType == .hevc
         guard stereo || format.mediaSubType == .h264,
               options.contains(.stereoMultiviewVideo) == stereo, options.contains(.spatialVideo) == stereo,
+              stereo || !options.contains(.stereoVideo),
               !options.contains(.nonRectilinearProjection) else {
             throw Failure("Expected spatial MV-HEVC or standard H.264.")
         }
@@ -90,16 +92,16 @@ struct InspectMovie {
         print("\(url.lastPathComponent)   \(width)×\(height)   \(duration.seconds) s   \(take.frames.count) pose events")
         print(expected == nil ? "Embedded timeline checked" : "Embedded JSON matches sidecar byte for byte")
         var settings: [String: Any] = [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA]
-        var windowAdjustment = 0
         if stereo {
             let config = AVSpatialVideoConfiguration(formatDescription: format)
-            guard let baseline = config.cameraSystemBaseline, baseline > 0,
-                  let fov = config.horizontalFieldOfView, (1..<180_000).contains(fov),
-                  let shift = config.disparityAdjustment, abs(Int(shift)) <= 10_000 else {
-                throw Failure("Missing or invalid spatial camera metadata.")
+            // FieldAnchor v1 uses a fixed 12 mm, 54° rig. At its closest
+            // working distance (0.86 m), the adjustment rounds up to 2.29%.
+            guard let baseline = config.cameraSystemBaseline, baseline == 12_000,
+                  let fov = config.horizontalFieldOfView, fov == 54_000,
+                  let shift = config.disparityAdjustment, (1...229).contains(shift) else {
+                throw Failure("Expected the FieldAnchor v1 stereo rig and an adjustment from 0.01% through 2.29%.")
             }
             print("Spatial MV-HEVC   \(Double(baseline) / 1000) mm baseline   \(Double(fov) / 1000)° HFOV   \(Double(shift) / 100)% adjustment")
-            windowAdjustment = Int(shift)
             guard VTIsStereoMVHEVCDecodeSupported() else { throw Failure("No stereo decoder available.") }
             settings[AVVideoDecompressionPropertiesKey] = [
                 kVTDecompressionPropertyKey_RequestedMVHEVCVideoLayerIDs as String: [0, 1]
@@ -111,9 +113,10 @@ struct InspectMovie {
         let provider = reader.outputProvider(for: output)
         try reader.start()
         var count = 0
+        let expectedCount = Int(end.convertScale(30, method: .roundTowardPositiveInfinity).value)
         var offsets = [SIMD2<Int>]()
         while let sample = try await provider.next() {
-            guard sample.presentationTimeStamp == CMTime(value: Int64(count), timescale: 30) else {
+            guard count < expectedCount, sample.presentationTimeStamp == CMTime(value: Int64(count), timescale: 30) else {
                 throw Failure("Discontinuous presentation time at frame \(count).")
             }
             switch sample.content {
@@ -133,7 +136,6 @@ struct InspectMovie {
             }
             count += 1
         }
-        let expectedCount = Int(end.convertScale(30, method: .roundTowardPositiveInfinity).value)
         guard reader.status == .completed, count == expectedCount else {
             throw Failure("Expected \(expectedCount) frames, decoded \(count).")
         }
@@ -149,9 +151,6 @@ struct InspectMovie {
             if q[1] != 0 { throw Failure("Vertical bias detected. Check stereo rectification.") }
             if p[1] <= 0 { throw Failure("Nonpositive median disparity. Check optical axes and eye order.") }
             if p[0] < -1 { print("Negative offsets detected. Check for baked-in horizontal shifts.") }
-            guard windowAdjustment > 0 else {
-                throw Failure("Expected a positive window adjustment for FieldAnchor's centered stereo rig.")
-            }
         }
     }
 

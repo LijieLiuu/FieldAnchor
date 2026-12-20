@@ -41,6 +41,7 @@ struct StageCamera: Sendable, Equatable {
     enum Eye: Sendable { case center, left, right }
     static let horizontalFOV: Float = 54
     static let baselineMeters: Float = 0.012
+    static let minimumDistance: Float = 0.86
 
     /// Reserve the front 40% of the camera distance for subject motion.
     /// The nearest grid line is at 0.615d. Place the spatial window just
@@ -74,7 +75,7 @@ struct StageCamera: Sendable, Equatable {
         }
         focus = (minimum + maximum) * 0.5
         let span = maximum - minimum
-        distance = max(0.86, take.extent.max() * 4.65 + max(span.x, span.z) * 0.52 + span.y * 1.6,
+        distance = max(Self.minimumDistance, take.extent.max() * 4.65 + max(span.x, span.z) * 0.52 + span.y * 1.6,
                        simd_length(span) * 1.4 + take.extent.max() * 2.6)
     }
 

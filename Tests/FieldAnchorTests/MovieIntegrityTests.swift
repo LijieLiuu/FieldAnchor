@@ -1,0 +1,121 @@
+import AVFoundation
+import Foundation
+import Testing
+import VideoToolbox
+@testable import FieldAnchor
+
+@Suite("Movie timing and camera integrity", .serialized)
+struct MovieIntegrityTests {
+    private func fixture() throws -> SpatialTake {
+        let source = try TrackingScenario.hiddenStop.makeTake()
+        return try SpatialTake(source: source.source, kind: source.kind, center: source.center,
+                               extent: source.extent, parameters: source.parameters,
+                               frames: Array(source.frames.prefix(7))) // 0.2 s
+    }
+
+    /// Supply the same valid pose metadata for every clip. A separate
+    /// writer lets these tests retime samples without app-side validation.
+    @available(macOS 26, *)
+    private func write(_ take: SpatialTake, frames: [Int64], end: Int64, to url: URL) async throws {
+        let entry = AVMutableMetadataItem()
+        entry.keySpace = .quickTimeMetadata
+        entry.key = TakeMovie.metadataKey as NSString
+        entry.value = String(decoding: try take.encode(), as: UTF8.self) as NSString
+        entry.dataType = kCMMetadataBaseDataType_UTF8 as String
+        let writer = try AVAssetWriter(outputURL: url, fileType: .mov)
+        writer.metadata = [entry]
+        writer.movieTimeScale = 60_000
+        let input = AVAssetWriterInput(mediaType: .video, outputSettings: [
+            AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: 320, AVVideoHeightKey: 180
+        ])
+        input.mediaTimeScale = 60_000
+        let attributes = CVPixelBufferCreationAttributes(pixelFormatType: .init(rawValue: kCVPixelFormatType_32BGRA),
+                                                         size: .init(width: 320, height: 180))
+        let receiver = writer.inputPixelBufferReceiver(for: input, pixelBufferAttributes: attributes)
+        try writer.start()
+        writer.startSession(atSourceTime: .zero)
+        let pool = try #require(receiver.pixelBufferPool)
+        for t in frames {
+            var buffer = try pool.makeMutablePixelBuffer()
+            buffer.accessUnsafeMutableRawPlaneBytes { planes in
+                for plane in planes { plane.bytes.initializeMemory(as: UInt8.self, repeating: 0) }
+            }
+            try await receiver.append(CVReadOnlyPixelBuffer(buffer), with: CMTime(value: t, timescale: 60_000))
+        }
+        writer.endSession(atSourceTime: CMTime(value: end, timescale: 60_000))
+        receiver.finish()
+        await writer.finishWriting()
+        try #require(writer.status == .completed)
+    }
+
+    @available(macOS 26, *)
+    @Test func rejectsMissingRetimedAndExtraFramesAndIncorrectEnd() async throws {
+        let take = try fixture()
+        let pts: [Int64] = [0, 2000, 4000, 6000, 8000, 10000]
+        let cases: [([Int64], Int64)] = [
+            (pts, 12000),
+            ([0, 2000, 6000, 8000, 10000], 12000),
+            ([0, 2000, 5000, 6000, 8000, 10000], 12000),
+            (pts + [11000], 12000),
+            (pts, 11999)
+        ]
+        for (frames, end) in cases {
+            let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".mov")
+            defer { try? FileManager.default.removeItem(at: url) }
+            try await write(take, frames: frames, end: end, to: url)
+            let asset = TakeMovie.asset(url)
+            try #require(try await asset.load(.duration) == CMTime(value: end, timescale: 60_000))
+            if frames == pts && end == 12000 {
+                #expect(try await TakeMovie.read(url) == take)
+            } else {
+                await #expect(throws: MovieProblem.duration) { try await TakeMovie.inspect(url) }
+            }
+        }
+    }
+
+    /// Replace exactly one fixed-width field in a generated QuickTime box.
+    /// The compressed pictures, timestamps and pose metadata stay intact.
+    private func replacing(_ key: String, old: Int32, new: Int32, in data: Data) throws -> Data {
+        func bytes(_ value: Int32) -> Data { withUnsafeBytes(of: value.bigEndian) { Data($0) } }
+        let flags = key == "hfov" ? Data() : bytes(0)
+        let header = bytes(Int32(12 + flags.count)) + Data(key.utf8) + flags
+        let target = header + bytes(old)
+        let match = try #require(data.range(of: target))
+        try #require(data.range(of: target, options: .backwards) == match)
+        var copy = data
+        copy.replaceSubrange(match, with: header + bytes(new))
+        return copy
+    }
+
+    @available(macOS 26, *)
+    @Test(.enabled(if: VTIsStereoMVHEVCEncodeSupported(), "Requires spatial MV-HEVC encoding"))
+    func checksCameraValuesBeforeStereoPlayback() async throws {
+        let replay = PreparedReplay(try fixture())
+        let adjustment = StageCamera(movie: replay, fps: 30).disparityAdjustment
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".mov")
+        defer { try? FileManager.default.removeItem(at: url) }
+        try await TakeMovie(replay, format: .spatial, width: 640).write(to: url)
+        let original = try Data(contentsOf: url)
+        let cases: [(String, Int32, Int32)] = [
+            ("blin", 12_000, 0), ("blin", 12_000, 64_000),
+            ("hfov", 54_000, 0), ("hfov", 54_000, 120_000),
+            ("dadj", adjustment, -700), ("dadj", adjustment, 0), ("dadj", adjustment, 230)
+        ]
+        for (key, old, new) in cases {
+            let copy = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".mov")
+            defer { try? FileManager.default.removeItem(at: copy) }
+            try replacing(key, old: old, new: new, in: original).write(to: copy)
+            await #expect(throws: MovieProblem.self) { try await TakeMovie.inspect(copy) }
+        }
+
+        // A different filter can legitimately have used another camera
+        // distance. Enforce an exact adjustment only on writer readback.
+        let other = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".mov")
+        defer { try? FileManager.default.removeItem(at: other) }
+        try replacing("dadj", old: adjustment, new: adjustment - 1, in: original).write(to: other)
+        #expect(try await TakeMovie.read(other) == replay.take)
+        await #expect(throws: MovieProblem.calibration) {
+            try await TakeMovie.inspect(other, expectedAdjustment: adjustment)
+        }
+    }
+}
