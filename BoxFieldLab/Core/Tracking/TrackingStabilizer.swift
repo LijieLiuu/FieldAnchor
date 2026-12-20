@@ -158,7 +158,9 @@ struct TrackingStabilizer: Sendable {
                 preservesTilt && angularDistance(simd_quatf(old), simd_quatf(input.rawWorldTransform)) >
                     0.4 + 7 * Float(seconds)
             }
-            if delta > bound || rotationJump(from: display, after: dt) {
+            // Rebasing a relative recording can move an exact 50 mm step
+            // across the gate. Resolve submicrometer ties consistently.
+            if delta > bound + 0.5e-6 || rotationJump(from: display, after: dt) {
                 guard let prior = pendingJump?.observation,
                       simd_distance(input.rawWorldTransform.translation, prior.rawWorldTransform.translation) <
                         0.04 + Float(time - prior.timestamp) * 2.5,
@@ -360,7 +362,8 @@ struct TrackingStabilizer: Sendable {
         let yaw = raw.yawRadians
         let previous = display.yawRadians
         let delta = shortestAngleDifference(from: previous, to: yaw)
-        if abs(delta) > parameters.yawFlipThresholdRadians {
+        // Quaternion round trips can shift a tie by several Float ulps at ±π.
+        if abs(delta) > parameters.yawFlipThresholdRadians + 2e-6 {
             angularVelocity = .zero
             // Reject the isolated symmetry flips seen on a rectangular reference.
             // Sustained, consistent observations must eventually win over old yaw.
