@@ -79,6 +79,7 @@ final class AppModel {
     @ObservationIgnored private var previousTime: Double?
     @ObservationIgnored private var nextPin = 0
     @ObservationIgnored private var lastIdentity: UUID?
+    @ObservationIgnored private var fitLiveView = false
 
     #if os(visionOS)
     enum Presentation { case closed, opening, open, closing }
@@ -545,8 +546,8 @@ final class AppModel {
         tick(at: CACurrentMediaTime(), force: true)
     }
 
-    private func receive(_ event: SensorEvent, receivedAt: Double? = nil, mappedClock: Bool = false,
-                         perceivedOffsetMM: Float? = nil) {
+    func receive(_ event: SensorEvent, receivedAt: Double? = nil, mappedClock: Bool = false,
+                 perceivedOffsetMM: Float? = nil) {
         let prior = live.count
         live.consume(event, receivedAt: receivedAt, mappedClock: mappedClock)
         guard prior != live.count else { return }
@@ -559,6 +560,7 @@ final class AppModel {
                            perceivedOffsetMM: perceivedOffsetMM)
         if lastIdentity != live.filter.activeID {
             lastIdentity = live.filter.activeID
+            fitLiveView = isHardware && lastIdentity != nil
             clearProbes()
             resetRendering()
         }
@@ -569,6 +571,7 @@ final class AppModel {
         metrics = .init()
         live.clearSource(at: CACurrentMediaTime(), parameters: parameters, interruption: interruption)
         lastIdentity = nil
+        fitLiveView = false
         if isHardware { display?.paused = true }
         if !isReplay {
             clearProbes()
@@ -608,6 +611,12 @@ final class AppModel {
             guard force || live.count != 0 || frame.state.trackingState != .notSeen else { return }
             if !force && idle && live.count == frame.index && now - frame.time < 0.1 { return }
             frame = live.sample(at: now, relative: isHardware)
+            // Reference bounds first arrive with the anchor. Frame it once,
+            // then preserve the user's camera through motion and short losses.
+            if fitLiveView && frame.state.trackingState == .tracked {
+                resetView()
+                fitLiveView = false
+            }
             if let published = diagnostics.sample(frame) { metrics = published }
             // Provider notifications wake the window. Never poll for the first
             // detection, or keep the link alive after the last metrics expire.

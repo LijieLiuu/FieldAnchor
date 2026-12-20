@@ -163,6 +163,32 @@ import Testing
         #expect(studio.frame.state.displayWorldTransform == studio.replay.sample(at: 4.5).state.displayWorldTransform)
     }
 
+    @Test func firstLivePoseFitsTheReferenceOncePerAnchor() {
+        let model = AppModel()
+        model.select(.objectTracking)
+        let center = SIMD3<Float>(0, 0.164, 0)
+        let extent = SIMD3<Float>(0.2, 0.328, 0.074)
+        let id = UUID()
+        func deliver(_ t: Double, id: UUID, x: Float = 0) {
+            model.receive(.update(.init(kind: .box, observationID: id, timestamp: t,
+                rawWorldTransform: .worldUp(position: [x, 1.2, -0.8], yaw: 0),
+                rawBoundingBoxCenter: center, rawBoundingBoxExtent: extent, isCurrentlyDetected: true)),
+                receivedAt: t)
+            model.tick(at: t, force: true)
+        }
+        deliver(1, id: id)
+        let camera = model.camera
+        let view = camera.projection(in: CGSize(width: 1280, height: 720))
+        let top = SpatialTake.stageOrigin + center + SIMD3<Float>(0, extent.y * 1.45, 0)
+        #expect(view.point(top).y > 0)
+        model.camera.zoom = 1.35
+        deliver(1.04, id: id, x: 0.01)
+        #expect(model.camera.zoom == 1.35)
+        model.receive(.removed(id, 1.05))
+        deliver(1.1, id: UUID())
+        #expect(model.camera == camera)
+    }
+
     @Test func fittedCamerasFollowTheLatestReconstructionAndRespectManualZoom() {
         let studio = AppModel()
         for demo in [StudioDemo.blind, .rotation, .delay] {
