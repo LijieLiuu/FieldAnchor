@@ -34,9 +34,13 @@ Open **?** on either platform, or use the Mac **Demo** menu. Each shortcut repla
 
 **Space** toggles playback. **Left** and **Right** step by event in a replay. Select the clock or use **⌘G** to go to a specific time in seconds with up to six decimal places. Drag to orbit, pinch to zoom and reset with the viewfinder. **Evaluate** runs ten synthetic scenarios across three presets. **Shared samples** compares presets at the same visible instants in the same tracking state. A hard interval hidden by one filter can drop out for all three. Check sample counts and lost time alongside RMS.
 
+For a closer look, choose **Close-up** (the magnifying glass in a small window). The replay pauses and the camera frames this instant. Orbit or zoom independently of the overview. Switch filters to compare them with the same framing. Choose **Overview**, play or move the playhead to return. The inspection camera only affects the preview.
+
+Try **⌘3 → Probe → Example pair** at 3.50 s. Holding the false rotation puts pins A and B **168.0 mm** and **210.2 mm** from their references. Their displayed errors are **0.5 mm** and **0.7 mm**. The ideal field strength stays constant at each local point. Recorded takes without a reference show the shift between raw and displayed positions.
+
 ## Replay measured camera motion
 
-[Drive a virtual phone with six optical trajectories](BoxFieldLab/Docs/MOTION.md) from the TUM RGB-D benchmark. The example takes use measured poses and simulated delivery. In `plant`, pause at **20.792300** and switch **Follow sustained turns** on and off. Compare angle and center errors at the same instant. The [measurements](BoxFieldLab/Docs/Measurements/mocap.csv) include clean and noisy inputs, a two-sample predictor and cases where a better average hides larger peaks.
+[Drive a virtual phone with six optical trajectories](BoxFieldLab/Docs/MOTION.md) from the TUM RGB-D benchmark. The example takes use measured poses and simulated delivery. In `plant`, pause at **20.792300** and select **Close-up**. Switch **Follow sustained turns** on and off. Compare angle and center errors at the same instant. The [measurements](BoxFieldLab/Docs/Measurements/mocap.csv) include clean and noisy inputs, a two-sample predictor and cases where a better average hides larger peaks.
 
 ## Inspect an original movie
 

@@ -35,7 +35,7 @@ bash Tools/mocap.sh "$data" "$data/replays" > "$data/results.csv"
 printf 'View the six JSON files in %s/replays\n' "$data"
 ```
 
-Open `TUM-fr1-plant-lag4.json` in FieldAnchor. Pause and use **⌘G** to go to **20.792300**. Select **Angle error** in the plot menu. With Balanced, switch **Follow sustained turns** on, then off. The instant angle changes from about 2.07° to 0.46° and back. The angle RMS in the inspector goes from 2.42° to 1.56°. The playhead stays fixed. Next try `desk` at 11.659800. At that instant the angle improves but center error grows from 2.41 to 3.78 mm. Rotation and translation can reinforce or cancel one another at a particular point.
+Open `TUM-fr1-plant-lag4.json` in FieldAnchor. Pause and use **⌘G** to go to **20.792300**. Select **Angle error** in the plot menu, then **Close-up** in the preview to hold one camera position. With Balanced, switch **Follow sustained turns** on, then off. The instant angle changes from about 2.07° to 0.46° and back. The angle RMS in the inspector goes from 2.42° to 1.56°. The playhead stays fixed. Next try `desk` at 11.659800. At that instant the angle improves but center error grows from 2.41 to 3.78 mm. Rotation and translation can reinforce or cancel one another at a particular point.
 
 The app labels these files **Synthetic** because they contain a reference and a simulated clock. Its angle statistic samples the entire replay at 90 Hz while tracked or temporarily lost, including the warm-up and interpolated references between reports. Across an optical gap, intermediate poses in the chart are illustrative. The experiment below scores only original measured timestamps after the first second. The two statistics answer different questions.
 
