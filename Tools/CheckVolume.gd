@@ -39,7 +39,7 @@ func inspect(archive: ZIPReader) -> String:
     var checksum := HashingContext.new()
     checksum.start(HashingContext.HASH_SHA256)
     checksum.update(source)
-    if checksum.finish().hex_encode() != timeline.takeSHA256 or take.version not in [1, 2] or timeline.version != 1:
+    if checksum.finish().hex_encode() != timeline.takeSHA256 or (take.version != 1 and take.version != 2) or timeline.version != 1:
         return "Mismatched take or unsupported version."
     var model: Dictionary = meta.models[0]
     var field: Dictionary = model.fields[0]
@@ -48,9 +48,17 @@ func inspect(archive: ZIPReader) -> String:
     if frames.is_empty() or frames.size() != part.times.size() or part.times != field.times:
         return "Solver times do not agree."
     var end := int(take.frames.back().timeUs)
+    # Views can coalesce timestamps within one part per million. A final
+    # regular tick in that interval is replaced by the exact endpoint.
+    var expected := range(0, end, 100000)
+    if not expected.is_empty() and (end - expected.back()) * 1000000 <= end:
+        expected.pop_back()
+    expected.append(end)
+    if expected.size() != frames.size():
+        return "Unexpected solver step count."
     for i in frames.size():
         var event: Dictionary = frames[i]
-        if event.timeUs != mini(i * 100000, end) or event.timeUs != roundi(part.times[i] * 1e6):
+        if event.timeUs != expected[i] or event.timeUs != roundi(part.times[i] * 1e6):
             return "Unexpected presentation time at step %d." % (i + 1)
         var mesh_bytes := archive.read_file("%s/%04d.glb" % [part.path, i + 1])
         var doc := GLTFDocument.new()

@@ -47,7 +47,11 @@ enum FieldArchive {
         guard let end = take.frames.last?.timeUs else { throw SpatialTake.Problem.duration }
         // Integer scheduling keeps a non-grid endpoint exactly once. The validated
         // 60 second take limit bounds this at 601 meshes and 601 x 32 KiB bricks.
-        let ticks = Array(stride(from: 0, to: end, by: 100_000)) + [end]
+        var ticks = Array(stride(from: 0, to: end, by: 100_000))
+        // A viewer can merge solver times within 1 ppm, selecting the later
+        // geometry at the earlier time. Keep only the exact endpoint in a tie.
+        if let previous = ticks.last, end - previous <= end / 1_000_000 { ticks.removeLast() }
+        ticks.append(end)
         let frames = ticks.map { Frame(timeUs: $0, replay: replay) }
         let timeline = Timeline(takeSHA256: digest, frames: frames)
         let grid = Grid(take: take, frames: frames)
@@ -92,7 +96,8 @@ enum FieldArchive {
     Each cell contains ideal dipole magnitude in relative units, clipped to 12.7. No field is measured.
     The dipole points along object +X. Its origin is the bounding box center and one length is its longest side.
     Byte 0 means unavailable. Bytes 1 to 255 span 0 to 12.7 in steps of 0.05, x fastest.
-    Steps are sampled at 10 Hz and the exact end time. Hold the last step between samples.
+    Steps are sampled at 10 Hz and the exact end time. The endpoint replaces a tick within one part per million.
+    Hold the last step between samples.
     Display.json gives relative poses with XYZW rotations and microsecond times. Its digest identifies Take.json.
     """
 
@@ -131,6 +136,14 @@ enum FieldArchive {
                     low = simd_min(low, center)
                     high = simd_max(high, center)
                 }
+            }
+            // Delayed reports can all expire before presentation. Center the
+            // empty grid on the first report without showing it or filling any cells.
+            if low.x > high.x {
+                low = take.frames.first?.observation.map {
+                    $0.position + simd_quatf(vector: $0.rotation).normalized.act(take.center)
+                } ?? .zero
+                high = low
             }
             let pad = SIMD3(repeating: take.extent.max() * 1.25)
             origin = low - pad
@@ -183,7 +196,10 @@ enum FieldArchive {
     private static func xyz(_ v: SIMD3<Float>) -> [Float] { [v.x, v.y, v.z] }
 
     private static func json(_ value: [String: Any]) throws -> Data {
-        try JSONSerialization.data(withJSONObject: value, options: [.sortedKeys, .withoutEscapingSlashes])
+        // Foundation raises an Objective-C exception for non-finite numbers,
+        // which a Swift catch cannot intercept. Fail as a normal export error.
+        guard JSONSerialization.isValidJSONObject(value) else { throw SpatialTake.Problem.invalid }
+        return try JSONSerialization.data(withJSONObject: value, options: [.sortedKeys, .withoutEscapingSlashes])
     }
 
     /// A complete glTF scene per step. Each outline is one indexed triangle

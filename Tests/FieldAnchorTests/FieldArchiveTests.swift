@@ -170,6 +170,49 @@ struct FieldArchiveTests {
         }
     }
 
+    @Test func expiredBeforeDeliveryMakesAnEmptyFiniteVolume() async throws {
+        let pose = SpatialTake.Pose(position: [0.5, 0, 0], rotation: [0, 0, 0, 1])
+        let take = try SpatialTake(source: .arkit, kind: .phone, center: [0, 0.1, 0], extent: [0.1, 0.1, 0.1],
+            parameters: .defaults, frames: [
+                .init(timeUs: 0, event: .pose, observation: pose, reference: nil, sensorTimeUs: -1_000_000),
+                .init(timeUs: 500_000, event: .removed, observation: nil, reference: nil, sensorTimeUs: 500_000)
+            ], timing: .provider)
+        let data = try await FieldArchive.encode(PreparedReplay(take))
+        try inspect(data) { manifest, timeline, _, read in
+            let field = manifest.models[0].fields[0]
+            #expect(simd_distance(field.box.origin + field.box.size * 0.5, pose.position + take.center) < 0.00001)
+            #expect(field.box.size.min() > 0)
+            #expect(timeline.frames.count == 6)
+            for (i, frame) in timeline.frames.enumerated() {
+                #expect(frame.state == "lost" && frame.display == nil && frame.raw == nil)
+                let step = String(format: "%04d", i + 1)
+                let mesh = try nodes(in: read("models/pose/\(step).glb"))
+                #expect(mesh.map(\.name) == ["Bounds"])
+                let brick = try read("fields/dipole/\(step).bin")
+                #expect(brick.count == 32 * 32 * 32 && brick.allSatisfy { $0 == 0 })
+            }
+        }
+    }
+
+    @Test(arguments: [1_000_000, 1_000_001, 1_000_002])
+    func closeSolverStepsKeepTheExactEndpoint(end: Int) async throws {
+        let pose = SpatialTake.Pose(position: .zero, rotation: [0, 0, 0, 1])
+        let take = try SpatialTake(source: .arkit, kind: .box, center: .zero, extent: [0.1, 0.1, 0.1],
+            parameters: .defaults, frames: [
+                .init(timeUs: 0, event: .pose, observation: pose, reference: nil),
+                .init(timeUs: 999_999, event: .pose, observation: pose, reference: nil),
+                .init(timeUs: end, event: .removed, observation: nil, reference: nil)
+            ])
+        let data = try await FieldArchive.encode(PreparedReplay(take))
+        try inspect(data) { _, timeline, _, _ in
+            let times = timeline.frames.map(\.timeUs)
+            #expect(times.last == end)
+            #expect(timeline.frames.last?.state == "lost")
+            #expect(times.dropLast().last == (end == 1_000_002 ? 1_000_000 : 900_000))
+            #expect(times.count == (end == 1_000_002 ? 12 : 11))
+        }
+    }
+
     @Test func cancellationDoesNotPublishAnArchive() async throws {
         let replay = PreparedReplay(try TrackingScenario.hiddenMotion.makeTake())
         let task = Task { try await FieldArchive.encode(replay) }
