@@ -24,6 +24,9 @@ private struct Noise {
 /// Särkkä, Example 7.1, https://users.aalto.fi/~ssarkka/course_s2014/sde_course_booklet.pdf#page=93
 /// Covariance cross-check https://filterpy.readthedocs.io/en/latest/_modules/filterpy/common/discretization.html
 private struct Kalman {
+    private let gated: Bool
+
+    init(gated: Bool) { self.gated = gated }
     private var time = -Double.infinity
     private var p = Vector.zero
     private var v = Vector.zero
@@ -51,7 +54,7 @@ private struct Kalman {
         let b = pv + dt * (vv + q * dt / 2)
         let c = vv + q * dt
         // Reject isolated jumps outside a velocity-dependent maneuver allowance.
-        guard simd_length(innovation) <= 0.05 + min(2.5, 3 * simd_length(v)) * dt else { return }
+        if gated && simd_length(innovation) > 0.05 + min(2.5, 3 * simd_length(v)) * dt { return }
         let kp = a / (a + r)
         let kv = b / (a + r)
         p = predicted + kp * innovation
@@ -72,10 +75,12 @@ private enum Motion: String {
     case still, noisyStill, slow, sweep, stopGo, reversal, occlusion, impulses
     case reach, fastPickup, tiltStill, tiltNoisy, tiltCarry, tiltTurn, tiltSpike
     case slide300, slide500, interruptedSlide, pairedClutter, pairedRamp
+    case lateralSpike, corner
 
     static let standard: [Self] = [
         .still, .noisyStill, .slow, .sweep, .stopGo, .reversal, .occlusion, .impulses,
-        .reach, .fastPickup, .tiltStill, .tiltNoisy, .tiltCarry, .tiltTurn, .tiltSpike
+        .reach, .fastPickup, .tiltStill, .tiltNoisy, .tiltCarry, .tiltTurn, .tiltSpike,
+        .lateralSpike, .corner
     ]
     static let sparse: [Self] = [
         .still, .slide300, .slide500, .interruptedSlide, .stopGo, .reversal, .impulses, .pairedClutter, .pairedRamp
@@ -102,7 +107,14 @@ private enum Motion: String {
         switch self {
         // The slide names encode speed in millimeters per second.
         case .slide300, .interruptedSlide: return [Float(0.3 * seconds), 0, 0]
-        case .slide500: return [Float(0.5 * seconds), 0, 0]
+        case .slide500, .lateralSpike: return [Float(0.5 * seconds), 0, 0]
+        case .corner:
+            // Contrast false lateral excursions with real right-angle turns.
+            // Traverse each 30 cm side of a square in 0.6 seconds.
+            let phase = t.truncatingRemainder(dividingBy: 2.4) / 0.6
+            let x = min(1, max(0, 1.5 - abs(phase - 1.5)))
+            let y = min(1, max(0, 1.5 - abs(phase - 2.5)))
+            return [x * 0.3, y * 0.3, 0]
         case .pairedClutter, .pairedRamp: return .zero
         case .still, .noisyStill, .impulses, .tiltStill, .tiltNoisy, .tiltSpike, .tiltTurn: return .zero
         case .reach, .fastPickup, .tiltCarry:
@@ -129,7 +141,7 @@ private enum Motion: String {
         let angles: Vector
         switch self {
         case .still, .noisyStill, .impulses, .slide300, .slide500, .interruptedSlide,
-             .pairedClutter, .pairedRamp: angles = .zero
+             .pairedClutter, .pairedRamp, .lateralSpike, .corner: angles = .zero
         case .slow: angles = [0, Float(0.19 * sin(t * 1.2)), 0]
         case .stopGo: angles = [0, truth(t).x * 3, 0]
         case .reversal: angles = [0, truth(t).x * 4.5, 0]
@@ -201,7 +213,7 @@ private enum Motion: String {
             if noise.uniform() < 0.05 { continue }
             let delay = 0.008 + 0.03 * noise.uniform()
             let missing = self == .occlusion && t.truncatingRemainder(dividingBy: 2) < 0.4
-            let spike = (self == .impulses || self == .tiltSpike) && t >= nextSpike
+            let spike = (self == .impulses || self == .tiltSpike || self == .lateralSpike) && t >= nextSpike
             if spike { nextSpike += 0.8 }
 
             // Hand trials have larger noise along Z and 60 ms autocorrelation.
@@ -211,7 +223,9 @@ private enum Motion: String {
             let jitter = Vector(noise.normal(), noise.normal(), noise.normal())
             drift = sixDOF || self == .reach || self == .fastPickup
                 ? drift * a + jitter * Vector(0.0013, 0.0013, 0.0035) * b : jitter * sigma
-            let position = truth(t) + drift + (spike && !sixDOF ? Vector(0.08, 0, 0) : .zero)
+            var position = truth(t) + drift
+            if spike && self == .impulses { position.x += 0.08 }
+            if spike && self == .lateralSpike { position.y += 0.08 }
             let perturbation: simd_quatf
             if sixDOF {
                 let std: Float = self == .tiltNoisy ? 0.026 : 0.009
@@ -221,7 +235,7 @@ private enum Motion: String {
                 let axis = angle > 0 ? wobble / angle : Vector(1, 0, 0)
                 perturbation = simd_quatf(angle: angle + (spike ? 2 : 0), axis: axis)
             } else {
-                perturbation = simd_quatf(angle: noise.normal() * 0.01 + (spike ? Float.pi : 0), axis: [0, 1, 0])
+                perturbation = simd_quatf(angle: noise.normal() * 0.01 + (spike && self == .impulses ? Float.pi : 0), axis: [0, 1, 0])
             }
             let rotation = orientation(t) * perturbation
             let event = observation(at: t, position: position, rotation: rotation, missing: missing)
@@ -265,7 +279,7 @@ private enum MotionStress {
             FileHandle.standardError.write(Data("Usage: bash Tools/motion-stress.sh [first-seed] [--sparse]\n".utf8))
             exit(2)
         }
-        print("motion,hz,scored,held_rms_mm,held_p95_mm,held_peak_mm,kalman_rms_mm,kalman_p95_mm,kalman_peak_mm,display_rms_mm,display_p95_mm,display_peak_mm,held_angle_rms_deg,display_angle_rms_deg,temporary,lost,stale,first_seed")
+        print("motion,hz,scored,held_rms_mm,held_p95_mm,held_peak_mm,kalman_rms_mm,kalman_p95_mm,kalman_peak_mm,display_rms_mm,display_p95_mm,display_peak_mm,held_angle_rms_deg,display_angle_rms_deg,temporary,lost,stale,first_seed,ungated_rms_mm,ungated_p95_mm,ungated_peak_mm")
         for motion in sparse ? Motion.sparse : Motion.standard {
             for hz in sparse ? [5, 8, 15] : [15, 30, 60, 90] {
                 run(motion, hz: hz, seeds: seed..<(seed + trials), sparse: sparse)
@@ -277,6 +291,7 @@ private enum MotionStress {
         let duration = sparse ? 12 : 9
         var held = Score()
         var kalman = Score()
+        var ungated = Score()
         var display = Score()
         var stale = 0 // All rejected duplicate/out-of-order packets, including warm-up.
         var temporary = 0
@@ -284,7 +299,10 @@ private enum MotionStress {
         for seed in seeds {
             let events = motion.stream(hz: hz, seed: seed, duration: duration, sparse: sparse)
             var filter = TrackingStabilizer()
-            var reference = Kalman()
+            // The same covariance model with and without its jump gate.
+            // The gate can suppress legitimate motion at sparse input rates.
+            var reference = Kalman(gated: true)
+            var plain = Kalman(gated: false)
             var cursor = 0
             var latestTime = -Double.infinity
             var latest = Vector.zero
@@ -307,6 +325,7 @@ private enum MotionStress {
                         latest = observation.rawWorldTransform.translation
                         latestRotation = simd_quatf(observation.rawWorldTransform)
                         reference.ingest(latest, at: observation.timestamp)
+                        plain.ingest(latest, at: observation.timestamp)
                     }
                 }
                 guard i >= 90 else { continue }
@@ -321,6 +340,7 @@ private enum MotionStress {
                 let rotation = motion.orientation(t)
                 held.add(latest - target, angle: angularDistance(rotation, latestRotation))
                 kalman.add(reference.sample(at: t) - target)
+                ungated.add(plain.sample(at: t) - target)
                 display.add(state.displayWorldTransform.translation - target,
                             angle: angularDistance(rotation, simd_quatf(state.displayWorldTransform)))
             }
@@ -330,6 +350,6 @@ private enum MotionStress {
         let heldAngle = String(format: "%.3f", sqrt(held.angleSquared / Double(count)))
         let angle = String(format: "%.3f", sqrt(display.angleSquared / Double(count)))
         print("\(motion.rawValue),\(hz),\(count),\(held.summary),\(kalman.summary),\(display.summary),"
-            + "\(heldAngle),\(angle),\(temporary),\(lost),\(stale),\(seeds.lowerBound)")
+            + "\(heldAngle),\(angle),\(temporary),\(lost),\(stale),\(seeds.lowerBound),\(ungated.summary)")
     }
 }
