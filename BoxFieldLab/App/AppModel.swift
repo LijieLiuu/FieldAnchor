@@ -81,7 +81,7 @@ final class AppModel {
         analysis = ReplayAnalysis(initial)
         transport = Transport(duration: initial.duration)
         frame = initial.sample(at: 0)
-        camera = StageCamera(take: take)
+        camera = StageCamera(preview: initial)
         live = LiveTracking(parameters: .defaults)
     }
 
@@ -226,7 +226,6 @@ final class AppModel {
         frame = prepared.sample(at: time)
         analysis = precomputed ?? ReplayAnalysis(prepared)
         parameters = prepared.parameters
-        camera = StageCamera(take: prepared.take)
         clearProbes()
         options.showSection = false
         transport = Transport(duration: prepared.duration)
@@ -315,8 +314,23 @@ final class AppModel {
     }
 
     func resetView() {
-        camera = isReplay ? StageCamera(take: replay.take) :
-            StageCamera(focus: SpatialTake.stageOrigin + SIMD3(0, 0.06, 0), distance: 1.04)
+        if isReplay {
+            camera = StageCamera(preview: replay, section: options.showSection)
+        } else if isHardware && frame.state.hasPose {
+            let state = frame.state
+            let center = state.displayWorldTransform.transformPoint(state.rawBoundingBoxCenter)
+            camera = StageCamera(focus: center, distance: max(1.04, state.rawBoundingBoxExtent.max() * 5.7))
+        } else {
+            camera = StageCamera(focus: SpatialTake.stageOrigin + SIMD3(0, 0.06, 0), distance: 1.04)
+        }
+    }
+
+    func toggleSection() {
+        // Widen an untouched viewport for the outer ring. Keep a manually
+        // chosen angle or zoom, which is often intentional for a precise tap.
+        let automatic = isReplay && camera == StageCamera(preview: replay, section: options.showSection)
+        options.showSection.toggle()
+        if automatic { resetView() }
     }
 
     var probeInstructions: String {

@@ -79,43 +79,73 @@ struct StageCamera: Sendable, Equatable {
                        simd_length(span) * 1.4 + take.extent.max() * 2.6)
     }
 
-    /// Fit both estimated and reference geometry before locking stereo metadata.
-    /// This is presentation-only and never feeds the filter or changes over time.
+    /// Frame a window once, including the corrected pose. A rotated local
+    /// center may be far from the raw center when the upright prior is on.
+    init(preview replay: PreparedReplay, section: Bool = false) {
+        self.init(take: replay.take)
+        let fit = Framing(self, width: replay.take.extent.max(), section: section)
+        for (frame, checkpoint) in zip(replay.take.frames, replay.checkpoints) {
+            let time = max(frame.seconds, checkpoint.filter.lastSourceTime ?? frame.seconds)
+            let state = checkpoint.filter.sample(at: time)
+            distance = max(distance, fit.distance(state, reference: frame.reference?.matrix, center: replay.take.center))
+        }
+    }
+
+    /// Fit every encoded instant in both eyes before locking stereo metadata.
+    /// This is presentation-only and never feeds the estimator.
     init(movie replay: PreparedReplay, fps: Int32, captions: Bool = false, including instant: Double? = nil) {
         self.init(take: replay.take)
-        let view = projection(in: CGSize(width: 1280, height: 720))
-        // Fit a bounding sphere against all four image edges in both eyes.
-        // In camera coordinates each clipping plane has normal (1, 0, m)
-        // or (0, 1, m), so its support radius is r * sqrt(1 + m²).
-        let slope = tan(Self.horizontalFOV * .pi / 360)
-        let xSlope = slope * 0.92
-        let ySlope = slope * (9 / 16) * (captions ? 0.68 : 0.92)
-        let radius = replay.take.extent.max() * 1.08
-        let lateral = radius * sqrt(1 + xSlope * xSlope) + Self.baselineMeters * 0.5
-        let vertical = radius * sqrt(1 + ySlope * ySlope)
-        func requiredDistance(_ pose: simd_float4x4) -> Float {
-            let offset = pose.transformPoint(replay.take.center) - view.focus
-            let front = simd_dot(offset, view.toward)
-            return max((front + radius) / 0.40,
-                       front + (abs(simd_dot(offset, view.right)) + lateral) / xSlope,
-                       front + (abs(simd_dot(offset, view.up)) + vertical) / ySlope)
-        }
-        func fit(_ t: Double) -> Float {
-            let sample = replay.sample(at: t)
-            var minimum: Float = 0
-            if sample.state.hasPose {
-                minimum = max(requiredDistance(sample.state.displayWorldTransform),
-                              requiredDistance(sample.state.rawWorldTransform))
-            }
-            if let reference = sample.reference { minimum = max(minimum, requiredDistance(reference)) }
-            return minimum
+        let fit = Framing(self, width: replay.take.extent.max(), stereo: true, captions: captions)
+        func required(_ t: Double) -> Float {
+            let frame = replay.sample(at: t)
+            return fit.distance(frame.state, reference: frame.reference, center: replay.take.center)
         }
         let rate = Double(max(1, fps))
         for i in 0..<Int(ceil(replay.duration * rate)) {
             let t = (Double(i) / rate * 1_000_000).rounded() / 1_000_000
-            distance = max(distance, fit(t))
+            distance = max(distance, required(t))
         }
-        if let instant { distance = max(distance, fit(instant)) }
+        if let instant { distance = max(distance, required(instant)) }
+    }
+
+    /// A sphere tested against the four image edges. In camera coordinates
+    /// each plane has normal (1, 0, m) or (0, 1, m), so its support radius
+    /// is r * sqrt(1 + m²). A window has at least the field of view of 16:9.
+    private struct Framing {
+        let view: Projection
+        let radius: Float
+        let xSlope: Float
+        let ySlope: Float
+        let lateral: Float
+        let vertical: Float
+
+        init(_ camera: StageCamera, width: Float, stereo: Bool = false, captions: Bool = false,
+             section: Bool = false) {
+            view = camera.projection(in: CGSize(width: 1280, height: 720))
+            let slope = tan(StageCamera.horizontalFOV * .pi / 360)
+            let usable: Float = stereo ? 0.92 : 0.95
+            radius = width * (section ? 1.45 : 1.08)
+            xSlope = slope * usable
+            ySlope = slope * (9 / 16) * (captions ? 0.68 : usable)
+            lateral = radius * sqrt(1 + xSlope * xSlope) + (stereo ? StageCamera.baselineMeters * 0.5 : 0)
+            vertical = radius * sqrt(1 + ySlope * ySlope)
+        }
+
+        func distance(_ state: StabilizedTrackedState, reference: simd_float4x4?, center: SIMD3<Float>) -> Float {
+            func required(_ pose: simd_float4x4) -> Float {
+                let offset = pose.transformPoint(center) - view.focus
+                let front = simd_dot(offset, view.toward)
+                return max((front + radius) / 0.40,
+                           front + (abs(simd_dot(offset, view.right)) + lateral) / xSlope,
+                           front + (abs(simd_dot(offset, view.up)) + vertical) / ySlope)
+            }
+            var minimum: Float = 0
+            if state.hasPose {
+                minimum = max(required(state.displayWorldTransform), required(state.rawWorldTransform))
+            }
+            if let reference { minimum = max(minimum, required(reference)) }
+            return minimum
+        }
     }
 
     struct Projection: Sendable {

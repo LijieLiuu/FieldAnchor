@@ -47,6 +47,68 @@ struct PlacementTests {
         #expect(studio.replayPlacement == .identity)
     }
 
+    @Test @MainActor func windowIncludesLiftInvertedCenterAndSeparateReference() throws {
+        let studio = AppModel()
+        for (height, center, ref) in [(Float(1.5), Float(0.081), Float(0)), (4, 0.08, 0), (0, 0.2, 1)] {
+            let frames = (0...150).map { i in
+                let pose = SpatialTake.Pose(position: [0, height * Float(i) / 150, 0], rotation: [1, 0, 0, 0])
+                let truth = SpatialTake.Pose(position: [0, ref, 0], rotation: [0, 0, 0, 1])
+                return SpatialTake.Frame(timeUs: i * 1_000_000 / 30, event: .pose, observation: pose,
+                                         reference: ref > 0 ? truth : nil)
+            }
+            let take = try SpatialTake(source: ref > 0 ? .synthetic : .arkit, kind: ref > 0 ? .box : .phone,
+                                       center: [0, center, 0], extent: [0.08, 0.162, 0.012],
+                                       parameters: .defaults, frames: frames)
+            let replay = PreparedReplay(take)
+            studio.install(replay, name: "Lift")
+            let view = studio.camera.projection(in: CGSize(width: 1280, height: 720))
+            var inset = CGFloat.infinity
+            for i in 0...450 {
+                let frame = replay.sample(at: Double(i) / 90)
+                for pose in [frame.state.displayWorldTransform, frame.state.rawWorldTransform, frame.reference].compactMap({ $0 }) {
+                    let origin = pose.transformPoint(take.center)
+                    for axis in [view.right, view.up, -view.up, -view.right] {
+                        let point = view.point(origin + axis * (1.08 * take.extent.max()))
+                        inset = min(inset, point.x, 1280 - point.x, point.y, 720 - point.y)
+                    }
+                }
+            }
+            #expect(inset > 0)
+        }
+    }
+
+    @Test @MainActor func openingASectionFitsItsRimAndRespectsTheUsersOrbit() throws {
+        let studio = AppModel()
+        for scenario in TrackingScenario.allCases {
+            let replay = PreparedReplay(try scenario.makeTake())
+            studio.install(replay, name: "Framing")
+            let normal = studio.camera
+            studio.toggleSection()
+            let view = studio.camera.projection(in: CGSize(width: 1280, height: 720))
+            var minimum = CGFloat.infinity
+            for record in replay.take.frames {
+                let state = replay.sample(at: record.seconds).state
+                guard state.trackingState == .tracked else { continue }
+                for i in 0..<24 {
+                    let angle = Float(i) * Float.pi / 12
+                    let local = SIMD3<Float>(cos(angle), sin(angle), 0) * (1.45 * replay.take.extent.max())
+                    let p = view.point(state.displayWorldTransform.transformPoint(replay.take.center + local))
+                    minimum = min(minimum, p.x, 1280 - p.x, p.y, 720 - p.y)
+                }
+            }
+            #expect(minimum > 0)
+            studio.toggleSection()
+            #expect(studio.camera == normal)
+            studio.camera.azimuth = 0.9
+            studio.camera.zoom = 1.35
+            let custom = studio.camera
+            studio.toggleSection()
+            #expect(studio.camera == custom)
+            studio.resetView()
+            #expect(studio.camera == StageCamera(preview: replay, section: true))
+        }
+    }
+
     @Test @MainActor func tuningCannotResizeOrRecenterTheSameRecording() throws {
         var recorder = try TakeRecorder(first: observation(0), parameters: .defaults)
         let pose = simd_float4x4.worldUp(position: [0, 1, -0.89], yaw: 0)

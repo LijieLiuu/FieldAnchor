@@ -109,7 +109,7 @@ struct StageView: View {
                                 .accessibilityLabel("Show original movie")
                                 .buttonStyle(StudioButton(selected: studio.showVideo, compact: true))
                         }
-                        Button { studio.options.showSection.toggle() } label: {
+                        Button { studio.toggleSection() } label: {
                             Label("Probe", systemImage: "scope")
                         }.buttonStyle(StudioButton(selected: options.showSection, compact: true))
                         Button { studio.resetView() } label: { Image(systemName: "viewfinder") }

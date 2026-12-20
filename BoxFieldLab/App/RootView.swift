@@ -310,7 +310,7 @@ private struct SpaceControls: View {
                 } else {
                     Button(studio.manualVisible ? "Hide box" : "Show box") { studio.manualVisible.toggle() }
                 }
-                Button { studio.options.showSection.toggle() } label: { Label("Probe", systemImage: "scope") }
+                Button { studio.toggleSection() } label: { Label("Probe", systemImage: "scope") }
                     .buttonStyle(StudioButton(selected: studio.options.showSection))
                 Button("Inspector") { studio.compact = false }
                 Button("Exit space") {
