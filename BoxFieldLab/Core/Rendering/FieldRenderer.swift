@@ -199,6 +199,7 @@ final class FieldRenderer {
             let display = state.displayWorldTransform
             let alignment = abs(simd_dot(simd_quatf(reference).vector, simd_quatf(display).vector))
             referenceBox.show(!tracked || simd_distance(reference.translation, display.translation) > 0.0007 ||
+                              simd_distance(reference.transformPoint(layout.center), display.transformPoint(layout.center)) > 0.0007 ||
                               alignment < cos(0.6 * .pi / 360))
         } else {
             referenceBox.show(false)

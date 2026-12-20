@@ -64,6 +64,43 @@ struct StageDrawingTests {
         }
     }
 
+    @Test func pinnedMarkersFadeWithThePredictedPose() throws {
+        let replay = PreparedReplay(try TrackingScenario.hiddenStop.makeTake())
+        let camera = StageCamera(preview: replay, section: true)
+        let probe = try #require(FieldProbe([0.75, 0.46, 0]))
+        func contrast(_ time: Double) throws -> Int {
+            let frame = replay.sample(at: time)
+            func pixels(_ pins: [FieldProbe]) throws -> Data {
+                let target = try surface(scale: 1, flipped: false)
+                StagePainter(target, size: size, camera: camera, frame: frame, parameters: replay.parameters,
+                             options: StageOptions(probes: pins)).draw()
+                target.flush()
+                return Data(bytes: target.data!, count: target.bytesPerRow * target.height)
+            }
+            let a = try pixels([]), b = try pixels([probe])
+            var peak = 0
+            for i in a.indices { peak = max(peak, abs(Int(a[i]) - Int(b[i]))) }
+            return peak
+        }
+        let last = try #require(replay.sample(at: 4).state.lastSeenTimestamp)
+        let endpoint = last + replay.parameters.temporaryLossDuration
+        #expect(replay.sample(at: endpoint).state.trackingState == .temporarilyLost)
+        #expect(try contrast(1.5) > 150)
+        #expect(try (1...60).contains(contrast(2.5)))
+        #expect(try contrast(endpoint) == 0)
+
+        // At zero opacity there is no residual contact shadow or connector.
+        // Hide synthetic truth, which remains meaningful after total loss.
+        func withoutReference(_ time: Double) throws -> Data {
+            let target = try surface(scale: 1, flipped: false)
+            StagePainter(target, size: size, camera: camera, frame: replay.sample(at: time),
+                         parameters: replay.parameters, options: StageOptions(showReference: false, probes: [probe])).draw()
+            target.flush()
+            return Data(bytes: target.data!, count: target.bytesPerRow * target.height)
+        }
+        #expect(try withoutReference(endpoint) == withoutReference(endpoint + 0.001))
+    }
+
     @Test func reducedMotionRemovesTimeVaryingDotsWhilePreservingTheField() throws {
         let replay = PreparedReplay(try TrackingScenario.hiddenStop.makeTake())
         let camera = StageCamera(take: replay.take)

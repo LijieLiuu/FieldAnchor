@@ -179,6 +179,27 @@ import Testing
         }
     }
 
+    @Test(arguments: [false, true])
+    func disablingTheSectionKeepsOuterPinsInView(manualZoom: Bool) throws {
+        let model = AppModel()
+        model.select(.microJitter, autoplay: false)
+        let original = model.camera
+        model.toggleSection()
+        let wide = model.camera
+        let pin = try #require(FieldProbe([0, 1.42, 0]))
+        model.pin(pin)
+        model.toggleSection()
+        #expect(!model.options.showSection && model.options.probes == [pin])
+        #expect(model.camera == wide)
+        model.resetView()
+        let view = model.camera.projection(in: CGSize(width: 1280, height: 720))
+        #expect(view.point(pin.position(in: model.frame.state)).y >= 17.6)
+        if manualZoom { model.camera.zoom = 1.25 }
+        let beforeClear = model.camera
+        model.clearProbes()
+        #expect(model.camera == (manualZoom ? beforeClear : original))
+    }
+
     @Test func evaluationPublishesWithoutTakingOverPlayback() async throws {
         let model = AppModel()
         model.seek(4.7)

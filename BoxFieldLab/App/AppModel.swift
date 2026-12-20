@@ -410,7 +410,8 @@ final class AppModel {
     }
 
     private func fittedCamera() -> StageCamera {
-        let section = options.showSection
+        // Pins stay visible after the section is hidden. Fit their full reach.
+        let section = options.showSection || !options.probes.isEmpty
         if let fit = fittedCameras[section] { return fit }
         let fit = StageCamera(preview: replay, section: section)
         fittedCameras[section] = fit
@@ -468,9 +469,11 @@ final class AppModel {
     }
 
     func clearProbes() {
+        let refit = isReplay && !options.showSection && !options.probes.isEmpty && camera == fittedCameras[true]
         options.probes = []
         nextPin = 0
         probeHint = nil
+        if refit { resetView() }
     }
 
     func dismissNotice() { live.dismissNotice() }

@@ -121,10 +121,15 @@ struct StagePainter {
         let scale = extent.max()
         let orientation = simd_quatf(pose).normalized
 
-        if state.hasPose {
-            let base = center - SIMD3<Float>(0, extent.y * 0.5, 0)
+        let visible = state.hasPose && opacity > 0
+        if visible {
+            // The lowest point of an oriented box depends on all three
+            // half-extents. A phone can lie flat or stand on its short edge.
+            let vertical = SIMD3(pose.columns.0.y, pose.columns.1.y, pose.columns.2.y)
+            let halfHeight = simd_dot(simd_abs(vertical), extent) * 0.5
+            let base = center - SIMD3<Float>(0, halfHeight, 0)
             let radius = CGFloat(projection.focal * scale / max(0.01, projection.depth(base)))
-            glow(projection.point(base), radius: radius * 1.35, color: ink(0x020811, 0.85), aspect: 0.32)
+            glow(projection.point(base), radius: radius * 1.35, color: ink(0x020811, 0.85 * opacity), aspect: 0.32)
             if options.showField {
                 glow(projection.point(center), radius: radius * 1.55,
                      color: ink(0x0BABCA, 0.22 * opacity), aspect: 0.8)
@@ -135,17 +140,19 @@ struct StagePainter {
         }
 
         if options.showRaw, state.trackingState == .tracked,
-           (state.correctionMM ?? 0) > 0.75 || (state.angleCorrectionDegrees ?? 0) > 0.6 {
+           (state.correctionMM ?? 0) > 0.75 || (state.centerCorrectionMM ?? 0) > 0.75 ||
+           (state.angleCorrectionDegrees ?? 0) > 0.6 {
             wireframe(state.rawWorldTransform, color: ink(0xFF867B, 0.72), width: 1, dash: [4, 4])
         }
 
         if options.showReference, let reference = frame.reference {
             let truth = reference.transformPoint(state.rawBoundingBoxCenter)
-            let significant = (frame.positionErrorMM ?? 0) > 0.7 || (frame.angularErrorDegrees ?? 0) > 0.6
+            let significant = (frame.positionErrorMM ?? 0) > 0.7 || (frame.centerErrorMM ?? 0) > 0.7 ||
+                (frame.angularErrorDegrees ?? 0) > 0.6
             if state.trackingState != .tracked || significant {
                 wireframe(reference, color: ink(0xF9C479, 0.92), width: 1.45, dash: [6, 4])
-                if state.hasPose {
-                    stroke([projection.point(center), projection.point(truth)], ink(0xF9C479), 1.6)
+                if visible {
+                    stroke([projection.point(center), projection.point(truth)], ink(0xF9C479, sqrt(opacity)), 1.6)
                     if state.trackingState == .temporarilyLost {
                         // Keep the estimated outline legible for comparison as
                         // the field fades. It vanishes with the display pose.
@@ -157,13 +164,14 @@ struct StagePainter {
             dot(p, radius: 5.5, color: ink(0x102233))
             dot(p, radius: 3.5, color: ink(0xFFD189))
         }
-        if state.hasPose {
+        // Object-local pins share the pose's visibility, as in RealityKit.
+        if visible {
             for (index, probe) in options.probes.enumerated() {
                 let p = projection.point(probe.position(in: state))
-                let color = index == 0 ? ink(0xF8D489) : ink(0xC7AAFF)
+                let color = ink(index == 0 ? 0xF8D489 : 0xC7AAFF, opacity)
                 dot(p, radius: 11, color: color)
                 text(index == 0 ? "A" : "B", at: CGPoint(x: p.x - 4.5 * unit, y: p.y + 4.5 * unit),
-                     size: 13, color: ink(0x10182A), bold: true)
+                     size: 13, color: ink(0x10182A, opacity), bold: true)
             }
         }
     }
