@@ -73,6 +73,8 @@ struct LiveTracking {
         }
     }
 
+    mutating func dismissNotice() { notice = nil }
+
     func needsStop(at now: TimeInterval) -> Bool {
         if let recorder { return recorder.isFull || now >= recorder.deadline }
         if let requested = pending?.requestedAt { return now - requested >= 2 }

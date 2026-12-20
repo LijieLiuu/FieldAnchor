@@ -3,6 +3,25 @@ import Observation
 import QuartzCore
 import SwiftUI
 
+/// Reproducible starting points for inspection. Each opens paused with the
+/// same estimator and visibility, even after a previous tuning session.
+enum StudioDemo: String, CaseIterable, Identifiable {
+    case blind = "Hidden stop"
+    case delay = "Delivery delay"
+    case rotation = "Rejected rotation"
+    case probes = "Equal-radius probes"
+
+    var id: Self { self }
+    var cue: (scenario: TrackingScenario, time: Double) {
+        switch self {
+        case .blind: (.hiddenStop, 2.5)
+        case .delay: (.delayedSlide, 4.5)
+        case .rotation: (.phoneLift, 3.5)
+        case .probes: (.steadyOrbit, 0)
+        }
+    }
+}
+
 @MainActor @Observable
 final class AppModel {
     static let immersiveSpaceID = "FieldAnchor.Space"
@@ -11,6 +30,15 @@ final class AppModel {
     private(set) var replay: PreparedReplay
     private(set) var replayPlacement: ReplayPlacement
     private(set) var analysis: ReplayAnalysis
+    private var comparison: ReplayAnalysis?
+    var plotMetric = ReplayAnalysis.Metric.error
+    var compareHold = false
+    var showingHold: Bool { compareHold && plotMetric.requiresReference }
+    var plotLimit: Float {
+        let current = plotMetric.limit(for: analysis, compareHold: showingHold)
+        guard let comparison else { return current }
+        return max(current, plotMetric.limit(for: comparison, compareHold: showingHold))
+    }
     private(set) var transport: Transport
     private(set) var frame: ReplayFrame
     private(set) var movie: MoviePlayback?
@@ -83,6 +111,18 @@ final class AppModel {
         frame = initial.sample(at: 0)
         camera = StageCamera(preview: initial)
         live = LiveTracking(parameters: .defaults)
+        updateComparison()
+    }
+
+    private func updateComparison() {
+        // Both charts use the same range, computed off the display path.
+        // Reference data affects the plot, never the estimated pose.
+        guard let alternate = scenario?.pairedScenario,
+              let take = try? alternate.makeTake(parameters: parameters) else {
+            comparison = nil
+            return
+        }
+        comparison = ReplayAnalysis(PreparedReplay(take))
     }
 
     var preset: StabilizerPreset? { StabilizerPreset.allCases.first { $0.parameters == parameters } }
@@ -187,12 +227,14 @@ final class AppModel {
         return true
     }
 
-    func select(_ scenario: TrackingScenario, preservingTime: Bool = false) {
+    func select(_ scenario: TrackingScenario, preservingTime: Bool = false, autoplay: Bool = true) {
         guard canChangeSource() else { return }
         do {
             let take = try scenario.makeTake(parameters: parameters)
             let time = preservingTime && isReplay ? frame.time : 0
-            let start = preservingTime ? playing : true
+            let start = preservingTime ? playing : autoplay
+            let priorMetric = plotMetric
+            let priorHold = compareHold
             let priorCamera = camera
             let priorPins = options.probes
             let section = options.showSection
@@ -201,11 +243,41 @@ final class AppModel {
             if preservingTime {
                 // Keep projection and object-space landmarks fixed for A/B comparisons.
                 camera = priorCamera
+                plotMetric = priorMetric
+                compareHold = priorHold
                 options.probes = priorPins
                 options.showSection = section
                 nextPin = next
             }
         } catch { issue = error.localizedDescription }
+    }
+
+    func inspect(_ scenario: TrackingScenario, at time: Double, preset: StabilizerPreset) {
+        guard canChangeSource() else { return }
+        do {
+            let take = try scenario.makeTake(parameters: preset.parameters)
+            install(PreparedReplay(take), name: scenario.label, scenario: scenario, time: time)
+        } catch { issue = error.localizedDescription }
+    }
+
+    func startDemo(_ example: StudioDemo) {
+        guard canChangeSource() else { return }
+        let cue = example.cue
+        inspect(cue.scenario, at: cue.time, preset: .balanced)
+        options = StageOptions()
+        debug = DebugOptions()
+        #if os(visionOS)
+        analytic = true
+        #endif
+        setRate(1)
+        transport.loops = true
+        switch example {
+        case .blind, .delay: compareHold = true
+        case .rotation: plotMetric = .angleCorrection
+        case .probes:
+            toggleSection()
+            placeExampleProbes()
+        }
     }
 
     func install(_ prepared: PreparedReplay, name: String, scenario: TrackingScenario? = nil,
@@ -226,6 +298,10 @@ final class AppModel {
         frame = prepared.sample(at: time)
         analysis = precomputed ?? ReplayAnalysis(prepared)
         parameters = prepared.parameters
+        if scenario == .phoneLift || scenario == .yawFlipStress { plotMetric = .angleCorrection }
+        else { plotMetric = prepared.take.source == .synthetic ? .error : .correction }
+        compareHold = prepared.take.timing == .simulated
+        updateComparison()
         clearProbes()
         options.showSection = false
         transport = Transport(duration: prepared.duration)
@@ -261,6 +337,7 @@ final class AppModel {
         parameters = updated
         replay = PreparedReplay(replay.take, parameters: updated)
         analysis = ReplayAnalysis(replay)
+        updateComparison()
         if !isReplay { clearLive() }
         resetRendering()
         tick(at: CACurrentMediaTime(), force: true)
@@ -357,11 +434,19 @@ final class AppModel {
         }
     }
 
+    func placeExampleProbes() {
+        guard options.showSection, options.probes.isEmpty, frame.state.trackingState == .tracked else { return }
+        pin(FieldProbe([0.8, 0, 0]))
+        pin(FieldProbe([0, 0.8, 0]))
+    }
+
     func clearProbes() {
         options.probes = []
         nextPin = 0
         probeHint = nil
     }
+
+    func dismissNotice() { live.dismissNotice() }
 
     func toggleRecord(replace: Bool = false) {
         guard isHardware, !suspended else { return }

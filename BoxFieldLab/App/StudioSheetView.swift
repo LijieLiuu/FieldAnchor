@@ -173,10 +173,7 @@ struct StudioSheetView: View {
                 let scores = row.scores(sharedOnly: sharedOnly)
                 GridRow {
                     Button(row.preset.label) {
-                        studio.select(row.scenario)
-                        studio.apply(row.preset.parameters)
-                        studio.pause()
-                        studio.seek(row.scenario.cues.first?.time ?? 0)
+                        studio.inspect(row.scenario, at: row.scenario.cues.first?.time ?? 0, preset: row.preset)
                         dismiss()
                     }.buttonStyle(StudioButton(compact: true))
                     Text(number(scores.tracked.rms))
@@ -377,27 +374,39 @@ struct StudioSheetView: View {
     }
 
     @ViewBuilder private var help: some View {
+        SectionTitle("Open a paused example")
+        Text("These examples restore Balanced and the default view. Your last recording stays in memory.")
+            .font(StudioTheme.small).foregroundStyle(StudioTheme.muted)
+        LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 8) {
+            ForEach(Array(StudioDemo.allCases.enumerated()), id: \.offset) { index, example in
+                Button {
+                    studio.startDemo(example)
+                    dismiss()
+                } label: {
+                    HStack {
+                        Text(example.rawValue)
+                        Spacer()
+                        #if os(macOS)
+                        Text("⌘\(index + 1)").font(StudioTheme.mono).foregroundStyle(StudioTheme.muted)
+                        #endif
+                    }
+                }.disabled(studio.live.recordingActive)
+            }
+        }
         SectionTitle("Try a controlled occlusion")
-        Text("Choose Hidden stop and pause at Blind interval. The gold outline is the known reference. The cyan box estimates where the object should be. Turn on Hold to compare with freezing the last observation, shown as a dashed white line.")
+        Text("Choose Hidden stop and pause at Blind interval. The gold outline is the known reference. The cyan box is the estimate. Hold compares it with freezing the last observation, shown as a dashed white line.")
         Text("Switch to continued motion at the same instant. Both takes supplied exactly the same observations through 2.50 s. The estimator has to make the same prediction.")
         Text("Jump to Lost, then 120° return. The app hides a stale field and resets velocity and heading when tracking resumes.")
         SectionTitle("Compare delivery delays")
-        Text("Choose Delivery delay. Use the 40 ms and 80 ms cues to compare position error with holding the latest report. Turn on Hold, then choose Pose age from the timeline menu.")
+        Text("Choose Delivery delay. Use the 40 ms and 80 ms cues to compare position error with holding the latest report. The dashed line shows Hold. Choose Pose age from the timeline menu to see when the delay changed.")
         SectionTitle("Follow a phone")
         Text("Choose Phone lift, then Bad pose. The red outline shows a false rotation. The angle correction plot shows how much of that rotation was rejected. Use the plot menu to compare with angle error.")
         SectionTitle("Inspect the scene")
         Text("Drag to orbit, pinch to zoom and use the viewfinder to reset. Select Probe, then choose two points on the violet plane. The pins stay in the local XY plane, in units of the object's longest side.")
-        Text("The curves follow an ideal dipole along local +X. Particle speed is illustrative. Probe readings use the analytic model, independent of the bundled particle asset.")
+        Text("The model is an ideal dipole along local +X. Example pair compares two points at the same radius. The axial magnitude is twice the equatorial magnitude. Particle speed is illustrative.")
         SectionTitle("Review")
         Text("Use Space to play or pause and the arrow keys to step between sensor events. Open a FieldAnchor movie to compare its encoded frames with a different filter.")
-        Text("Choose Export, then Inspect stereo. Select a ring to see the same patch in both decoded eyes. Estimated depth uses the focal length, camera separation and measured pixel shift.")
+        Text("Choose Hidden stop, then Moving at 1.60 s. Select Export and Inspect stereo. A ring compares patches in both decoded eyes. Depth uses the focal length, camera separation and pixel shift. Faded frames may have too little contrast to match.")
         Text("Export a spatial photo at the playhead for a clean view of the estimated field. Each video frame covers 1/30 second. You can inspect exact sensor times between frames.")
-        Button("Start at the blind interval") {
-            studio.select(.hiddenStop)
-            studio.pause()
-            studio.seek(2.5)
-            dismiss()
-        }.buttonStyle(StudioButton(prominent: true))
-            .disabled(studio.live.recordingActive)
     }
 }

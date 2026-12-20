@@ -4,6 +4,50 @@ import Testing
 
 @Suite("Desktop studio transitions")
 @MainActor struct StudioTests {
+    @Test func examplesResetTuningStartPausedAndShareAComparisonAxis() throws {
+        let model = AppModel()
+        model.options = StageOptions(showField: false, showReference: false, showRaw: false)
+        model.camera.zoom = 1.7
+        model.setRate(0.5)
+        var tuned = StabilizerParameters.defaults
+        tuned.temporaryLossDuration = 0.1
+        model.apply(tuned)
+        for example in StudioDemo.allCases {
+            model.startDemo(example)
+            #expect(model.preset == .balanced && !model.playing && model.rate == 1)
+            #expect(model.scenario == example.cue.scenario && model.frame.time == example.cue.time)
+            #expect(model.options.showRaw && model.options.showReference && model.options.showField)
+            #expect(model.camera.zoom == 1)
+            switch example {
+            case .blind:
+                #expect(model.frame.state.trackingState == .temporarilyLost && model.showingHold)
+                for measure in ReplayAnalysis.Metric.allCases {
+                    model.plotMetric = measure
+                    let limit = model.plotLimit
+                    model.select(.hiddenMotion, preservingTime: true)
+                    #expect(model.plotLimit == limit && model.plotMetric == measure)
+                    #expect(model.compareHold && model.frame.time == 2.5)
+                    model.select(.hiddenStop, preservingTime: true)
+                    #expect(model.plotLimit == limit && model.compareHold)
+                }
+            case .delay:
+                #expect(model.plotMetric == .error && model.showingHold)
+                #expect(model.replay.take.frames[model.frame.index].deliveryOffsetUs == 80_000)
+            case .rotation:
+                #expect(model.plotMetric == .angleCorrection && model.frame.decision == .outlier)
+            case .probes:
+                let probes = model.options.probes
+                try #require(model.options.showSection && probes.count == 2)
+                #expect(abs(probes[0].magnitude / probes[1].magnitude - 2) < 0.00001)
+                model.placeExampleProbes()
+                #expect(model.options.probes == probes)
+            }
+        }
+        model.select(.steadyOrbit, autoplay: false)
+        #expect(!model.playing && model.frame.time == 0)
+        #expect(model.options.probes.isEmpty && !model.options.showSection)
+    }
+
     @Test func pairKeepsTheSamePlayheadAndCausalPose() throws {
         let model = AppModel()
         model.seek(1.5)

@@ -17,6 +17,13 @@ struct BoxFieldLabApp: App {
                     .keyboardShortcut("o")
                     .disabled(!studio.files.canOpen || studio.live.recordingActive || studio.issue != nil)
             }
+            CommandMenu("Demo") {
+                ForEach(Array(StudioDemo.allCases.enumerated()), id: \.offset) { index, example in
+                    Button(example.rawValue) { studio.startDemo(example) }
+                        .keyboardShortcut(KeyEquivalent(Character(String(index + 1))), modifiers: [.command])
+                        .disabled(!studio.files.canOpen || studio.live.recordingActive || studio.issue != nil)
+                }
+            }
         }
         #else
         WindowGroup(id: "studio") {

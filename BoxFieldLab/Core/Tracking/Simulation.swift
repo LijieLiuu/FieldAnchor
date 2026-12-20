@@ -2,6 +2,14 @@ import Foundation
 import simd
 
 extension TrackingScenario {
+    var pairedScenario: Self? {
+        switch self {
+        case .hiddenStop: .hiddenMotion
+        case .hiddenMotion: .hiddenStop
+        default: nil
+        }
+    }
+
     var duration: Double {
         switch self {
         case .hiddenStop, .hiddenMotion: 8

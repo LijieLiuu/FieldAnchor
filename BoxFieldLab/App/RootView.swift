@@ -123,6 +123,9 @@ struct RootView: View {
             if studio.space == .open { Task { await dismissImmersiveSpace() } }
             #endif
         }
+        .onChange(of: reduceMotion) { _, enabled in
+            if enabled && studio.isReplay { studio.pause() }
+        }
         .onChange(of: scenePhase) { _, state in
             if state == .background { studio.window(windowID, active: false) }
             if state == .active { studio.window(windowID, active: true) }
@@ -295,7 +298,10 @@ private struct SpaceControls: View {
         VStack(spacing: 10) {
             HStack(spacing: 12) {
                 Image(systemName: "cube.transparent").font(.title2).foregroundStyle(StudioTheme.cyan)
-                Text("FieldAnchor").font(.headline)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("FieldAnchor").font(.headline)
+                    Text(studio.source).font(StudioTheme.small).foregroundStyle(StudioTheme.muted)
+                }
                 StatusBadge(frame: studio.frame)
                 if studio.isReplay {
                     Button { studio.playing ? studio.pause() : studio.play() } label: {
@@ -303,8 +309,10 @@ private struct SpaceControls: View {
                     }.buttonStyle(StudioButton(prominent: true))
                         .accessibilityLabel(studio.playing ? "Pause" : "Play")
                     Text(String(format: "%05.2f s", studio.frame.time)).monospacedDigit()
-                    if let error = studio.frame.positionErrorMM {
-                        Text(String(format: "%.1f mm", error)).foregroundStyle(StudioTheme.amber).monospacedDigit()
+                    if studio.frame.rejectedObservation, let angle = studio.frame.state.angleCorrectionDegrees, angle > 15 {
+                        Text(String(format: "Correction %.1f°", angle)).foregroundStyle(StudioTheme.amber).monospacedDigit()
+                    } else if let error = studio.frame.positionErrorMM {
+                        Text(String(format: "Error %.1f mm", error)).foregroundStyle(StudioTheme.amber).monospacedDigit()
                     }
                 } else if studio.isHardware {
                     Button(studio.live.recordingActive ? "Stop recording" : "Record") { studio.toggleRecord() }
@@ -314,6 +322,7 @@ private struct SpaceControls: View {
                 }
                 Button { studio.toggleSection() } label: { Label("Probe", systemImage: "scope") }
                     .buttonStyle(StudioButton(selected: studio.options.showSection))
+                    .accessibilityValue(studio.options.showSection ? "On" : "Off")
                 Button("Inspector") { studio.compact = false }
                 Button("Exit space") {
                     Task {
@@ -340,7 +349,12 @@ private struct SpaceControls: View {
                                     studio.options.probes[1].magnitude - studio.options.probes[0].magnitude))
                             .monospacedDigit()
                     }
-                    Button("Clear") { studio.clearProbes() }
+                    if studio.options.probes.isEmpty {
+                        Button("Example pair") { studio.placeExampleProbes() }
+                            .disabled(studio.frame.state.trackingState != .tracked)
+                    } else {
+                        Button("Clear") { studio.clearProbes() }
+                    }
                 }
             } else if let scenario = studio.scenario, studio.isReplay {
                 HStack {
@@ -348,9 +362,9 @@ private struct SpaceControls: View {
                     ForEach(scenario.cues, id: \.time) { cue in
                         Button(cue.title) { studio.pause(); studio.seek(cue.time) }
                     }
-                    if scenario == .hiddenStop || scenario == .hiddenMotion {
+                    if let alternate = scenario.pairedScenario {
                         Button("Compare") {
-                            studio.select(scenario == .hiddenStop ? .hiddenMotion : .hiddenStop, preservingTime: true)
+                            studio.select(alternate, preservingTime: true)
                         }
                     }
                 }.buttonStyle(StudioButton(compact: true))
@@ -365,9 +379,8 @@ private struct SpaceControls: View {
                             .monospacedDigit().foregroundStyle(StudioTheme.coral)
                     } else if studio.live.armed {
                         Text("Waiting for the next pose…")
-                    } else if let notice = studio.live.notice {
-                        Text(notice).foregroundStyle(StudioTheme.amber)
-                    } else if studio.provider.error == nil {
+                    }
+                    if studio.provider.error == nil {
                         Text(studio.provider.phase).foregroundStyle(StudioTheme.muted)
                         if let hz = studio.metrics.sourceHz {
                             Text(String(format: "%.1f Hz", hz)).monospacedDigit()
@@ -375,6 +388,12 @@ private struct SpaceControls: View {
                         if let age = studio.metrics.ageP95MS {
                             Text(String(format: "P95 age   %.0f ms", age)).monospacedDigit()
                         }
+                    }
+                }
+                if let notice = studio.live.notice {
+                    HStack {
+                        Text(notice).foregroundStyle(StudioTheme.amber).lineLimit(2)
+                        Button("Dismiss") { studio.dismissNotice() }
                     }
                 }
             }

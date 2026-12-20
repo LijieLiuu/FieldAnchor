@@ -2,26 +2,19 @@ import SwiftUI
 
 struct TransportView: View {
     @Bindable var studio: AppModel
-    @State private var compareHold: Bool?
-    @State private var choice: ReplayAnalysis.Metric?
     @State private var scrubbing = false
     @State private var resume = false
 
-    private var metric: ReplayAnalysis.Metric {
-        if let choice, !choice.requiresReference || studio.replay.take.source == .synthetic { return choice }
-        if studio.scenario == .phoneLift || studio.scenario == .yawFlipStress { return .angleCorrection }
-        return studio.replay.take.source == .synthetic ? .error : .correction
-    }
-
     var body: some View {
-        let paired = (compareHold ?? (studio.replay.take.timing == .simulated)) && metric.requiresReference
-        let limit = metric.limit(for: studio.analysis, compareHold: paired)
+        let metric = studio.plotMetric
+        let paired = studio.showingHold
+        let limit = studio.plotLimit
         VStack(spacing: 12) {
             HStack(spacing: 12) {
                 Menu {
                     ForEach(ReplayAnalysis.Metric.allCases, id: \.self) { item in
                         if !item.requiresReference || studio.replay.take.source == .synthetic {
-                            Button { choice = item } label: {
+                            Button { studio.plotMetric = item } label: {
                                 if item == metric { Label(item.rawValue, systemImage: "checkmark") }
                                 else { Text(item.rawValue) }
                             }
@@ -35,7 +28,7 @@ struct TransportView: View {
                 .accessibilityValue(metric.rawValue)
                 Spacer()
                 if metric.requiresReference {
-                    Button { compareHold = !paired } label: {
+                    Button { studio.compareHold.toggle() } label: {
                         HStack(spacing: 6) {
                             Image(systemName: "minus")
                             Text("Hold")
@@ -111,15 +104,12 @@ struct TransportView: View {
                 }
                 .frame(maxWidth: 86)
                 .accessibilityLabel("Playback speed")
+                .accessibilityValue(rateLabel(studio.rate))
             }
             .buttonStyle(StudioButton(compact: true))
             .lineLimit(1)
         }
         .padding(18).studioPanel()
-        .onChange(of: studio.scenario) { _, _ in
-            choice = nil
-            compareHold = nil
-        }
     }
 
     private func rateLabel(_ rate: Double) -> String { String(format: "%.2g×", rate) }

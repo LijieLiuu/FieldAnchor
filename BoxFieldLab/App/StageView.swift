@@ -112,6 +112,7 @@ struct StageView: View {
                         Button { studio.toggleSection() } label: {
                             Label("Probe", systemImage: "scope")
                         }.buttonStyle(StudioButton(selected: options.showSection, compact: true))
+                            .accessibilityValue(options.showSection ? "On" : "Off")
                         Button { studio.resetView() } label: { Image(systemName: "viewfinder") }
                             .accessibilityLabel("Reset camera").buttonStyle(StudioButton(compact: true))
                     }

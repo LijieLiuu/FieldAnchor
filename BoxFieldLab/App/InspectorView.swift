@@ -4,6 +4,7 @@ import simd
 struct InspectorView: View {
     @Bindable var studio: AppModel
     @Binding var sheet: StudioSheet?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         ScrollView {
@@ -60,7 +61,7 @@ struct InspectorView: View {
             }
             Menu {
                 ForEach(TrackingScenario.allCases) { item in
-                    Button { studio.select(item) } label: {
+                    Button { studio.select(item, autoplay: !reduceMotion) } label: {
                         if item == studio.scenario { Label(item.label, systemImage: "checkmark") }
                         else { Text(item.label) }
                     }
@@ -91,10 +92,10 @@ struct InspectorView: View {
                             .accessibilityHint(String(format: "Pause at %.2f seconds", cue.time))
                     }
                 }
-                if scenario == .hiddenMotion || scenario == .hiddenStop {
+                if let alternate = scenario.pairedScenario {
                     let stop = scenario == .hiddenStop
                     Button {
-                        studio.select(stop ? .hiddenMotion : .hiddenStop, preservingTime: true)
+                        studio.select(alternate, preservingTime: true)
                     } label: {
                         Label(stop ? "Compare continued motion" : "Compare hidden stop", systemImage: "arrow.left.arrow.right")
                             .frame(maxWidth: .infinity)
@@ -102,6 +103,10 @@ struct InspectorView: View {
                         .accessibilityHint("Switches the hidden motion at the same time.")
                 }
             } else {
+                if studio.replay.take.source == .arkit {
+                    Text("Re-estimated from the first recorded pose. Initial motion may differ from the live view.")
+                        .font(StudioTheme.small).foregroundStyle(StudioTheme.muted)
+                }
                 if let movie = studio.movie {
                     HStack {
                         Button("Reconstruction") { studio.originalVideo = false }
@@ -155,7 +160,7 @@ struct InspectorView: View {
                 .foregroundStyle(StudioTheme.amber)
         } else {
             Picker("Reference", selection: Binding(get: { studio.reference }, set: studio.chooseReference)) {
-                Text("Any object").tag(TrackedObjectKind?.none)
+                Text("Any loaded reference").tag(TrackedObjectKind?.none)
                 ForEach(TrackedObjectKind.allCases) { kind in Text(kind.label).tag(Optional(kind)) }
             }
             .disabled(studio.live.recordingActive)
@@ -187,7 +192,7 @@ struct InspectorView: View {
                 .buttonStyle(StudioButton())
         }
         if let notice = studio.live.notice { Text(notice).foregroundStyle(StudioTheme.amber) }
-        Text("Record saves relative object poses in memory. Export the take to keep it. No camera frames are saved.")
+        Text("Hold still for the first second. Recording keeps relative poses in memory. Export to keep them. No camera frames are saved.")
             .font(StudioTheme.small).foregroundStyle(StudioTheme.muted)
     }
     #endif
@@ -206,13 +211,25 @@ private struct Telemetry: View {
                     .font(StudioTheme.mono).foregroundStyle(StudioTheme.muted)
             }
             HStack {
-                if frame.reference != nil {
-                    metric("Position error", frame.positionErrorMM, "mm", color: StudioTheme.cyan)
-                    if studio.replay.take.timing == .simulated, let reference = frame.reference {
+                if let reference = frame.reference {
+                    if studio.plotMetric == .angleCorrection {
+                        metric("Angle correction", state.angleCorrectionDegrees, "°", color: StudioTheme.cyan)
+                        metric("Angle error", frame.angularErrorDegrees, "°")
+                    } else if studio.showingHold {
                         let held = studio.replay.heldObservation(for: frame)
-                        let error = held.map { simd_distance($0.translation, reference.translation) * 1000 }
-                        metric("Hold error", error, "mm")
-                    } else { metric("Angle error", frame.angularErrorDegrees, "°") }
+                        if studio.plotMetric == .angleError {
+                            metric("Angle error", frame.angularErrorDegrees, "°", color: StudioTheme.cyan)
+                            let angle = held.map { radiansToDegrees(angularDistance(simd_quatf($0), simd_quatf(reference))) }
+                            metric("Hold error", angle, "°")
+                        } else {
+                            metric("Position error", frame.positionErrorMM, "mm", color: StudioTheme.cyan)
+                            let error = held.map { simd_distance($0.translation, reference.translation) * 1000 }
+                            metric("Hold error", error, "mm")
+                        }
+                    } else {
+                        metric("Position error", frame.positionErrorMM, "mm", color: StudioTheme.cyan)
+                        metric("Angle error", frame.angularErrorDegrees, "°")
+                    }
                 } else {
                     metric("Correction", state.correctionMM, "mm", color: StudioTheme.cyan)
                     metric("Angle correction", state.angleCorrectionDegrees, "°")
@@ -254,7 +271,14 @@ private struct Probes: View {
             HStack {
                 SectionTitle("Dipole probes")
                 Spacer()
-                Button("Clear") { studio.clearProbes() }.buttonStyle(StudioButton(compact: true))
+                if samples.isEmpty {
+                    Button("Example pair") { studio.placeExampleProbes() }
+                        .disabled(studio.frame.state.trackingState != .tracked)
+                        .buttonStyle(StudioButton(compact: true))
+                        .accessibilityHint("Compare the field along and perpendicular to the axis at the same radius.")
+                } else {
+                    Button("Clear") { studio.clearProbes() }.buttonStyle(StudioButton(compact: true))
+                }
             }
             Text("Modeled magnitude in relative units").font(StudioTheme.small).foregroundStyle(StudioTheme.muted)
             ForEach(samples.indices, id: \.self) { index in
@@ -264,7 +288,8 @@ private struct Probes: View {
                     .font(StudioTheme.mono).foregroundStyle(index == 0 ? StudioTheme.amber : Color(red: 0.79, green: 0.67, blue: 1))
             }
             if samples.count == 2 {
-                Text(String(format: "B − A   %+.3f", samples[1].magnitude - samples[0].magnitude))
+                Text(String(format: "B − A  %+.3f    A/B  %.2f", samples[1].magnitude - samples[0].magnitude,
+                            samples[0].magnitude / samples[1].magnitude))
                     .font(StudioTheme.mono)
             }
         }
