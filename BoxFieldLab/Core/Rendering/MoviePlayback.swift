@@ -41,6 +41,9 @@ final class MoviePlayback {
     let format: TakeMovie.Format
     let duration: Double
     private let file: ScopedFile
+    // A WindowGroup may present this shared player in several inspectors.
+    // RealityKit allows one VideoPlayerComponent per AVPlayer at a time.
+    private(set) var portalOwner: UUID?
     private(set) var target: Double?
     private var heldTime: Double?
     private(set) var playing = false
@@ -80,6 +83,15 @@ final class MoviePlayback {
             }
     }
 
+    func claimPortal(_ owner: UUID) {
+        guard !closed, !failed, format == .spatial, portalOwner == nil else { return }
+        portalOwner = owner
+    }
+
+    func releasePortal(_ owner: UUID) {
+        if portalOwner == owner { portalOwner = nil }
+    }
+
     private func fail() {
         guard !closed, !failed else { return }
         failed = true
@@ -94,9 +106,17 @@ final class MoviePlayback {
         return seconds.isFinite ? min(duration, max(0, seconds)) : 0
     }
 
+    /// A paused sensor event may be a single microsecond before removal.
+    /// Use the exact event while parked and the encoded endpoint during playback.
+    private var reachedEnd: Bool {
+        if let event = target ?? heldTime { return event >= duration }
+        let current = player.currentTime()
+        return current.isNumeric && current >= TakeMovie.timestamp(duration)
+    }
+
     func play() {
         guard !closed, !failed else { return }
-        let atEnd = time >= duration - 0.0001
+        let atEnd = reachedEnd
         heldTime = nil
         playing = true
         if atEnd { seek(0) }
@@ -151,7 +171,7 @@ final class MoviePlayback {
             return
         }
         guard playing, target == nil else { return }
-        if time >= duration - 0.0001 {
+        if reachedEnd {
             if loops { seek(0) }
             else {
                 pause()
@@ -169,6 +189,7 @@ final class MoviePlayback {
     func close() {
         guard !closed else { return }
         closed = true
+        portalOwner = nil
         failureObserver = nil
         pause()
         chase?.cancel()

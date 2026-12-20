@@ -6,14 +6,49 @@ import SwiftUI
 /// window as the pose inspector. The original AVPlayer remains the only clock.
 struct MoviePortal: View {
     let movie: MoviePlayback
+    @Environment(\.scenePhase) private var phase
+    @State private var owner = UUID()
+    @State private var visible = false
     @State private var surface = Entity()
     @State private var observers: [EventSubscription] = []
     @State private var status = "Loading video"
     @State private var screen = SIMD2<Float>(16.0 / 9.0, 1)
 
     var body: some View {
+        ZStack {
+            if movie.portalOwner == owner {
+                portal
+            } else if movie.portalOwner != nil {
+                ContentUnavailableView("Original open in another window", systemImage: "macwindow.on.rectangle",
+                    description: Text("The controls are shared. Close the other window to show the spatial video here."))
+            } else { ProgressView() }
+        }
+        .onAppear { visible = true; updateOwnership() }
+        .onChange(of: movie.portalOwner) { _, value in
+            if value == nil { updateOwnership() }
+        }
+        .onChange(of: phase) { _, _ in updateOwnership() }
+        .onDisappear { visible = false; updateOwnership() }
+    }
+
+    private func updateOwnership() {
+        if visible && phase != .background {
+            movie.claimPortal(owner)
+        } else {
+            // Detach before allowing a second inspector to claim this player.
+            // A backgrounded window may never receive onDisappear.
+            for token in observers { token.cancel() }
+            observers.removeAll()
+            surface.components.remove(VideoPlayerComponent.self)
+            surface.removeFromParent()
+            movie.releasePortal(owner)
+        }
+    }
+
+    private var portal: some View {
         GeometryReader3D { proxy in
             RealityView { content in
+                guard !Task.isCancelled, movie.portalOwner == owner else { return }
                 var video = VideoPlayerComponent(avPlayer: movie.player)
                 video.desiredImmersiveViewingMode = .portal
                 video.desiredViewingMode = .stereo
@@ -56,12 +91,6 @@ struct MoviePortal: View {
                 .accessibilityLabel("System playback mode")
                 .accessibilityValue(status)
                 .offset(z: 10)
-        }
-        .onDisappear {
-            for token in observers { token.cancel() }
-            observers.removeAll()
-            surface.components.remove(VideoPlayerComponent.self)
-            surface.removeFromParent()
         }
     }
 

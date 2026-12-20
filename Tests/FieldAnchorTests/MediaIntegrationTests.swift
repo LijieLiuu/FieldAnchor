@@ -27,6 +27,28 @@ struct MediaIntegrationTests {
         }
     }
 
+    @available(macOS 26.0, *)
+    @Test func onlyOnePortalCanPresentTheSamePlayer() async throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".mov")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let replay = PreparedReplay(try fixture())
+        // Exercise the presentation gate with a local item on Macs without stereo encoding.
+        try await TakeMovie(replay, format: .standard, width: 320).write(to: url)
+        let movie = MoviePlayback(file: ScopedFile(url), duration: replay.duration, format: .spatial)
+        let a = UUID(), b = UUID()
+        movie.claimPortal(a)
+        movie.claimPortal(b)
+        movie.releasePortal(b)
+        #expect(movie.portalOwner == a)
+        movie.releasePortal(a)
+        movie.claimPortal(b)
+        movie.releasePortal(a)
+        #expect(movie.portalOwner == b)
+        movie.close()
+        movie.claimPortal(a)
+        #expect(movie.portalOwner == nil)
+    }
+
     @Test func roundedImageBoundariesCoverTheEntireMinute() {
         for i in 1..<1800 {
             let us = Int((Double(i) * 1_000_000 / 30).rounded())
@@ -97,6 +119,21 @@ struct MediaIntegrationTests {
             studio.tick(at: CACurrentMediaTime())
             return !studio.playing
         }
+        #expect(!movie.failed)
+        #expect(studio.frame.time == replay.duration)
+        #expect(studio.frame.state.trackingState == .lost)
+        // The last 100 microseconds still belong to this take. With looping
+        // off, resume toward the removal instead of rewinding to the start.
+        studio.seek(replay.duration - 0.00005)
+        try await waitFor { movie.target == nil }
+        let issued = movie.issuedSeeks
+        studio.play()
+        #expect(movie.target == nil)
+        try await waitFor {
+            studio.tick(at: CACurrentMediaTime())
+            return !studio.playing
+        }
+        #expect(movie.issuedSeeks == issued)
         #expect(!movie.failed)
         #expect(studio.frame.time == replay.duration)
         #expect(studio.frame.state.trackingState == .lost)
