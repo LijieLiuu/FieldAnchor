@@ -30,6 +30,8 @@ Open **?** on either platform, or use the Mac **Demo** menu. Each shortcut resto
 | ⌘4 | Equal-radius probes | Compare two points on the same plane. Follow the contours inward as the modeled field doubles at each step. The axial pin reads twice the equatorial value. |
 | ⌘5 | Inspect spatial photo | Step between matching details in the decoded eyes. Check **Coverage** for rejected patches, then inspect calibration under **Left** or **Right**. |
 
+![Equal-radius probes on a plane through a synthetic field, with contours at doubling values](BoxFieldLab/Docs/Images/Probes.jpg)
+
 **Space** toggles playback. **Left** and **Right** step by event in a replay. Select the clock or use **⌘G** to go to a specific time in seconds with up to six decimal places. Drag to orbit, pinch to zoom and reset with the viewfinder. **Evaluate** runs ten synthetic scenarios across three presets. **Shared samples** compares presets at the same visible instants in the same tracking state. A hard interval hidden by one filter can drop out for all three. Check sample counts and lost time alongside RMS.
 
 ## Inspect an original movie
@@ -42,7 +44,9 @@ Open **?** on either platform, or use the Mac **Demo** menu. Each shortcut resto
 
 ![Both eyes of an original spatial movie at a playhead between video samples](BoxFieldLab/Docs/Images/MovieFrame.jpg)
 
-FieldAnchor opens its own JSON takes and untrimmed QuickTime exports. **Movies contain relative motion data.** Review the [formats and privacy notes](BoxFieldLab/Docs/MEDIA.md) before sharing a recording. A clean spatial HEIC omits the pose log. The field is illustrative and has no physical units.
+FieldAnchor also opens its own JSON takes and stereo HEIC exports. Choose **Open** on a saved photo to inspect its original pixels and calibration. Closing the read-only inspector returns you to the existing session. The image contains no replay timeline.
+
+**Movies contain relative motion data.** Review the [formats and privacy notes](BoxFieldLab/Docs/MEDIA.md) before sharing a recording. A clean spatial HEIC omits the pose log. The field is illustrative and has no physical units.
 
 ## Verify a checkout
 
