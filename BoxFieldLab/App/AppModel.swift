@@ -561,10 +561,10 @@ final class AppModel {
         }
     }
 
-    private func clearLive() {
+    private func clearLive(interruption: String? = nil) {
         diagnostics = LiveDiagnostics()
         metrics = .init()
-        live.clearSource(at: CACurrentMediaTime(), parameters: parameters)
+        live.clearSource(at: CACurrentMediaTime(), parameters: parameters, interruption: interruption)
         lastIdentity = nil
         if isHardware { display?.paused = true }
         if !isReplay {
@@ -615,6 +615,27 @@ final class AppModel {
     }
 
     #if os(visionOS)
+    #if compiler(>=6.2)
+    @available(visionOS 26.0, *)
+    func recenter(_ phase: WorldRecenterPhase, owner: UUID) {
+        guard sceneInstalled, renderer.presentation == owner, hasVisibleWindow,
+              isHardware, !suspended, provider.error == nil else { return }
+        switch phase {
+        case .began:
+            // The space is fading out, still in the old coordinate system.
+            // Disconnect now so queued updates cannot cross the origin change.
+            provider.stop()
+            clearLive(interruption: "Recording stopped because the space recentered.")
+            resetRendering()
+        case .ended:
+            // Reacquire instead of interpreting a frame change as object motion.
+            // Backgrounding or closing during the fade uses the regular resume path.
+            restartInput()
+        @unknown default: break
+        }
+    }
+    #endif
+
     func installed() {
         sceneInstalled = true
         compact = true

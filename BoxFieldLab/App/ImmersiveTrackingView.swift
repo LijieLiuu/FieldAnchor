@@ -12,6 +12,18 @@ struct ImmersiveTrackingView: View {
     #endif
 
     var body: some View {
+        #if compiler(>=6.2)
+        if #available(visionOS 26.0, *) {
+            scene.onWorldRecenter { phase in
+                studio.recenter(phase, owner: id)
+            }
+        } else { scene }
+        #else
+        scene
+        #endif
+    }
+
+    @ViewBuilder private var scene: some View {
         let renderer = studio.renderer
         let owner = id
         let needsAsset = studio.space == .open && studio.hasVisibleWindow &&

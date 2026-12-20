@@ -113,10 +113,11 @@ struct LiveTracking {
     }
 
     /// Leave recordings available for export after closing the immersive space.
-    mutating func clearSource(at now: TimeInterval, parameters: StabilizerParameters) {
+    mutating func clearSource(at now: TimeInterval, parameters: StabilizerParameters, interruption: String? = nil) {
         if recordingActive {
-            stopRecording(at: now, reason: armed ? "Tracking stopped before the first pose." :
-                            "Tracking stopped. Your take is available for review.")
+            let reason = armed ? "Tracking stopped before the first pose." :
+                "Tracking stopped. Your take is available for review."
+            stopRecording(at: now, reason: interruption ?? reason)
         }
         filter = TrackingStabilizer(parameters: parameters)
         count = 0
