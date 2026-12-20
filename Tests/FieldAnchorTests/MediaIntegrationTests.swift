@@ -132,8 +132,12 @@ struct MediaIntegrationTests {
         NotificationCenter.default.post(name: failure, object: previous)
         await Task.yield()
         #expect(studio.movie === player && studio.issue == nil)
-        #expect(current.status == .readyToPlay && !studio.playing)
-        NotificationCenter.default.post(name: failure, object: current)
+        try await waitFor { current.status == .readyToPlay }
+        #expect(!studio.playing)
+        // AVFoundation may deliver this notification on a background queue.
+        DispatchQueue.global().async {
+            NotificationCenter.default.post(name: failure, object: current)
+        }
         // There is no display driver or polling tick to trigger recovery.
         try await waitFor { studio.movie == nil }
         #expect(studio.issue == MovieProblem.playback.localizedDescription)

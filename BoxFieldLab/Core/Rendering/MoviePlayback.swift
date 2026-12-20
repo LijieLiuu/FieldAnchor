@@ -19,6 +19,7 @@ final class ScopedFile: Sendable {
     }
 
     func take() async throws -> SpatialTake {
+        try Task.checkCancellation()
         if url.pathExtension.lowercased() == "mov" { return try await TakeMovie.read(url) }
         guard url.isFileURL, url.pathExtension.lowercased() == "json" else { throw MovieProblem.unsupported }
         guard try url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true else {
@@ -27,6 +28,7 @@ final class ScopedFile: Sendable {
         let file = try FileHandle(forReadingFrom: url)
         defer { try? file.close() }
         let data = try file.read(upToCount: SpatialTake.maximumFileBytes + 1) ?? Data()
+        try Task.checkCancellation()
         return try SpatialTake.decode(data)
     }
 }
@@ -65,11 +67,15 @@ final class MoviePlayback {
         #endif
         // A failure to play through may leave both statuses ready. Listen to
         // this exact item even when the display clock is sleeping after pause.
+        // AVPlayerItem can post off the main thread. Keep every synchronous
+        // Combine callback independent of the main actor until the Task hop.
         failureObserver = NotificationCenter.default
             .publisher(for: AVPlayerItem.failedToPlayToEndTimeNotification, object: item)
-            .map { _ in () }
-            .merge(with: item.publisher(for: \.status).filter { $0 == .failed }.map { _ in () })
-            .sink { [weak self] in
+            .map { @Sendable _ in () }
+            .merge(with: item.publisher(for: \.status)
+                .filter { @Sendable status in status == .failed }
+                .map { @Sendable _ in () })
+            .sink { @Sendable [weak self] in
                 Task { @MainActor [weak self] in self?.fail() }
             }
     }
@@ -144,11 +150,19 @@ final class MoviePlayback {
             fail()
             return
         }
-        guard playing, target == nil, time >= duration - 0.0001 else { return }
-        if loops { seek(0) }
-        else {
+        guard playing, target == nil else { return }
+        if time >= duration - 0.0001 {
+            if loops { seek(0) }
+            else {
+                pause()
+                heldTime = duration
+            }
+        } else if player.currentItem?.status == .readyToPlay,
+                  player.timeControlStatus == .paused, player.rate == 0 {
+            // AVFoundation can pause an item without reporting failure. Keep
+            // waiting during a stall or seek, but stop the display clock on a
+            // real interruption and leave resumption to the person watching.
             pause()
-            heldTime = duration
         }
     }
 

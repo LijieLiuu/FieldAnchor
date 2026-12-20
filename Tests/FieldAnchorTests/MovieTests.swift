@@ -108,6 +108,36 @@ struct MovieTests {
     }
 
     @available(macOS 26.0, *)
+    @Test @MainActor func externalPauseStopsTransportWithoutFailingOrLooping() async throws {
+        let replay = PreparedReplay(try shortTake())
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".mov")
+        defer { try? FileManager.default.removeItem(at: url) }
+        try await TakeMovie(replay, format: .standard, width: 320).write(to: url)
+        let playback = MoviePlayback(file: ScopedFile(url), duration: replay.duration)
+        defer { playback.close() }
+        playback.setRate(0.25)
+        playback.play()
+        let end = ContinuousClock.now + .seconds(5)
+        while playback.time < 0.015 && playback.playing {
+            try #require(ContinuousClock.now < end)
+            playback.update(loops: true)
+            try await Task.sleep(for: .milliseconds(4))
+        }
+        try #require(playback.playing && playback.time < replay.duration)
+        playback.player.pause()
+        playback.update(loops: true)
+        let paused = playback.time
+        #expect(!playback.playing && !playback.failed && playback.target == nil)
+        playback.play()
+        while playback.playing && playback.time <= paused {
+            try #require(ContinuousClock.now < end)
+            playback.update(loops: false)
+            try await Task.sleep(for: .milliseconds(4))
+        }
+        #expect(playback.playing && playback.time > paused)
+    }
+
+    @available(macOS 26.0, *)
     @Test @MainActor func playerCoalescesScrubsAndInvalidatesOldSeeks() async throws {
         let replay = PreparedReplay(try shortTake())
         let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".mov")

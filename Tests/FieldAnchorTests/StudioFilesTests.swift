@@ -13,6 +13,18 @@ import UniformTypeIdentifiers
         }
     }
 
+    @Test func cancelledFileSelectionSkipsIOAndDecoding() async {
+        for ext in ["json", "mov"] {
+            let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + "." + ext)
+            let operation = Task {
+                // No such file exists. Reading it would yield a file error.
+                withUnsafeCurrentTask { $0?.cancel() }
+                return try await ScopedFile(url).take()
+            }
+            await #expect(throws: CancellationError.self) { try await operation.value }
+        }
+    }
+
     @Test func exportKeepsItsOwnTakeFilterAndPhotoTimeAcrossWindowChanges() async throws {
         let model = AppModel()
         model.startDemo(.rotation)

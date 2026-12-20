@@ -96,6 +96,7 @@ final class StudioFiles {
         job = Task { [weak self, weak studio] in
             guard let self else { return }
             do {
+                try Task.checkCancellation()
                 let (replay, analysis, format) = try await Self.prepare(file)
                 try Task.checkCancellation()
                 self.finishJob()
@@ -111,6 +112,7 @@ final class StudioFiles {
     }
 
     nonisolated private static func prepare(_ file: ScopedFile) async throws -> (PreparedReplay, ReplayAnalysis, TakeMovie.Format?) {
+        try Task.checkCancellation()
         let take: SpatialTake
         var format: TakeMovie.Format?
         if file.url.pathExtension.lowercased() == "mov" {
@@ -118,6 +120,7 @@ final class StudioFiles {
             take = checked.take
             format = checked.format
         } else { take = try await file.take() }
+        try Task.checkCancellation()
         let replay = PreparedReplay(take)
         try Task.checkCancellation()
         return (replay, ReplayAnalysis(replay), format)
