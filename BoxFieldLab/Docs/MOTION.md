@@ -52,13 +52,13 @@ The six recordings provide 16,902 eligible instants when using every observation
 | Balanced | 2.090 | 4.209 | 2.119 | 5.501 |
 | Balanced with turns | 1.483 | 3.901 | 1.715 | 5.331 |
 | Smooth | 2.511 | 4.917 | 2.524 | 5.970 |
-| Smooth with turns | 1.644 | 4.433 | 1.862 | 5.647 |
+| Smooth with turns | 1.643 | 4.433 | 1.862 | 5.647 |
 | Responsive | 1.683 | 3.795 | 1.723 | 5.236 |
 | Responsive with turns | 1.284 | 3.630 | **1.526** | **5.170** |
 
 **The simple baseline wins on clean inputs.** Differencing two high-quality poses extrapolates well. With independent noise, the derivative magnifies short-interval errors. At the same delay, center RMS rises from 1.902 to 22.888 mm. Bounding that velocity alone still gives 22.397 mm. Smoothing, gating and controlling the forecast have different jobs.
 
-**A small number of gaps matters.** In the unperturbed comparison, 24 of the 16,902 deliveries exceeded 80 ms. They account for about 46% of bounded velocity's squared center error. Excluding them would reduce its RMS from 2.293 to 1.692 mm. The table retains them. Across the full grid the largest delivery interval is 400.1 ms and the oldest delivered pose at a query is 420.1 ms.
+**A small number of gaps matters.** In the unperturbed comparison, 24 of the 16,902 deliveries exceeded 80 ms. They account for about 46% of bounded velocity's squared center error. Excluding them would reduce its RMS from 2.293 to 1.692 mm. The table retains them. Across the full grid the longest sensor-to-delivery delay is 400.1 ms and the oldest delivered pose at a query is 420.1 ms.
 
 ## How far does this result generalize?
 
@@ -66,7 +66,7 @@ The first design comparisons used `xyz` and `desk`. More aggressive gains follow
 
 Across all six recordings, enabling the option improved Balanced angle RMS in **192 of 192** conditions and center RMS in **186 of 192**. Peak angle error increased in 86 and peak center error in 109. For example, `rpy` at eight samples of delay, stride three, phase zero and no extra noise went from 16.85° to 17.54° peak error. The settings share the same trajectories and repeated phases, so these counts describe sensitivity across settings. There are only six independent recordings, all from one dataset.
 
-As a separate regression check, use the [synthetic stress commands](BENCHMARKS.md#reproduce) with `--turns` added to each `motion-stress.sh` call. The last column identifies the opt-in runs. For Balanced across all six seed blocks, the turn case improved from 1.9670° to 1.9322° RMS. A carry with tilt worsened from 3.1528° to 3.1573°, and the noisy stationary case moved from 1.4909° to 1.4910°. Sparse upright trials were unchanged. These tradeoffs are why the option stays off by default.
+As a separate regression check, use the [synthetic stress commands](BENCHMARKS.md#reproduce) with `--turns` added to each `motion-stress.sh` call. The last column identifies the opt-in runs. The [angle measurements](Measurements/turns-dense.csv) and [attached-point measurements](Measurements/turns-attachment.csv) retain the 120 full-3D rows each. The remaining 288 dense rows exactly matched their upright baselines. For Balanced across all six seed blocks, the turn case improved from 1.9670° to 1.9322° RMS. Center RMS in the turn case fell from 3.144 to 3.114 mm. A carry with tilt worsened from 3.1528° to 3.1573°, and the noisy stationary case moved from 1.4909° to 1.4910°. Sparse upright trials were unchanged. These tradeoffs are why the option stays off by default.
 
 ## Reproduction details
 
