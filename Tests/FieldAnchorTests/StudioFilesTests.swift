@@ -46,6 +46,25 @@ import UniformTypeIdentifiers
         #expect(try SpatialTake.decode(data) == originalTake.withParameters(StabilizerPreset.smooth.parameters))
     }
 
+    @Test func spatialShortcutOwnsAStableVisibleFrameAndRespectsPendingSheets() throws {
+        let model = AppModel()
+        let owner = model.files
+        owner.sheet = .help
+        owner.openDemo(.stereo, in: model)
+        #expect(model.frame.time == 0 && !owner.canOpen)
+        owner.sheet = nil
+        owner.openDemo(.stereo, in: model)
+        guard case let .export(snapshot) = owner.sheet else { Issue.record("Expected the stereo demo"); return }
+        #expect(snapshot.inspectPhoto && snapshot.frame.time == 1.6 && snapshot.frame.state.hasPose)
+        owner.requestOpen()
+        #expect(!owner.importing)
+        let other = StudioFiles()
+        other.openDemo(.delay, in: model)
+        #expect(model.frame.time == 4.5 && snapshot.frame.time == 1.6)
+        owner.closeWindow()
+        #expect(owner.sheet == nil && owner.canOpen)
+    }
+
     @Test func modalCommandsCannotStrandAnImporterOrPresentASavePanelEarly() {
         let owner = StudioFiles()
         let other = StudioFiles()

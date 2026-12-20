@@ -10,6 +10,7 @@ enum StudioDemo: String, CaseIterable, Identifiable {
     case delay = "Delivery delay"
     case rotation = "Rejected rotation"
     case probes = "Equal-radius probes"
+    case stereo = "Inspect spatial photo"
 
     var id: Self { self }
     var cue: (scenario: TrackingScenario, time: Double) {
@@ -18,6 +19,7 @@ enum StudioDemo: String, CaseIterable, Identifiable {
         case .delay: (.delayedSlide, 4.5)
         case .rotation: (.phoneLift, 3.5)
         case .probes: (.steadyOrbit, 0)
+        case .stereo: (.hiddenStop, 1.6)
         }
     }
 }
@@ -284,6 +286,7 @@ final class AppModel {
         switch example {
         case .blind, .delay: compareHold = true
         case .rotation: plotMetric = .angleCorrection
+        case .stereo: break
         case .probes:
             toggleSection()
             placeExampleProbes()

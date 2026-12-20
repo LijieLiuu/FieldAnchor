@@ -80,11 +80,11 @@ enum StudioSheet: Identifiable {
 
     /// Capture the value at the button press, before the sheet is presented.
     /// Another window may then load a take, change tuning, or switch to ARKit.
-    @MainActor static func exporting(_ studio: AppModel) -> Self? {
+    @MainActor static func exporting(_ studio: AppModel, inspectPhoto: Bool = false) -> Self? {
         guard studio.isReplay else { return nil }
         studio.pause()
         return .export(ExportSelection(title: studio.title, source: studio.source,
-                                       replay: studio.replay, frame: studio.frame))
+                                       replay: studio.replay, frame: studio.frame, inspectPhoto: inspectPhoto))
     }
 }
 
@@ -92,7 +92,6 @@ struct RootView: View {
     @Bindable var studio: AppModel
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
-    @State private var sheet: StudioSheet?
     @State private var hasStarted = false
     @State private var windowID = UUID()
     #if os(visionOS)
@@ -153,7 +152,7 @@ struct RootView: View {
         .onChange(of: scenePhase) { _, state in
             studio.window(windowID, visible: state != .background)
         }
-        .sheet(item: $sheet, onDismiss: { files.sheetDismissed() }) { section in
+        .sheet(item: $files.sheet, onDismiss: { files.sheetDismissed() }) { section in
             StudioSheetView(studio: studio, section: section, owner: files)
                 .onAppear { files.presentingSheet = true }
         }
@@ -176,15 +175,16 @@ struct RootView: View {
     }
 
     private var workstation: some View {
-        VStack(spacing: 16) {
-            StudioHeader(studio: studio, sheet: $sheet, files: files)
+        @Bindable var files = self.files
+        return VStack(spacing: 16) {
+            StudioHeader(studio: studio, sheet: $files.sheet, files: files)
             HStack(alignment: .top, spacing: 16) {
                 VStack(spacing: 14) {
                     StageView(studio: studio)
                     if studio.isReplay { TransportView(studio: studio) }
                     else { LiveStrip(studio: studio) }
                 }
-                InspectorView(studio: studio, sheet: $sheet)
+                InspectorView(studio: studio, sheet: $files.sheet)
                     .frame(width: 318)
             }
         }
@@ -265,9 +265,7 @@ private struct StudioHeader: View {
                     studio.originalVideo = true
                 } catch { studio.issue = error.localizedDescription }
             } else if args.contains("--demo-stereo") || args.contains("--demo-matches") {
-                studio.pause()
-                studio.seek(1.5)
-                sheet = .exporting(studio)
+                files.openDemo(.stereo, in: studio)
             } else if args.contains("--demo-evaluate") { sheet = .evaluation }
         }
         #endif

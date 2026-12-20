@@ -9,6 +9,7 @@ struct ExportSelection {
     let source: String
     let replay: PreparedReplay
     let frame: ReplayFrame
+    let inspectPhoto: Bool
 }
 
 struct StudioDocument: FileDocument {
@@ -42,8 +43,17 @@ final class StudioFiles {
 
     // A menu command can reach the window even while another sheet owns
     // presentation. Latching the importer then leaves it stuck at true.
+    var sheet: StudioSheet?
     var presentingSheet = false
-    var canOpen: Bool { !presentingSheet && !busy && problem == nil }
+    var canOpen: Bool { sheet == nil && !presentingSheet && !busy && problem == nil }
+
+    func openDemo(_ example: StudioDemo, in studio: AppModel) {
+        guard canOpen, !studio.live.recordingActive, studio.issue == nil else { return }
+        studio.startDemo(example)
+        if example == .stereo {
+            sheet = .exporting(studio, inspectPhoto: true)
+        }
+    }
 
     func requestOpen() {
         guard canOpen else { return }
@@ -59,6 +69,7 @@ final class StudioFiles {
         cancel()
         discardExport()
         importing = false
+        sheet = nil
         presentingSheet = false
         problem = nil
     }

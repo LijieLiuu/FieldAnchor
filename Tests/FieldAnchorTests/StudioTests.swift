@@ -79,6 +79,9 @@ import Testing
                 #expect(model.replay.take.frames[model.frame.index].deliveryOffsetUs == 80_000)
             case .rotation:
                 #expect(model.plotMetric == .angleCorrection && model.frame.decision == .outlier)
+            case .stereo:
+                #expect(model.frame.time == 1.6 && model.frame.state.trackingState == .tracked)
+                #expect(!model.options.showSection)
             case .probes:
                 let probes = model.options.probes
                 try #require(model.options.showSection && probes.count == 2)

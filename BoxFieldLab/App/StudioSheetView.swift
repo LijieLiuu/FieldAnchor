@@ -27,14 +27,11 @@ struct StudioSheetView: View {
                 })
             } else { sheet }
         }
-        #if os(visionOS) && targetEnvironment(simulator)
         .onAppear {
-            if case let .export(selection) = section,
-               CommandLine.arguments.contains(where: { $0 == "--demo-stereo" || $0 == "--demo-matches" }) {
+            if case let .export(selection) = section, selection.inspectPhoto {
                 photo = PhotoFrame(replay: selection.replay, time: selection.frame.time)
             }
         }
-        #endif
     }
 
     private var sheet: some View {
@@ -158,9 +155,9 @@ struct StudioSheetView: View {
         Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 14) {
             GridRow {
                 Text("Preset")
-                Text("RMS")
-                Text("P95")
-                Text("Gap RMS")
+                Text("RMS mm")
+                Text("P95 mm")
+                Text("Gap RMS mm")
                 Text("Lost")
                 Text("Angle")
                 Text("Checks")
@@ -396,7 +393,9 @@ struct StudioSheetView: View {
             ForEach(Array(StudioDemo.allCases.enumerated()), id: \.offset) { index, example in
                 Button {
                     studio.startDemo(example)
-                    dismiss()
+                    if example == .stereo {
+                        photo = PhotoFrame(replay: studio.replay, time: studio.frame.time)
+                    } else { dismiss() }
                 } label: {
                     HStack {
                         Text(example.rawValue)
@@ -425,7 +424,7 @@ struct StudioSheetView: View {
         Text("The model is an ideal dipole along local +X. Example pair compares two points at the same radius. The axial magnitude is twice the equatorial magnitude. Particle speed is illustrative.")
         SectionTitle("Review")
         Text("Use Space to play or pause and the arrow keys to step between sensor events. Open a FieldAnchor movie to compare its encoded frames with a different filter.")
-        Text("Choose Hidden stop, then Moving at 1.60 s. Select Export and Inspect stereo. A ring compares patches in both decoded eyes. Depth uses the focal length, camera separation and pixel shift. Faded frames may have too little contrast to match.")
+        Text("Choose Inspect spatial photo to compare matching details in both decoded eyes. To inspect a different moment, use Export and Inspect stereo. Depth uses the focal length, camera separation and pixel shift. Faded frames may have too little contrast to match.")
         Text("Export a spatial photo at the playhead for a clean view of the estimated field. Each video frame covers 1/30 second. You can inspect exact sensor times between frames.")
     }
 }
