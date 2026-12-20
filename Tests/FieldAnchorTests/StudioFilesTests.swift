@@ -13,6 +13,27 @@ import UniformTypeIdentifiers
         }
     }
 
+    @Test func exportKeepsItsOwnTakeFilterAndPhotoTimeAcrossWindowChanges() async throws {
+        let model = AppModel()
+        model.startDemo(.rotation)
+        model.apply(StabilizerPreset.smooth.parameters)
+        let originalTitle = model.title
+        let originalTake = model.replay.take
+        let sheet = try #require(StudioSheet.exporting(model))
+        guard case let .export(selection) = sheet else { Issue.record("Expected an export sheet"); return }
+        model.startDemo(.delay)
+        model.select(.manualScripted)
+        #expect(StudioSheet.exporting(model) == nil)
+        #expect(selection.title == originalTitle && selection.source == "Synthetic")
+        #expect(selection.replay.take == originalTake && selection.frame.time == 3.5)
+        #expect(selection.frame.state.hasPose)
+        let owner = StudioFiles()
+        owner.saveTake(selection.replay)
+        try await ready(owner)
+        let data = try #require(owner.document?.data)
+        #expect(try SpatialTake.decode(data) == originalTake.withParameters(StabilizerPreset.smooth.parameters))
+    }
+
     @Test func modalCommandsCannotStrandAnImporterOrPresentASavePanelEarly() {
         let owner = StudioFiles()
         let other = StudioFiles()

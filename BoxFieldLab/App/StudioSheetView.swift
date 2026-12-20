@@ -13,14 +13,9 @@ struct StudioSheetView: View {
 
     @State private var photo: PhotoFrame?
 
-    private var title: String {
-        switch section {
-        case .tuning: "Tune the estimator"
-        case .evaluation: "Evaluation"
-        case .diagnostics: "Pose & events"
-        case .export: "Export replay"
-        case .help: "A guide to FieldAnchor"
-        }
+    private var tuningActive: Bool {
+        if case .tuning = section { return true }
+        return false
     }
 
     var body: some View {
@@ -34,8 +29,9 @@ struct StudioSheetView: View {
         }
         #if os(visionOS) && targetEnvironment(simulator)
         .onAppear {
-            if section == .export && CommandLine.arguments.contains(where: { $0 == "--demo-stereo" || $0 == "--demo-matches" }) {
-                photo = PhotoFrame(replay: studio.replay, time: studio.frame.time)
+            if case let .export(selection) = section,
+               CommandLine.arguments.contains(where: { $0 == "--demo-stereo" || $0 == "--demo-matches" }) {
+                photo = PhotoFrame(replay: selection.replay, time: selection.frame.time)
             }
         }
         #endif
@@ -44,11 +40,11 @@ struct StudioSheetView: View {
     private var sheet: some View {
         VStack(alignment: .leading, spacing: 18) {
             HStack {
-                Text(title).font(.title2.bold())
+                Text(section.title).font(.title2.bold())
                 Spacer()
-                Button(section == .tuning ? "Cancel" : "Done") { dismiss() }
+                Button(tuningActive ? "Cancel" : "Done") { dismiss() }
                     .buttonStyle(StudioButton()).keyboardShortcut(.cancelAction)
-                if section == .tuning {
+                if tuningActive {
                     Button("Apply") { studio.apply(draft); dismiss() }
                         .buttonStyle(StudioButton(prominent: true)).disabled(!draft.isValid)
                         .keyboardShortcut(.defaultAction)
@@ -61,7 +57,7 @@ struct StudioSheetView: View {
                     case .tuning: tuning
                     case .evaluation: evaluation
                     case .diagnostics: diagnostics
-                    case .export: exports
+                    case let .export(selection): exports(selection)
                     case .help: help
                     }
                 }
@@ -72,7 +68,7 @@ struct StudioSheetView: View {
         .onAppear {
             draft = studio.parameters
             evaluatedScenario = studio.scenario ?? .hiddenStop
-            if section == .evaluation && studio.results.isEmpty { studio.evaluate() }
+            if case .evaluation = section, studio.results.isEmpty { studio.evaluate() }
         }
         .font(StudioTheme.body).buttonStyle(StudioButton())
         .padding(25).frame(width: 685, height: 584)
@@ -319,10 +315,11 @@ struct StudioSheetView: View {
         }
     }
 
-    @ViewBuilder private var exports: some View {
-        let replay = studio.replay
-        Text("\(studio.title)   ·   \(studio.source)   ·   \(replay.take.frames.count) events").font(.headline)
-        Text("Exports use the current filter and a fixed camera. The take and movies include relative object poses. Probe pins and inspector settings stay in the app.")
+    @ViewBuilder private func exports(_ selection: ExportSelection) -> some View {
+        let replay = selection.replay
+        let frame = selection.frame
+        Text("\(selection.title)   ·   \(selection.source)   ·   \(replay.take.frames.count) events").font(.headline)
+        Text("Export keeps the take and filter as they were when this sheet opened. Movies use a fixed camera and include relative poses. Probe pins and view settings stay in the app.")
             .foregroundStyle(StudioTheme.muted).fixedSize(horizontal: false, vertical: true)
         if replay.take.source == .arkit {
             Text("Motion and object dimensions may be sensitive. Export only takes you intend to share.")
@@ -344,21 +341,21 @@ struct StudioSheetView: View {
             .fixedSize(horizontal: false, vertical: true)
         #endif
         SectionTitle("Spatial photo")
-        let visible = studio.frame.state.opacity(lossDuration: replay.parameters.temporaryLossDuration) > 0
+        let visible = frame.state.opacity(lossDuration: replay.parameters.temporaryLossDuration) > 0
         HStack {
-            Button { files.savePhoto(replay, at: studio.frame.time); dismiss() } label: {
+            Button { files.savePhoto(replay, at: frame.time); dismiss() } label: {
                 Label("Stereo HEIC", systemImage: "photo")
             }.disabled(!SpatialPhoto.isSupported || !visible)
-            Button("Inspect stereo") { photo = PhotoFrame(replay: replay, time: studio.frame.time) }
+            Button("Inspect stereo") { photo = PhotoFrame(replay: replay, time: frame.time) }
                 .disabled(!SpatialPhoto.isSupported || !visible)
             if !SpatialPhoto.isSupported {
                 Text("HEIC encoding is unavailable here.")
             } else if !visible {
                 Text("Choose a time with a visible estimate.")
             } else {
-                Text(studio.frame.state.trackingState == .temporarilyLost ?
+                Text(frame.state.trackingState == .temporarilyLost ?
                      "The estimate is fading. Choose a tracked pose for more detail." :
-                     String(format: "%.3f s · No overlays or pose log.", studio.frame.time))
+                     String(format: "%.3f s · No overlays or pose log.", frame.time))
                     .fixedSize(horizontal: false, vertical: true)
             }
         }

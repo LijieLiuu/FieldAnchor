@@ -2,6 +2,15 @@ import Foundation
 import SwiftUI
 import UniformTypeIdentifiers
 
+/// Each presentation keeps a read-only snapshot. PreparedReplay shares its
+/// immutable arrays with the active take until the studio changes sources.
+struct ExportSelection {
+    let title: String
+    let source: String
+    let replay: PreparedReplay
+    let frame: ReplayFrame
+}
+
 struct StudioDocument: FileDocument {
     static let readableContentTypes: [UTType] = [.json, .commaSeparatedText, .quickTimeMovie, .heic, .zip]
     let data: Data

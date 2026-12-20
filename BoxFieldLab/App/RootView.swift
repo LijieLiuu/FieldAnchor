@@ -57,9 +57,28 @@ struct SectionTitle: View {
     }
 }
 
-enum StudioSheet: String, Identifiable {
-    case tuning, evaluation, diagnostics, export, help
-    var id: String { rawValue }
+enum StudioSheet: Identifiable {
+    case tuning, evaluation, diagnostics, export(ExportSelection), help
+
+    var id: String { title }
+    var title: String {
+        switch self {
+        case .tuning: "Tune the estimator"
+        case .evaluation: "Evaluation"
+        case .diagnostics: "Pose & events"
+        case .export: "Export replay"
+        case .help: "A guide to FieldAnchor"
+        }
+    }
+
+    /// Capture the value at the button press, before the sheet is presented.
+    /// Another window may then load a take, change tuning, or switch to ARKit.
+    @MainActor static func exporting(_ studio: AppModel) -> Self? {
+        guard studio.isReplay else { return nil }
+        studio.pause()
+        return .export(ExportSelection(title: studio.title, source: studio.source,
+                                       replay: studio.replay, frame: studio.frame))
+    }
 }
 
 struct RootView: View {
@@ -195,7 +214,7 @@ private struct StudioHeader: View {
             Spacer(minLength: 4)
             Button { files.requestOpen() } label: { Label("Open", systemImage: "folder") }
                 .disabled(studio.live.recordingActive || !files.canOpen)
-            Button { studio.pause(); sheet = .export } label: {
+            Button { sheet = .exporting(studio) } label: {
                 Label("Export", systemImage: "square.and.arrow.up")
             }.disabled(!studio.isReplay)
             Button { sheet = .evaluation } label: {
@@ -241,7 +260,7 @@ private struct StudioHeader: View {
             } else if args.contains("--demo-stereo") || args.contains("--demo-matches") {
                 studio.pause()
                 studio.seek(1.5)
-                sheet = .export
+                sheet = .exporting(studio)
             } else if args.contains("--demo-evaluate") { sheet = .evaluation }
         }
         #endif
