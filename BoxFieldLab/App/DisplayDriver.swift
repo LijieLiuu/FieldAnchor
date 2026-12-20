@@ -36,6 +36,9 @@ final class DisplayDriver: NSObject {
     }
 
     @objc private func frame() {
-        draw(CACurrentMediaTime())
+        let now = CACurrentMediaTime()
+        let interval = FieldTrace.begin("Display callback")
+        defer { interval?.end() }
+        draw(now)
     }
 }

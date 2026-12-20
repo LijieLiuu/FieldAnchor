@@ -124,6 +124,8 @@ final class StudioFiles {
 
     nonisolated private static func prepare(_ file: ScopedFile) async throws -> (PreparedReplay, ReplayAnalysis, TakeMovie.Format?) {
         try Task.checkCancellation()
+        let interval = FieldTrace.begin("Prepare replay")
+        defer { interval?.end() }
         let take: SpatialTake
         var format: TakeMovie.Format?
         if let asset = file.movieAsset {
@@ -218,6 +220,8 @@ final class StudioFiles {
             let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".mov")
             defer { try? FileManager.default.removeItem(at: url) }
             do {
+                let interval = FieldTrace.begin("Export movie")
+                defer { interval?.end() }
                 try await TakeMovie(replay, format: format).write(to: url) { [weak self] fraction in
                     guard !Task.isCancelled else { return }
                     await self?.updateProgress(fraction)

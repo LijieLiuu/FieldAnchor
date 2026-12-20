@@ -39,6 +39,7 @@
 		A10000010000000000000008 /* ManualTrackingDriver.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000010000000000000008 /* ManualTrackingDriver.swift */; };
 		A10000010000000000000009 /* TrackingStabilizer.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000010000000000000009 /* TrackingStabilizer.swift */; };
 		A1000001000000000000000A /* FieldRenderer.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000001000000000000000A /* FieldRenderer.swift */; };
+		9EBC5434A2C16C25DB9F64B6 /* FieldTrace.swift in Sources */ = {isa = PBXBuildFile; fileRef = C968E61C1424D148D0813244 /* FieldTrace.swift */; };
 		A1000001000000000000000B /* TransformMath.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000001000000000000000B /* TransformMath.swift */; };
 		A1000001000000000000000C /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = A2000001000000000000000C /* Assets.xcassets */; };
 		A1000001000000000000000D /* ReferenceObjects in Resources */ = {isa = PBXBuildFile; fileRef = A2000001000000000000000D /* ReferenceObjects */; };
@@ -78,6 +79,7 @@
 		A20000010000000000000008 /* ManualTrackingDriver.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ManualTrackingDriver.swift; sourceTree = "<group>"; };
 		A20000010000000000000009 /* TrackingStabilizer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TrackingStabilizer.swift; sourceTree = "<group>"; };
 		A2000001000000000000000A /* FieldRenderer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FieldRenderer.swift; sourceTree = "<group>"; };
+		C968E61C1424D148D0813244 /* FieldTrace.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FieldTrace.swift; sourceTree = "<group>"; };
 		A2000001000000000000000B /* TransformMath.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TransformMath.swift; sourceTree = "<group>"; };
 		A2000001000000000000000C /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		A2000001000000000000000D /* ReferenceObjects */ = {isa = PBXFileReference; lastKnownFileType = folder; path = ReferenceObjects; sourceTree = "<group>"; };
@@ -185,6 +187,7 @@
 		A40000010000000000000007 /* Utilities */ = {
 			isa = PBXGroup;
 			children = (
+				C968E61C1424D148D0813244 /* FieldTrace.swift */,
 				A2000001000000000000000B /* TransformMath.swift */,
 			);
 			path = Utilities;
@@ -320,6 +323,7 @@
 				A10000010000000000000008 /* ManualTrackingDriver.swift in Sources */,
 				A10000010000000000000009 /* TrackingStabilizer.swift in Sources */,
 				A1000001000000000000000A /* FieldRenderer.swift in Sources */,
+				9EBC5434A2C16C25DB9F64B6 /* FieldTrace.swift in Sources */,
 				A1000001000000000000000B /* TransformMath.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;

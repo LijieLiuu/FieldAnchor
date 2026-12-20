@@ -59,6 +59,31 @@ On supported SDK and OS versions, the **Moving object** toggle is available for 
 - [ ] Check VoiceOver order, keyboard navigation, eye-and-hand selection, Reduce Motion and Differentiate Without Color. Verify the hatched Lost region, match controls, chart adjustment and compact immersive controls.
 - [ ] If measuring motion-to-photon latency, synchronize an external measurement with the physical target and displayed result. If that setup is unavailable, report update timing only.
 
+### Find the work in Instruments
+
+Profile the Release app with [RealityKit Trace](https://developer.apple.com/documentation/visionos/analyzing-the-performance-of-your-visionos-app). Add the **os_signpost** instrument and enable dynamic tracing for the subsystem `io.github.lijieliuu.FieldAnchor` in the recording settings **before** you record. A filter applied after capture cannot recover disabled intervals. The [app intervals](../Core/Utilities/FieldTrace.swift) use dynamic tracing with unique IDs per invocation. Each name is static. No filenames, anchor identifiers, coordinates or measurements are logged.
+
+| Interval | Interpretation |
+| --- | --- |
+| Receive observation | Consume a delivered live event, update diagnostics and handle any identity change. Provider wait is excluded. |
+| Display callback | Window display link work. Forced refreshes and deferred drawing are separate. |
+| Draw reconstruction | Paint the SwiftUI canvas, including backdrop reuse. Does not include encoding. |
+| Update RealityKit scene | Sample the current pose and update the hierarchy on a scene tick. Compare with RealityKit Frames to identify missed deadlines. |
+| Prepare replay / Retune replay | Import and analyze a take, or update the filter and derived analysis for an existing one. |
+| Seek movie | One issued AVPlayer seek through its completion. A drag can coalesce multiple targets into one request. |
+| Export movie | Render, encode, verify and prepare the document, excluding time in the save panel. |
+
+For the packaged Mac app, run the following from the repository after [building the desktop app](../../README.md). Use a new trace path each time. In the app, open a movie, scrub and change the filter.
+
+```sh
+xcrun xctrace record --template 'Time Profiler' --instrument os_signpost \
+  --recording-options Tools/FieldAnchor.signposts.json --time-limit 30s \
+  --output /private/tmp/FieldAnchor.trace \
+  --launch -- "$PWD/.local/FieldAnchor.app/Contents/MacOS/FieldAnchor"
+```
+
+Check interval counts and durations during scrubbing and playback. Overlapping intervals can come from different windows or tasks. Do not add them together as frame time. A seek or export can include time suspended. A scene update ends before GPU work and presentation. See [Recording performance data](https://developer.apple.com/documentation/os/recording-performance-data).
+
 ## Evidence record
 
 | Build and device | Input and reference | Condition and repetitions | Observed data and file | Outcome and next action |

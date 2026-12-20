@@ -192,6 +192,8 @@ private struct ReconstructionCanvas: View {
     var body: some View {
         Canvas(opaque: true, rendersAsynchronously: false) { [backdrop, displayScale] graphics, size in
             graphics.withCGContext { cg in
+                let interval = FieldTrace.begin("Draw reconstruction")
+                defer { interval?.end() }
                 StagePainter(cg, size: size, camera: camera, frame: frame, parameters: parameters,
                              options: options).draw(backdrop: backdrop, scale: displayScale)
             }

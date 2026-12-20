@@ -1,0 +1,6 @@
+{
+  "os_signpost": {
+    "dynamicTracingEnabledSubsystems": ["io.github.lijieliuu.FieldAnchor"],
+    "recordAllProcessesInSingleProcessMode": false
+  }
+}

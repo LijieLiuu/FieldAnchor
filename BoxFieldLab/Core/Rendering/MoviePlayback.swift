@@ -149,7 +149,9 @@ final class MoviePlayback {
             while let self, let desired = self.target, !Task.isCancelled {
                 self.issuedSeeks += 1
                 let value = MovieFrameTime.seekTime(for: desired, duration: self.duration)
+                let interval = FieldTrace.begin("Seek movie")
                 let finished = await self.player.seek(to: value, toleranceBefore: .zero, toleranceAfter: .zero)
+                interval?.end()
                 guard !self.closed, !Task.isCancelled else { return }
                 if self.target != desired { continue }
                 self.chase = nil

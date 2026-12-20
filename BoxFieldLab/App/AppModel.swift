@@ -377,6 +377,8 @@ final class AppModel {
         // Tuning a live object never needs the hidden replay. Rebuild once
         // on return, only if the filter still differs from its checkpoints.
         guard replay.parameters != parameters else { return }
+        let interval = FieldTrace.begin("Retune replay")
+        defer { interval?.end() }
         replay = PreparedReplay(replay.take, parameters: parameters)
         analysis = ReplayAnalysis(replay)
         updateComparison()
@@ -573,6 +575,8 @@ final class AppModel {
 
     func receive(_ event: SensorEvent, receivedAt: Double? = nil, mappedClock: Bool = false,
                  perceivedOffsetMM: Float? = nil) {
+        let interval = FieldTrace.begin("Receive observation")
+        defer { interval?.end() }
         let prior = live.count
         live.consume(event, receivedAt: receivedAt, mappedClock: mappedClock)
         guard prior != live.count else { return }
@@ -701,6 +705,8 @@ final class AppModel {
     func updateScene() {
         guard sceneInstalled, hasVisibleWindow, !suspended else { return }
         let now = CACurrentMediaTime()
+        let interval = FieldTrace.begin("Update RealityKit scene")
+        defer { interval?.end() }
         let sample: ReplayFrame
         if isReplay {
             sample = replay.sample(at: movie?.time ?? transport.time(at: now))
