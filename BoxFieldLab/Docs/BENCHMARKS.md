@@ -4,11 +4,11 @@
 
 A useful estimator should reduce jitter while preserving registration as reports arrive late. It also needs to fail predictably. On a synthetic moving target, stale input was often the largest source of error. During a long occlusion the biggest uncertainty was whether the target had stopped. Try **⌘2** and **⌘1** to see both cases.
 
-All measurements here use synthetic motion on an Apple M2 Pro Mac, macOS 26.7.3, Xcode 27.3 and Swift 6.4.4. The [CSV snapshots](Measurements) use the estimator and rendering code at `44ef3eb`. The movie and stress checks below also ran at `1e8e198`. Re-run for the exact revision and machine you care about. Physical registration, motion-to-photon latency, frame rate, power and comfort need [separate device measurements](HARDWARE_VALIDATION_CHECKLIST.md).
+These measurements use an Apple M2 Pro Mac, macOS 26.7.3, Xcode 27.3 and Swift 6.4.4. Motion inputs are synthetic. The [CSV snapshots](Measurements) for tracking, rendering and photo quality use the estimator and rendering code at `44ef3eb`. The studio comparison uses the Mac model at `ee33b3f`. The mesh study uses the shipped reference geometry and the tool at `d1fa164`. The movie and stress checks below also ran at `1e8e198`. Re-run for the exact revision and machine you care about. Physical registration, motion-to-photon latency, frame rate, power and comfort need [separate device measurements](HARDWARE_VALIDATION_CHECKLIST.md).
 
 ## Reproduce
 
-Run from the repository root with a full Git history. The archive comparisons compile the actual sources from `b50b556d32c99ab485a282a5cef1a252378887d3`. The remaining benchmarks work with the sources in this checkout. Use a Mac with Metal, HEIC and multiview video support for the complete suite.
+Run from the repository root with a full Git history. The tracking and renderer comparisons compile the actual sources from `b50b556d32c99ab485a282a5cef1a252378887d3`. The studio comparison starts from `da1d4d5`. The remaining benchmarks work with the sources in this checkout. Use a Mac with Metal, HEIC and multiview video support for the complete suite.
 
 ```sh
 out=$(mktemp -d)
@@ -23,6 +23,7 @@ bash Tools/motion-stress.sh 29 --sparse > "$out/sparse.csv"
 bash Tools/renderer-benchmark.sh > "$out/renderer.csv"
 xcrun swift -swift-version 6 -O Tools/ReferenceStudy.swift > "$out/reference.csv"
 bash Tools/preview-benchmark.sh > "$out/preview.csv"
+bash Tools/studio-benchmark.sh > "$out/studio.csv"
 bash Tools/stereo-benchmark.sh > "$out/stereo.csv"
 bash Tools/demo.sh "$out/demo" hiddenStop
 bash Tools/verify.sh --stress
@@ -147,18 +148,18 @@ The filter costs more per observation. Median time over twelve batches of 10,000
 
 ### Filter changes and random access
 
-We compared the app model at `da1d4d5` with two changes. Sampling-only edits reuse the immutable checkpoint array. Indexed passes fit the camera and collect delivery offsets without iterating over entire checkpoint values. The following local timings are in milliseconds, before → after. Retuning includes new analysis. Installation uses prepared data and excludes decoding and analysis.
+[StudioBenchmark.swift](../../Tools/StudioBenchmark.swift) compares the paused app model at `da1d4d5` with the revised model. Changing the lead or step cap reuses immutable motion checkpoints. Filter changes now refit an untouched camera while respecting manual zoom. A prepared installation includes framing but excludes decoding and analysis. With the camera on automatic, [the following measurements](Measurements/studio.csv) are in milliseconds, before → after.
 
-| Input | Horizon | Step cap | Full preset | Installation |
+| Input | Horizon | Step cap | Full preset | Prepared install |
 | --- | ---: | ---: | ---: | ---: |
-| Hidden stop from file, 241 events | 0.410 → 0.304 | 0.411 → 0.305 | 0.410 → 0.399 | 0.035 → 0.024 |
-| Smooth box | 10.727 → 7.002 | 10.819 → 7.076 | 10.755 → 10.554 | 1.041 → 0.707 |
-| Generated phone without reference | 7.935 → 3.881 | 7.962 → 4.095 | 8.033 → 7.883 | 0.984 → 0.729 |
-| Synthetic phone with reference | 11.929 → 7.780 | 11.893 → 8.001 | 12.100 → 11.930 | 1.229 → 0.948 |
+| Hidden stop from file, 241 events | 0.437 → 0.344 | 0.405 → 0.331 | 0.417 → 0.423 | 0.043 → 0.031 |
+| Smooth box | 10.775 → 7.634 | 10.924 → 7.841 | 11.031 → 11.296 | 1.044 → 0.703 |
+| Generated phone without reference | 7.886 → 4.409 | 8.146 → 4.730 | 8.161 → 8.568 | 0.983 → 0.738 |
+| Synthetic phone with reference | 11.914 → 8.851 | 12.125 → 8.988 | 12.302 → 12.546 | 1.257 → 0.945 |
 
-The last three fixtures contain 8,192 events over 60 s. The first uses the [stress generator](../../Tools/MakeDemo.swift), the second uses a fixed 17 ms delay, and the last has delivery jitter and full 3D motion. The optimized Swift 6 model benchmark ran original, shared checkpoints, both changes, then the reverse order on the M2 Pro. Each cell averages two run medians of 31 operations after three warmups. These are local development measurements. They exclude SwiftUI, movie decoding, live ARKit and hardware display latency.
+The last three fixtures contain 8,192 events over 60 s. The first follows the [stress generator](../../Tools/MakeDemo.swift), the second adds a fixed 17 ms delay and the last has delivery jitter and full 3D motion. Two optimized binaries ran in alternating order, original then revised, revised then original. Each cell averages two medians of 31 operations after three warmups, with the simulator closed. All 36 operation and camera combinations matched checksums over four passes. The harness separately checks framing and selected poses. Results exclude SwiftUI drawing, movie decoding, ARKit and display latency.
 
-A first implementation copied and reconfigured every checkpoint, adding about 0.2 ms and 4,980,736 bytes of payload per maximum-size array. Sharing the array avoids that cost. In a separate parity check, 117 chained retunes matched reconstruction from scratch at 969,876 sampled states. Random seek medians were below 1 μs over 25 batches of 512 jumps. A full preset change still rebuilds the motion history and can exceed an 11.1 ms frame interval. [Retune tests](../../Tests/FieldAnchorTests/ReplayTests.swift) cover exact event boundaries, intermediate poses, framing and preservation of the original snapshot.
+A first implementation copied and reconfigured every checkpoint, adding about 0.2 ms and 4,980,736 bytes of payload per full array. Sharing the array avoids this cost. In a separate parity check, 117 chained retunes matched reconstruction from scratch at 969,876 sampled states. The revised random seek medians averaged below 0.7 μs per jump in 512-jump batches. A full preset still rebuilds the motion history. With automatic refitting, the synthetic phone's full preset time increased 2%. With manual framing it fell from 12.330 to 11.612 ms. Both can exceed an 11.1 ms interval. [Retune tests](../../Tests/FieldAnchorTests/ReplayTests.swift) cover exact event boundaries, intermediate poses, framing and preservation of the original snapshot.
 
 ### Checking profiler visibility
 
