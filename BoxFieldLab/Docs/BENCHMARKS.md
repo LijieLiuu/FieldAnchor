@@ -103,6 +103,19 @@ These were separate local experiments. They use different paths, scoring points 
 - A separate set of 13,824 jittered 3D phone traces measured **center** registration across 4,658,442 shared instants. Refining sparse reversals and threshold handling (`f3ee1b6` through `7759379`) moved RMS from 37.71 to 37.22 mm versus 38.02 for Hold. On 11,200 more severe traces with 7% drops, up to 98 ms base delay, spikes and ballistic motion, it moved from 60.46 to 59.92 mm. **Hold won at 56.83 mm.** The new direction allowance can mistake a stale report for a return. Widening acquisition further admitted too many spurious starts.
 - No model was trained on hardware captures. Device validation should stratify results by actual update cadence, noise, target and action before changing the defaults.
 
+### When to distrust a better average
+
+We tried retaining a second trajectory for one report after a position correction of at least 50 mm. If the next point fell within 50 mm of the old constant-velocity path, the filter could resume that path. Sparse RMS fell from 34.350 to 32.897 mm and from 34.214 to 32.473 mm on a second noise block. All of the improvement came from `pauseEcho`.
+
+Two histories explain the same measurements. Either the object continued and the first report was stale, or it really stopped and the next report falsely extended its old trajectory. We tested both explanations in a separate simulation with 3,200 trials each, random 3D directions, 0.12–1.8 m/s, 4.5–60 Hz with ±22% cadence jitter and 8–45 ms delivery delay. We scored at 90 Hz from the second delivery up to the fourth, capped at 45 samples per trial.
+
+| Translation RMS (mm) | Balanced | Resume old path | With speed and step limits |
+| --- | ---: | ---: | ---: |
+| Continued motion, stale first report (61,969 samples) | 346.59 | 165.50 | 344.54 |
+| Real stop, false second report (62,390 samples) | 48.90 | 335.60 | 58.10 |
+
+The last variant required speed ≤0.55 m/s and a step ≤min(0.20 m, 2.5 m/s × Δt). It still produced a 200 mm excursion after a real stop from 0.45 m/s at 5 Hz. We kept the original rejection rule and added `falseContinuationAfterAStopIsNotEvidenceOfMotion` for three speeds. The remaining cost is slow recovery when the first report really was stale. These deliberately ambiguous trials test a failure mode. Their frequency in real tracking is unknown.
+
 ## How much work runs on the Mac?
 
 The filter costs more per observation. Median time over twelve batches of 10,000 samples at 60 Hz after warm-up was **227 ns archived vs 430 ns current**. The loop consumes translation and yaw in a checksum and excludes generation. A rerun measured 264 and 519 ns. The relative change is more informative than the last nanosecond.

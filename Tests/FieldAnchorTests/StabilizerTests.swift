@@ -265,6 +265,22 @@ struct StabilizerTests {
         #expect(stopped.ingest(observation(4.2, x: 0.63)) == .outlier)
     }
 
+    @Test(arguments: [Float(0.45), 0.9, 2.5])
+    func falseContinuationAfterAStopIsNotEvidenceOfMotion(speed: Float) {
+        var filter = TrackingStabilizer()
+        for i in 0...20 {
+            let t = Double(i) / 5
+            filter.ingest(observation(t, x: Float(t - 4) * speed))
+        }
+        // The first post-stop report says the target is stationary. A single
+        // false report then lands exactly on the old constant-velocity path.
+        #expect(filter.ingest(observation(4.2)) == .corrected)
+        #expect(filter.ingest(observation(4.4, x: 0.4 * speed)) == .outlier)
+        #expect(abs(filter.sample(at: 4.44).displayWorldTransform.translation.x) < 0.045)
+        #expect(filter.ingest(observation(4.6)) == .reacquired)
+        #expect(abs(filter.sample(at: 4.6).displayWorldTransform.translation.x) < 0.001)
+    }
+
     private func moving(hz: Int = 30, speed: Float = 0.3, seconds: Int = 1) -> TrackingStabilizer {
         var filter = TrackingStabilizer()
         for i in 0...(seconds * hz) {
