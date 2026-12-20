@@ -123,7 +123,7 @@ struct LiveDiagnosticsTests {
             kind: .phone, timestamp: time, rawWorldTransform: matrix_identity_float4x4,
             displayWorldTransform: pose, rawBoundingBoxCenter: .zero,
             rawBoundingBoxExtent: [0.08, 0.16, 0.01], trackingState: .tracked,
-            lastSeenTimestamp: time - Double(millimeters) / 1000)
+            rawTimestamp: time, lastSeenTimestamp: time - Double(millimeters) / 1000)
         return ReplayFrame(index: 1, time: time, state: state, decision: .outlier, reference: nil)
     }
 }

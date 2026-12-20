@@ -245,8 +245,8 @@ final class FieldRenderer {
             }
         }
 
-        if debug.showRawTrail && options.showRaw && tracked, let seen = state.lastSeenTimestamp {
-            rawTrail.append(state.rawWorldTransform.transformPoint(layout.center), at: seen, opacity: 1)
+        if debug.showRawTrail && options.showRaw && tracked, let rawTime = state.rawTimestamp {
+            rawTrail.append(state.rawWorldTransform.transformPoint(layout.center), at: rawTime, opacity: 1)
         } else { rawTrail.clear() }
         if debug.showDisplayTrail {
             displayTrail.append(state.displayWorldTransform.transformPoint(layout.center), at: now, opacity: opacity)

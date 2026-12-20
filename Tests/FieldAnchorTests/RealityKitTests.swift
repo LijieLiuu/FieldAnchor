@@ -138,6 +138,33 @@ import Testing
         #expect(released == nil)
     }
 
+    @Test func rawTrailTimesRejectedJumpsByObservation() throws {
+        let renderer = FieldRenderer()
+        renderer.mount(UUID())
+        let trail = try #require(renderer.rootEntity.findEntity(named: "Raw trail"))
+        var debug = DebugOptions()
+        debug.showRawTrail = true
+        var filter = TrackingStabilizer()
+        func draw(_ time: Double) -> [Float] {
+            renderer.update(state: filter.sample(at: time), debugOptions: debug, options: StageOptions(),
+                            isSynthetic: false, lossDuration: 0.75, analytic: true, now: time)
+            return trail.children.filter(\.isEnabled).map { $0.position.x }
+        }
+
+        filter.ingest(observation(0))
+        #expect(draw(0) == [0])
+        #expect(filter.ingest(observation(1.0 / 30, x: 0.5), receivedAt: 0.09) == .outlier)
+        #expect(draw(0.09.nextDown) == [0])
+        #expect(draw(0.09) == [0.5, 0])
+        #expect(draw(0.093) == [0.5, 0])
+        // A second delivery only 5 ms later still represents a full sensor tick.
+        filter.ingest(observation(2.0 / 30, x: 0.01), receivedAt: 0.095)
+        #expect(draw(0.095) == [0.01, 0.5, 0])
+        filter.miss(at: 0.1)
+        _ = draw(0.1)
+        #expect(!trail.isEnabled)
+    }
+
     @Test func phoneRetainsTiltAndTrailsRespectPausesAndReset() throws {
         let renderer = FieldRenderer()
         renderer.mount(UUID())
@@ -151,7 +178,8 @@ import Testing
         let pose = simd_float4x4(rotation).replacingTranslation([0.2, 1.1, -1])
         let state = StabilizedTrackedState(kind: .phone, timestamp: 1, rawWorldTransform: pose,
             displayWorldTransform: pose, rawBoundingBoxCenter: [0, 0.05, 0.002],
-            rawBoundingBoxExtent: [0.08, 0.16, 0.008], trackingState: .tracked, lastSeenTimestamp: 1)
+            rawBoundingBoxExtent: [0.08, 0.16, 0.008], trackingState: .tracked,
+            rawTimestamp: 1, lastSeenTimestamp: 1)
         var debug = DebugOptions()
         #expect(trail.children.isEmpty)
         debug.showDisplayTrail = true

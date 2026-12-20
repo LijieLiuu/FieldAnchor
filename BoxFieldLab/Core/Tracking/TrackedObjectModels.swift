@@ -122,6 +122,9 @@ struct StabilizedTrackedState: Sendable {
     let rawBoundingBoxCenter: SIMD3<Float>
     let rawBoundingBoxExtent: SIMD3<Float>
     let trackingState: TrackingLifecycleState
+    /// Observation time of rawWorldTransform, including provisional jumps.
+    let rawTimestamp: TimeInterval?
+    /// Accepted observation time used for forecast, age and expiry.
     let lastSeenTimestamp: TimeInterval?
 
     static func notSeen(kind: TrackedObjectKind) -> StabilizedTrackedState {
@@ -133,7 +136,7 @@ struct StabilizedTrackedState: Sendable {
             rawBoundingBoxCenter: .zero,
             rawBoundingBoxExtent: .zero,
             trackingState: .notSeen,
-            lastSeenTimestamp: nil
+            rawTimestamp: nil, lastSeenTimestamp: nil
         )
     }
 }

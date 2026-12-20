@@ -208,7 +208,8 @@ struct LiveTracking {
                           displayWorldTransform: shifted(pose.displayWorldTransform),
                           rawBoundingBoxCenter: pose.rawBoundingBoxCenter,
                           rawBoundingBoxExtent: pose.rawBoundingBoxExtent,
-                          trackingState: pose.trackingState, lastSeenTimestamp: pose.lastSeenTimestamp)
+                          trackingState: pose.trackingState,
+                          rawTimestamp: pose.rawTimestamp, lastSeenTimestamp: pose.lastSeenTimestamp)
         } else { state = pose }
         return .init(index: count, time: now, state: state, decision: decision, reference: nil)
     }

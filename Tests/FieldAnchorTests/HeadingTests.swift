@@ -7,7 +7,8 @@ struct HeadingTests {
     private func pair(_ raw: simd_float4x4, _ display: simd_float4x4) -> StabilizedTrackedState {
         StabilizedTrackedState(kind: .phone, timestamp: 1, rawWorldTransform: raw,
             displayWorldTransform: display, rawBoundingBoxCenter: [0, 0.08, 0],
-            rawBoundingBoxExtent: [0.08, 0.16, 0.012], trackingState: .tracked, lastSeenTimestamp: 0.98)
+            rawBoundingBoxExtent: [0.08, 0.16, 0.012], trackingState: .tracked,
+            rawTimestamp: 0.98, lastSeenTimestamp: 0.98)
     }
 
     @Test func flatPhoneRetains3DCorrectionAndTimingWithoutSpuriousYaw() throws {

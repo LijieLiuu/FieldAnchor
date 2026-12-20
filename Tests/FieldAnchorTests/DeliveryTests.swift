@@ -102,8 +102,29 @@ struct DeliveryTests {
         #expect(replay.sample(at: 0.039999).state.rawWorldTransform.translation.x == 0)
         let sample = replay.sample(at: 0.04)
         #expect(sample.decision == .outlier && sample.state.lastSeenTimestamp == 0)
+        #expect(sample.state.rawTimestamp == 0.08)
         #expect(abs((sample.state.correctionMM ?? 0) - 102) < 0.001)
         #expect(sample.state.displayWorldTransform.translation.x == 0)
+    }
+
+    @Test func rawSourceTimeFollowsTheDeliveredPoseWithoutRefreshingAge() {
+        var live = LiveTracking(parameters: .defaults)
+        #expect(live.sample(at: 0, relative: true).state.rawTimestamp == nil)
+        live.consume(.update(observation(1, x: 0.25)), receivedAt: 1.01)
+        live.consume(.update(observation(1.04, x: 0.75)), receivedAt: 1.06)
+        #expect(live.decision == .outlier)
+        let before = live.sample(at: 1.06.nextDown, relative: true)
+        #expect(before.state.rawTimestamp == 1 && before.state.rawWorldTransform.translation.x == 0)
+        for relative in [false, true] {
+            let jump = live.sample(at: 1.06, relative: relative).state
+            #expect(jump.rawTimestamp == 1.04 && jump.lastSeenTimestamp == 1)
+            #expect(jump.rawWorldTransform.translation.x == (relative ? 0.5 : 0.75))
+            #expect(jump.displayWorldTransform.translation.x == (relative ? 0 : 0.25))
+        }
+        live.consume(.update(observation(1.07, detected: false)), receivedAt: 1.08)
+        let missed = live.sample(at: 1.08, relative: true).state
+        #expect(missed.rawTimestamp == 1 && missed.rawWorldTransform.translation.x == 0)
+        #expect(missed.trackingState == .temporarilyLost)
     }
 
     @Test(arguments: [0.0, 1.0, 128.3, 70_000.0])

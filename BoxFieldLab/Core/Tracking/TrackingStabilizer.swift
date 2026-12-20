@@ -265,16 +265,17 @@ struct TrackingStabilizer: Sendable {
             let increment = simd_quatf(angle: turn, axis: angularVelocity / speed)
             shown = simd_float4x4(simd_quatf(display).normalized * increment).replacingTranslation(bounded)
         } else { shown = display.replacingTranslation(bounded) }
+        // Diagnostics pair each delivered raw pose with its source time, even
+        // for rejected jumps. Only an accepted pose controls prediction and age.
+        let reported = pendingJump.flatMap { $0.delivery <= time ? $0.observation : nil } ?? last
         return StabilizedTrackedState(
-            // Diagnostics show the reported pose, even when the jump gate
-            // rejected it. Only the accepted pose controls prediction and age.
             kind: kind, timestamp: time,
-            rawWorldTransform: pendingJump.flatMap { $0.delivery <= time ? $0.observation.rawWorldTransform : nil }
-                ?? last.rawWorldTransform,
+            rawWorldTransform: reported.rawWorldTransform,
             displayWorldTransform: shown,
             rawBoundingBoxCenter: last.rawBoundingBoxCenter,
             rawBoundingBoxExtent: last.rawBoundingBoxExtent,
-            trackingState: lifecycle(at: time), lastSeenTimestamp: last.timestamp
+            trackingState: lifecycle(at: time),
+            rawTimestamp: reported.timestamp, lastSeenTimestamp: last.timestamp
         )
     }
 
