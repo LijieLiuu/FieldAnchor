@@ -289,7 +289,7 @@ private struct StudioHeader: View {
     #if targetEnvironment(simulator)
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.openWindow) private var openWindow
-    private static var launchedWindowDemo = false
+    private static var handledLaunchDemo = false
     #endif
     @Environment(\.dismissImmersiveSpace) private var dismissImmersiveSpace
     #endif
@@ -343,10 +343,18 @@ private struct StudioHeader: View {
         .task {
             // Opt-in rehearsal hooks for simctl. Never start a hardware provider.
             let args = CommandLine.arguments
-            if studio.space != .closed { return }
+            // All control windows share the replay. Consume launch arguments
+            // once, before opening a second window or awaiting a presentation.
+            guard !Self.handledLaunchDemo, studio.space == .closed,
+                  args.contains(where: { $0.hasPrefix("--demo-") }) else { return }
+            Self.handledLaunchDemo = true
+            if args.contains("--demo-windows") || args.contains("--demo-lab") {
+                guard StudioFiles.labURL != nil else {
+                    studio.issue = "The bundled timing demo needs visionOS 26 or later and Solar-Lunar.mov in the app."
+                    return
+                }
+            }
             if args.contains("--demo-windows") {
-                guard !Self.launchedWindowDemo else { return }
-                Self.launchedWindowDemo = true
                 studio.startDemo(.probes)
                 openWindow(id: "studio")
                 files.requestTimingDemo(in: studio)
@@ -357,7 +365,14 @@ private struct StudioHeader: View {
                 studio.startDemo(.rotation)
                 files.requestTimingDemo(in: studio)
             } else if args.contains("--demo-native") || args.contains("--demo-timing") {
-                files.open(URL.documentsDirectory.appendingPathComponent("Solar-Lunar.mov"), in: studio)
+                // Keep the Documents route for rehearsing external imports.
+                let local = URL.documentsDirectory.appendingPathComponent("Solar-Lunar.mov")
+                if args.contains("--demo-timing"), !FileManager.default.fileExists(atPath: local.path),
+                   StudioFiles.labURL != nil {
+                    files.requestTimingDemo(in: studio)
+                } else {
+                    files.open(local, in: studio)
+                }
             } else if args.contains("--demo-adaptive") {
                 studio.startDemo(.rotation)
                 var parameters = studio.parameters
@@ -376,20 +391,32 @@ private struct StudioHeader: View {
                 studio.pause()
                 studio.seek(1.5)
                 studio.analytic = !args.contains("--demo-asset")
+                if args.contains("--play-replay"), !reduceMotion { studio.play() }
                 if studio.space == .closed { await toggleSpace() }
             } else if args.contains("--demo-movie") || args.contains("--demo-frame") {
+                let initialTake = studio.takeID
                 let file = ScopedFile(URL.documentsDirectory.appendingPathComponent("FieldAnchorDemo.mov"))
                 do {
                     guard let asset = file.movieAsset else { throw MovieProblem.unsupported }
                     _ = try await file.originalMovieStamp()
                     let clip = try await TakeMovie.inspect(asset: asset)
-                    studio.install(PreparedReplay(clip.take), name: "Spatial replay", play: true, file: file, format: clip.format)
+                    guard !Task.isCancelled, initialTake == studio.takeID, studio.isReplay else { return }
+                    let inspectFrame = args.contains("--demo-frame")
+                    guard !inspectFrame || clip.format == .spatial else {
+                        studio.issue = "Frame inspection needs a FieldAnchor spatial movie named FieldAnchorDemo.mov."
+                        return
+                    }
+                    studio.install(PreparedReplay(clip.take), name: "Spatial replay", play: !reduceMotion && !inspectFrame,
+                                   file: file, format: clip.format)
                     studio.originalVideo = true
-                    if args.contains("--demo-frame") {
+                    if inspectFrame {
                         studio.seek(min(1.623456, clip.take.duration))
                         sheet = .inspectingMovie(studio)
                     }
-                } catch { studio.issue = error.localizedDescription }
+                } catch {
+                    guard !Task.isCancelled, initialTake == studio.takeID, studio.isReplay else { return }
+                    studio.issue = error.localizedDescription
+                }
             } else if args.contains("--demo-open-photo") {
                 files.open(URL.documentsDirectory.appendingPathComponent("FieldAnchorDemo.heic"), in: studio)
             } else if args.contains("--demo-stereo") || args.contains("--demo-matches") || args.contains("--demo-coverage") {

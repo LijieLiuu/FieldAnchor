@@ -224,6 +224,67 @@ struct StereoNativeTransportTests {
         }
     }
 
+    @Test func timingDemoDoesNotDeferPublicationOrSurviveWindowClose() async {
+        let model = AppModel(), pending = StudioFiles()
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let url = folder.appendingPathComponent("Solar-Lunar.mov")
+        let lab = StudioFiles(timingDemoURL: url)
+        model.openings.begin(in: pending, identifyingMovie: false)
+        lab.open(folder.appendingPathComponent("import/Solar-Lunar.mov"), in: model)
+        var published = false
+        model.openings.publish(in: pending) { model.openings.finish(in: pending); published = true }
+        #expect(!published)
+        // A read-only replacement must release the previous, unidentified MOV.
+        lab.open(url, in: model)
+        #expect(published && lab.busy)
+        lab.closeWindow()
+        await Task.yield()
+        #expect(!lab.busy && lab.problem == nil && lab.sheet == nil)
+    }
+
+    @available(macOS 26, *)
+    @Test func timingDemoSurvivesAnotherWindowsImmediateTakeChange() async throws {
+        guard VTIsStereoMVHEVCEncodeSupported() else { return }
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".mov")
+        defer { try? FileManager.default.removeItem(at: url) }
+        try await ExternalStereoMovieTests.writeFixture(to: url)
+        let model = AppModel(), lab = StudioFiles(timingDemoURL: url)
+        lab.sheet = .help
+        lab.presentingSheet = true
+        lab.requestTimingDemo(in: model)
+        #expect(!lab.busy)
+        lab.sheet = nil
+        lab.sheetDismissed()
+        // Both actions execute in one main-actor turn, before metadata loads.
+        model.startDemo(.rotation)
+        let identity = model.takeID
+        #expect(lab.busy)
+        await lab.waitForCurrentPreparation()
+        #expect(!lab.busy && lab.problem == nil)
+        guard case let .externalVideo(clip, true) = lab.sheet else {
+            Issue.record("Bundled inspector did not open at peak")
+            return
+        }
+        #expect(clip.timestamps.count == 5)
+        #expect(model.takeID == identity && model.frame.time == 3.5 && !model.playing)
+    }
+
+    @available(macOS 26, *)
+    @Test func substitutedTimingDemoCannotInstallAnAuthoredTake() async throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".mov")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let take = try TrackingScenario.hiddenStop.makeTake()
+        try await TakeMovie(PreparedReplay(take), format: .standard, width: 320).write(to: url)
+        let model = AppModel(), lab = StudioFiles(timingDemoURL: url)
+        model.startDemo(.probes)
+        let identity = model.takeID
+        lab.requestTimingDemo(in: model)
+        await lab.waitForCurrentPreparation()
+        #expect(!lab.busy && lab.sheet == nil)
+        #expect(lab.problem == ExternalStereoMovie.Problem.reserved.localizedDescription)
+        #expect(model.takeID == identity && model.movie == nil && model.options.probes.count == 2)
+    }
+
     @Test func openingAReadOnlyMovieDoesNotPreemptAnotherWindowsTake() async throws {
         guard #available(macOS 26, *), VTIsStereoMVHEVCEncodeSupported(), VTIsStereoMVHEVCDecodeSupported()
         else { return }

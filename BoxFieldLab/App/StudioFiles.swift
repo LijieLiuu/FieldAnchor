@@ -124,6 +124,7 @@ final class StudioFiles {
         guard #available(macOS 26, visionOS 26, *) else { return nil }
         return Bundle.main.url(forResource: "Solar-Lunar", withExtension: "mov")
     }()
+    private let timingDemoURL: URL?
     @ObservationIgnored private weak var openingStudio: AppModel?
     @ObservationIgnored fileprivate var reviewingRecording = false
     var busy: Bool { activity != nil || importAttempt != nil || exporting || document != nil }
@@ -133,6 +134,10 @@ final class StudioFiles {
     var sheet: StudioSheet?
     var presentingSheet = false
     var canOpen: Bool { sheet == nil && !presentingSheet && !busy && problem == nil }
+
+    init(timingDemoURL: URL? = StudioFiles.labURL) {
+        self.timingDemoURL = timingDemoURL
+    }
 
     /// Acknowledge only the messages displayed when the button was pressed.
     struct Notice {
@@ -160,7 +165,7 @@ final class StudioFiles {
     }
 
     func requestTimingDemo(in studio: AppModel) {
-        guard let url = Self.labURL, !studio.live.recordingActive, studio.issue == nil else { return }
+        guard let url = timingDemoURL, !studio.live.recordingActive, studio.issue == nil else { return }
         if case .help = sheet {
             // The guide dismisses first. Never compete with the sheet being
             // dismissed or leave a latent request when this window closes.
@@ -256,15 +261,18 @@ final class StudioFiles {
             problem = "Choose a local FieldAnchor JSON take, MOV movie or stereo HEIC."
             return
         }
+        // Only the exact bundled URL is known to be read-only before probing.
+        // A different MOV with the same filename still needs normal arbitration.
+        let timingDemo = ext == "mov" && url == timingDemoURL
         job?.cancel()
-        finishJob(replacing: ext != "heic" && openingStudio === studio)
+        finishJob(replacing: ext != "heic" && !timingDemo && openingStudio === studio)
         problem = nil
         let file = ScopedFile(url)
         if ext == "heic" {
             openPhoto(file)
             return
         }
-        openTake(.file(file), in: studio)
+        openTake(.file(file), in: studio, timingDemo: timingDemo)
     }
 
     /// A menu can outlive the take it displayed. Validate both before
@@ -279,22 +287,24 @@ final class StudioFiles {
         case recording(SpatialTake)
     }
 
-    private func openTake(_ input: Input, in studio: AppModel) {
+    private func openTake(_ input: Input, in studio: AppModel, timingDemo: Bool = false) {
         let movie: ScopedFile?
         let title: String
         switch input {
         case let .file(file):
             movie = file.movieAsset == nil ? nil : file
             title = file.url.deletingPathExtension().lastPathComponent
-            activity = "Opening take"
+            activity = timingDemo ? "Reading spatial video timestamps" : "Opening take"
         case .recording:
             movie = nil
             title = "Last recording"
             reviewingRecording = true
             activity = "Preparing recording"
         }
-        studio.openings.begin(in: self, identifyingMovie: movie != nil)
-        openingStudio = studio
+        if !timingDemo {
+            studio.openings.begin(in: self, identifyingMovie: movie != nil)
+            openingStudio = studio
+        }
         // Only install pauses the current take. A failed or superseded read
         // must not change another window's transport or undo a later pause.
         job = Task { [weak self, weak studio] in
@@ -313,11 +323,13 @@ final class StudioFiles {
                     try Task.checkCancellation()
                     self.finishJob()
                     if self.canOpen {
-                        self.sheet = .externalVideo(clip, startAtPeak: file.url == Self.labURL)
+                        self.sheet = .externalVideo(clip, startAtPeak: timingDemo)
                     }
                     return
                 }
                 try Task.checkCancellation()
+                // Never fall through to the take reader for a substituted demo.
+                guard !timingDemo else { throw ExternalStereoMovie.Problem.reserved }
                 studio?.openings.confirmTake(in: self)
                 let (replay, analysis, framing, format) = try await Self.prepare(input)
                 try Task.checkCancellation()
