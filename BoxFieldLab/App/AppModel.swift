@@ -24,6 +24,18 @@ enum StudioDemo: String, CaseIterable, Identifiable {
     }
 }
 
+/// Both fits scan the whole take. Compute them on the same worker as
+/// analysis when opening a file or reviewing a recording.
+struct ReplayFraming: Sendable {
+    let placement: ReplayPlacement
+    let camera: StageCamera
+
+    init(_ replay: PreparedReplay) {
+        placement = ReplayPlacement(replay.take)
+        camera = StageCamera(preview: replay)
+    }
+}
+
 @MainActor @Observable
 final class AppModel {
     static let immersiveSpaceID = "FieldAnchor.Space"
@@ -252,6 +264,7 @@ final class AppModel {
 
     func suspend() {
         guard !suspended else { return }
+        openings.cancelReview()
         cancelRetune()
         pause()
         suspended = true
@@ -346,7 +359,8 @@ final class AppModel {
 
     func install(_ prepared: PreparedReplay, name: String, scenario: TrackingScenario? = nil,
                  time: Double = 0, play: Bool = false, file: ScopedFile? = nil,
-                 format: TakeMovie.Format = .standard, analysis precomputed: ReplayAnalysis? = nil) {
+                 format: TakeMovie.Format = .standard, analysis precomputed: ReplayAnalysis? = nil,
+                 framing: ReplayFraming? = nil) {
         guard canChangeSource() else { return }
         openings.cancelAll()
         cancelRetune()
@@ -360,7 +374,8 @@ final class AppModel {
         title = name
         takeID = UUID()
         replay = prepared
-        replayPlacement = ReplayPlacement(prepared.take)
+        if let framing { fittedCameras[false] = framing.camera }
+        replayPlacement = framing?.placement ?? ReplayPlacement(prepared.take)
         frame = prepared.sample(at: time)
         analysis = precomputed ?? ReplayAnalysis(prepared)
         parameters = prepared.parameters
@@ -712,6 +727,10 @@ final class AppModel {
 
     func dismissNotice() { live.dismissNotice() }
 
+    func canReview(_ take: SpatialTake) -> Bool {
+        !suspended && !live.recordingActive && live.recording == take
+    }
+
     func stopRecording() {
         guard isHardware, live.recordingActive else { return }
         live.stopRecording(at: CACurrentMediaTime())
@@ -758,6 +777,7 @@ final class AppModel {
     }
 
     func restartInput(resetCamera: Bool = true) {
+        openings.cancelReview()
         clearLive()
         manual = ManualTrackingDriver(at: CACurrentMediaTime())
         resetRendering()

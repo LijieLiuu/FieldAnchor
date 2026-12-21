@@ -169,7 +169,7 @@ struct RootView: View {
         ZStack(alignment: .top) {
             #if os(visionOS)
             if (studio.space == .open || studio.space == .closing) && studio.compact {
-                SpaceControls(studio: studio)
+                SpaceControls(studio: studio, files: files)
                     .disabled(studio.space == .closing)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             } else {
@@ -270,7 +270,7 @@ struct RootView: View {
                     if studio.isReplay { TransportView(studio: studio, sheet: $files.sheet).id(studio.takeID) }
                     else { LiveStrip(studio: studio) }
                 }
-                InspectorView(studio: studio, sheet: $files.sheet)
+                InspectorView(studio: studio, files: files)
                     .frame(width: 318)
             }
         }
@@ -399,6 +399,7 @@ private struct StudioHeader: View {
 /// for the actual object and avoids a second dashboard occluding the field.
 private struct SpaceControls: View {
     @Bindable var studio: AppModel
+    let files: StudioFiles
     @Environment(\.dismissImmersiveSpace) private var dismiss
 
     var body: some View {
@@ -516,9 +517,7 @@ private struct SpaceControls: View {
                     if studio.live.recordingActive {
                         Text(studio.recordingLabel).monospacedDigit().foregroundStyle(StudioTheme.coral)
                     } else if let take = studio.live.recording {
-                        Button("Review last recording") {
-                            studio.install(PreparedReplay(take), name: "Last recording")
-                        }
+                        Button("Review last recording") { files.reviewRecording(take, in: studio) }
                     }
                     if studio.provider.error == nil {
                         Text(studio.provider.phase).foregroundStyle(StudioTheme.muted)

@@ -86,6 +86,12 @@ final class TakeOpenings {
 
     func cancelAll() { cancelFirst(intents.count) }
 
+    // A recording review belongs to the current input session. A provider
+    // restart should leave other windows' independent file reads alone.
+    func cancelReview() {
+        intents.first(where: { $0.files?.reviewingRecording == true })?.files?.cancel()
+    }
+
     private func cancelFirst(_ count: Int) {
         // Remove slots before cancellation can re-enter finish(in:).
         let earlier = intents.prefix(count).compactMap(\.files)
@@ -111,6 +117,7 @@ final class StudioFiles {
     @ObservationIgnored private var job: Task<Void, Never>?
     @ObservationIgnored private var preparingExport = false
     @ObservationIgnored private weak var openingStudio: AppModel?
+    @ObservationIgnored fileprivate var reviewingRecording = false
     var busy: Bool { activity != nil || importAttempt != nil || exporting || document != nil }
 
     // A menu command can reach the window even while another sheet owns
@@ -191,11 +198,16 @@ final class StudioFiles {
         finishJob()
     }
 
+    /// Join just this window's current worker. Publication can still be
+    /// deferred while another window is identifying a newer MOV.
+    func waitForCurrentPreparation() async { await job?.value }
+
     private func finishJob(replacing: Bool = false) {
         openingStudio?.openings.finish(in: self, replacing: replacing)
         openingStudio = nil
         job = nil
         preparingExport = false
+        reviewingRecording = false
         activity = nil
         progress = nil
     }
@@ -228,16 +240,44 @@ final class StudioFiles {
             openPhoto(file)
             return
         }
-        studio.openings.begin(in: self, identifyingMovie: file.movieAsset != nil)
+        openTake(.file(file), in: studio)
+    }
+
+    /// A menu can outlive the take it displayed. Validate both before
+    /// displacing another window's request and again when the replay is ready.
+    func reviewRecording(_ take: SpatialTake, in studio: AppModel) {
+        guard canOpen, studio.issue == nil, studio.canReview(take) else { return }
+        openTake(.recording(take), in: studio)
+    }
+
+    private enum Input: Sendable {
+        case file(ScopedFile)
+        case recording(SpatialTake)
+    }
+
+    private func openTake(_ input: Input, in studio: AppModel) {
+        let movie: ScopedFile?
+        let title: String
+        switch input {
+        case let .file(file):
+            movie = file.movieAsset == nil ? nil : file
+            title = file.url.deletingPathExtension().lastPathComponent
+            activity = "Opening take"
+        case .recording:
+            movie = nil
+            title = "Last recording"
+            reviewingRecording = true
+            activity = "Preparing recording"
+        }
+        studio.openings.begin(in: self, identifyingMovie: movie != nil)
         openingStudio = studio
-        activity = "Opening take"
         // Only install pauses the current take. A failed or superseded read
         // must not change another window's transport or undo a later pause.
         job = Task { [weak self, weak studio] in
             guard let self else { return }
             do {
                 try Task.checkCancellation()
-                if #available(macOS 26, visionOS 26, *), file.movieAsset != nil,
+                if #available(macOS 26, visionOS 26, *), let file = movie,
                    try await ExternalStereoMovie.recognizes(file) {
                     // The candidate has no take markers. Release ownership of
                     // the shared replay while indexing this window's media.
@@ -253,14 +293,16 @@ final class StudioFiles {
                 }
                 try Task.checkCancellation()
                 studio?.openings.confirmTake(in: self)
-                let (replay, analysis, format) = try await Self.prepare(file)
+                let (replay, analysis, framing, format) = try await Self.prepare(input)
                 try Task.checkCancellation()
                 guard let studio else { self.finishJob(); return }
                 studio.openings.publish(in: self) { [weak self, weak studio] in
                     guard let self else { return }
                     self.finishJob()
-                    studio?.install(replay, name: url.deletingPathExtension().lastPathComponent,
-                                    file: format == nil ? nil : file, format: format ?? .standard, analysis: analysis)
+                    guard let studio else { return }
+                    if case let .recording(take) = input, !studio.canReview(take) { return }
+                    studio.install(replay, name: title, file: movie, format: format ?? .standard,
+                                   analysis: analysis, framing: framing)
                 }
             } catch {
                 // A cancelled job may share this owner with a newer request.
@@ -291,21 +333,32 @@ final class StudioFiles {
         }
     }
 
-    nonisolated private static func prepare(_ file: ScopedFile) async throws -> (PreparedReplay, ReplayAnalysis, TakeMovie.Format?) {
+    #if compiler(>=6.2)
+    @concurrent
+    #endif
+    nonisolated private static func prepare(_ input: Input) async throws
+        -> (PreparedReplay, ReplayAnalysis, ReplayFraming, TakeMovie.Format?) {
         try Task.checkCancellation()
         let interval = FieldTrace.begin("Prepare replay")
         defer { interval?.end() }
         let take: SpatialTake
         var format: TakeMovie.Format?
-        if let asset = file.movieAsset {
-            let checked = try await TakeMovie.inspect(asset: asset)
-            take = checked.take
-            format = checked.format
-        } else { take = try await file.take() }
+        switch input {
+        case let .recording(recorded):
+            take = recorded
+        case let .file(file):
+            if let asset = file.movieAsset {
+                let checked = try await TakeMovie.inspect(asset: asset)
+                take = checked.take
+                format = checked.format
+            } else { take = try await file.take() }
+        }
         try Task.checkCancellation()
         let replay = PreparedReplay(take)
         try Task.checkCancellation()
-        return (replay, ReplayAnalysis(replay), format)
+        let analysis = ReplayAnalysis(replay)
+        try Task.checkCancellation()
+        return (replay, analysis, ReplayFraming(replay), format)
     }
 
     private func save(_ data: Data, type: UTType, name: String) {

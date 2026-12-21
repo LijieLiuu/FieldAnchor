@@ -3,7 +3,7 @@ import VideoToolbox
 
 struct InspectorView: View {
     @Bindable var studio: AppModel
-    @Binding var sheet: StudioSheet?
+    let files: StudioFiles
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     #if os(visionOS)
     private let cueSpacing: CGFloat = 16
@@ -32,7 +32,7 @@ struct InspectorView: View {
                 }
                 Divider()
                 filterControls
-                Button { sheet = .diagnostics } label: {
+                Button { files.sheet = .diagnostics } label: {
                     Label("Pose & events", systemImage: "waveform.path.ecg")
                         .frame(maxWidth: .infinity)
                 }.buttonStyle(StudioButton())
@@ -83,7 +83,7 @@ struct InspectorView: View {
                 }
                 if let recorded = studio.live.recording {
                     Divider()
-                    Button("Last recording") { studio.install(PreparedReplay(recorded), name: "Last recording") }
+                    Button("Last recording") { files.reviewRecording(recorded, in: studio) }
                 }
             } label: {
                 Text(studio.title).font(StudioTheme.body).lineLimit(1).truncationMode(.middle)
@@ -208,7 +208,7 @@ struct InspectorView: View {
         }.font(StudioTheme.mono)
         if movie.format == .spatial, #available(macOS 26, visionOS 26, *) {
             if Self.canInspectStereo {
-                Button { sheet = .inspectingMovie(studio) } label: {
+                Button { files.sheet = .inspectingMovie(studio) } label: {
                     Label("Inspect stereo frame", systemImage: "viewfinder")
                         .frame(maxWidth: .infinity)
                 }.buttonStyle(StudioButton(compact: true))
@@ -227,7 +227,7 @@ struct InspectorView: View {
                 SectionTitle(studio.retuning ? "Updating filter…" :
                     (selected == nil ? "Custom" : "Filter") + " · " + studio.orientationLabel)
                 Spacer()
-                Button { sheet = .tuning(TuningSelection(studio)) } label: { Label("Tune", systemImage: "slider.horizontal.3") }
+                Button { files.sheet = .tuning(TuningSelection(studio)) } label: { Label("Tune", systemImage: "slider.horizontal.3") }
                     .buttonStyle(StudioButton(compact: true))
                     .disabled(studio.retuning)
             }
@@ -337,7 +337,7 @@ struct InspectorView: View {
         if studio.live.recordingActive {
             Text(studio.recordingLabel).monospacedDigit().foregroundStyle(StudioTheme.coral)
         } else if let take = studio.live.recording {
-            Button("Review last recording") { studio.install(PreparedReplay(take), name: "Last recording") }
+            Button("Review last recording") { files.reviewRecording(take, in: studio) }
                 .buttonStyle(StudioButton())
         }
         if let notice = studio.live.notice { Text(notice).foregroundStyle(StudioTheme.amber) }
