@@ -114,8 +114,8 @@ private func reference(_ file: URL, in output: URL) async throws -> [Picture] {
     return pictures
 }
 
-private enum Policy: String, CaseIterable {
-    case `default`, rounded, rational
+private enum Policy: String {
+    case `default`, rounded, rational, exact
 
     func request(_ index: Int) -> CMTime {
         let t = CMTime(value: Int64(index), timescale: 30)
@@ -134,40 +134,38 @@ private enum Policy: String, CaseIterable {
 
 // Issue both awaits before rendering or hashing. No other image request
 // occurs within a pair. A new AVURLAsset isolates each pair at the API level.
-private func adjacent(_ file: URL, _ policy: Policy, _ shared: Bool, _ indices: [Int]) async throws
+private func adjacent(_ file: URL, _ policy: Policy, _ shared: Bool, _ requests: [(Int, CMTime)]) async throws
     -> [(index: Int, request: CMTime, image: CGImage, actual: CMTime)] {
     let movie = asset(file)
     let reused = shared ? policy.newGenerator(movie) : nil
     var results = [(Int, CMTime, CGImage, CMTime)]()
-    for i in indices {
+    for (i, requested) in requests {
         let generator = reused ?? policy.newGenerator(movie)
-        let requested = policy.request(i)
         let (image, actual) = try await generator.image(at: requested)
         results.append((i, requested, image, actual))
     }
     return results
 }
 
-private func run(_ file: URL, _ output: URL) async throws {
-    guard try matchesFixture(file) else { throw Problem("Wrong movie SHA-256") }
-    let expected = try await reference(file, in: output)
-    var references = ["index,ptsValue,ptsScale,pixelSHA256,movieSHA256"]
-    for (i, picture) in expected.enumerated() {
-        references.append("\(i),\(picture.pts.value),\(picture.pts.timescale),\(picture.digest),\(shippedHash)")
-    }
+private func observations(_ file: URL, _ expected: [Picture], tickPair: Bool) async throws -> [String] {
     let raster = try Raster()
     var rows = ["pair,trial,policy,lifetime,direction,step,index,requestValue,requestScale,actualValue,actualScale,actualIndex,pixelIndex,pixelSHA256,matchesIntendedPixels,matchesReportedPixels,movieSHA256"]
     var pair = 0
-    let policies = Policy.allCases
+    let policies: [Policy] = tickPair ? [.default, .exact] : [.default, .rounded, .rational]
     for trial in 1...3 {
         for offset in policies.indices {
             let policy = policies[(offset + trial - 1) % policies.count]
             for shared in (trial == 2 ? [true, false] : [false, true]) {
                 for forward in (shared ? [false, true] : [true, false]) {
                     pair += 1
-                    let indices = forward ? [45, 63] : [63, 45]
+                    // Both sides of the one-tick step are inside picture 44.
+                    // Keep its zero-based index separate from the request time.
+                    var requests = tickPair
+                        ? [87_000, 87_001].map { ($0 / 2000, CMTime(value: Int64($0), timescale: 60_000)) }
+                        : [45, 63].map { ($0, policy.request($0)) }
+                    if !forward { requests.reverse() }
                     let labels = "\(pair),\(trial),\(policy.rawValue),\(shared ? "shared" : "fresh"),\(forward ? "forward" : "reverse")"
-                    let results = try await adjacent(file, policy, shared, indices)
+                    let results = try await adjacent(file, policy, shared, requests)
                     for (k, result) in results.enumerated() {
                         let actual = result.actual
                         guard actual.isNumeric, actual.epoch == 0,
@@ -184,14 +182,28 @@ private func run(_ file: URL, _ output: URL) async throws {
             }
         }
     }
-    guard pair == 36, rows.count == 73, try matchesFixture(file) else {
+    guard pair == (tickPair ? 24 : 36), rows.count == 1 + 2 * pair else { throw Problem("Missing pairs") }
+    return rows
+}
+
+private func run(_ file: URL, _ output: URL) async throws {
+    guard try matchesFixture(file) else { throw Problem("Wrong movie SHA-256") }
+    let expected = try await reference(file, in: output)
+    var references = ["index,ptsValue,ptsScale,pixelSHA256,movieSHA256"]
+    for (i, picture) in expected.enumerated() {
+        references.append("\(i),\(picture.pts.value),\(picture.pts.timescale),\(picture.digest),\(shippedHash)")
+    }
+    let rows = try await observations(file, expected, tickPair: false)
+    let ticks = try await observations(file, expected, tickPair: true)
+    guard try matchesFixture(file) else {
         throw Problem("Incomplete coverage or movie changed")
     }
-    for (name, data) in [("reference.csv", references), ("requests.csv", rows)] {
+    for (name, data) in [("reference.csv", references), ("requests.csv", rows), ("ticks.csv", ticks)] {
         try Data((data.joined(separator: "\n") + "\n").utf8)
             .write(to: output.appendingPathComponent(name), options: .withoutOverwriting)
     }
-    print("Recorded \(pair) adjacent pairs, \(rows.count - 1) requests and \(expected.count) distinct reference frames.")
+    print("Recorded \((rows.count - 1) / 2) adjacent pairs, \((ticks.count - 1) / 2) one-tick pairs "
+          + "and \(expected.count) distinct reference frames.")
 }
 
 @main enum SlideProof {
@@ -200,7 +212,7 @@ private func run(_ file: URL, _ output: URL) async throws {
             let args = CommandLine.arguments
             guard args.count == 3 else { throw Problem("Usage: SlideProof Slide-60.mov output-directory") }
             let folder = URL(fileURLWithPath: args[2], isDirectory: true)
-            let names = ["reference.csv", "requests.csv", "picture-46.png", "picture-59.png", "picture-64.png"]
+            let names = ["reference.csv", "requests.csv", "ticks.csv", "picture-46.png", "picture-59.png", "picture-64.png"]
             guard !names.contains(where: { FileManager.default.fileExists(atPath: folder.appendingPathComponent($0).path) })
                 else { throw Problem("Choose an output directory without prior results") }
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)

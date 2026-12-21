@@ -1394,10 +1394,13 @@ def slide_requests(root, rerun=None):
         check(r["takeSHA256"] == take and r["fullSync"] in (0, 1) and r["ptsScale"] == 60_000
               and r["ptsValue"] == 2_000 * i, f"Slide timestamp {i}")
 
-    def check_request(r, key):
+    def check_request(r, key, tick=None):
         i, p, j = r["index"], r["policy"], r["actualIndex"]
         valid_fields(r, key)
-        target = ((i * 1_000_000 + 15) // 30, 1_000_000) if p == "rounded" else (i, 30)
+        if tick is not None:
+            target = (tick, 60_000)
+        else:
+            target = ((i * 1_000_000 + 15) // 30, 1_000_000) if p == "rounded" else (i, 30)
         check((r["requestValue"], r["requestScale"]) == target, f"Slide request {key}")
         check(j in indices and r["actualScale"] > 0 and r["actualValue"] * 30 == r["actualScale"] * j,
               f"Slide actual time {key}")
@@ -1444,34 +1447,54 @@ def slide_requests(root, rerun=None):
         ordered = "".join(refs[i,]["pixelSHA256"] for i in indices)
         check(hashlib.sha256(ordered.encode("ascii")).hexdigest() ==
               "9084ca2b085ee09f78b3c760cd1a904bc605c3085b0ff253ffe17732d45e6ca2", "Slide reference map")
-    layout = list(product(range(1, 37), (1, 2)))
-    pairs = table(folder, "requests" if rerun else "slide-adjacent", "pair step", layout,
-                  "trial policy lifetime direction index pixelIndex pixelSHA256 movieSHA256 " + observed)
-    check(list(pairs) == layout, "Adjacent request sequence")
-    # Rotate the first policy, alternate the lifetime order and balance the directions.
-    design = []
-    for t in range(3):
-        for p in policies[t:] + policies[:t]:
-            for life in (("shared", "fresh") if t == 1 else ("fresh", "shared")):
-                directions = ("forward", "reverse") if life == "fresh" else ("reverse", "forward")
-                design.extend((t + 1, p, life, direction) for direction in directions)
-    collapsed = 0
-    for n in range(1, 37):
-        rows = [pairs[n, s] for s in (1, 2)]
-        shared(rows, "trial policy lifetime direction", n)
-        condition = tuple(rows[0][c] for c in ("trial", "policy", "lifetime", "direction"))
-        check(condition == design[n - 1], f"Slide comparison {condition} in pair {n}")
-        _, policy, _, direction = condition
-        for r, i in zip(rows, (45, 63) if direction == "forward" else (63, 45)):
-            j = check_request(r, (n, i))
-            check(r["index"] == i and r["movieSHA256"] == movie and r["pixelIndex"] == j
-                  and pixels.get(r["pixelSHA256"]) == j, f"Slide digest join {n}, {i}")
-            if not rerun or policy != "default":
-                check(j == (58 if policy == "default" else i), f"Slide request choice {n}, {i}")
-        collapsed += int(rows[0]["actualIndex"] == rows[1]["actualIndex"])
+
+    def check_pairs(name, modes, ticks=False):
+        # Rotate the first policy, alternate the lifetime order and balance the directions.
+        design = []
+        for t in range(3):
+            for p in modes[t:] + modes[:t]:
+                for life in (("shared", "fresh") if t == 1 else ("fresh", "shared")):
+                    directions = ("forward", "reverse") if life == "fresh" else ("reverse", "forward")
+                    design.extend((t + 1, p, life, direction) for direction in directions)
+        layout = list(product(range(1, len(design) + 1), (1, 2)))
+        pairs = table(folder, name, "pair step", layout,
+                      "trial policy lifetime direction index pixelIndex pixelSHA256 movieSHA256 " + observed)
+        check(list(pairs) == layout, f"{name} request sequence")
+        collapsed = predicted = 0
+        for n, condition in enumerate(design, 1):
+            _, policy, _, direction = condition
+            for step, side in enumerate((0, 1) if direction == "forward" else (1, 0), 1):
+                r = pairs[n, step]
+                key = name, n, step
+                check(tuple(r[k] for k in ("trial", "policy", "lifetime", "direction")) == condition,
+                      f"Slide pair history {key}")
+                tick = 87_000 + side if ticks else None
+                i = tick // 2000 if ticks else (45, 63)[side]
+                j = check_request(r, key, tick)
+                check(r["index"] == i and r["movieSHA256"] == movie and r["pixelIndex"] == j
+                      and pixels.get(r["pixelSHA256"]) == j, f"Slide digest join {key}")
+                if policy == "default":
+                    # Resolve ties earlier. On a new run a different choice is evidence.
+                    target = tick if ticks else i * 2000
+                    expected = min(sync, key=lambda k: abs(k * 2000 - target))
+                    predicted += int(j == expected)
+                    check(rerun or j == expected, f"Slide default choice {key}")
+                else:
+                    check(j == i, f"Slide containing picture {key}")
+            if policy == "default":
+                collapsed += int(pairs[n, 1]["actualIndex"] == pairs[n, 2]["actualIndex"])
+        return collapsed, predicted
+
     label = "rerun" if rerun else "archive"
+    collapsed, _ = check_pairs("requests" if rerun else "slide-adjacent", policies)
     print(f"Slide {label}: 180 distinct references, 72/72 adjacent request timestamps and digests agree, "
           f"{collapsed}/12 default pairs returned one picture.")
+    if rerun and not (folder / "ticks.csv").exists():
+        print("Slide rerun skipped one-tick pairs because this folder has no ticks.csv.")
+        return
+    _, predicted = check_pairs("ticks" if rerun else "slide-ticks", ("default", "exact"), ticks=True)
+    print(f"Slide {label}: 48/48 one-tick timestamps and digests agree, "
+          f"{predicted}/24 default choices matched the prediction, 24/24 exact choices returned the containing picture.")
 
 
 def chapters(root):
