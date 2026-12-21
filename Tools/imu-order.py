@@ -102,8 +102,8 @@ def schedules(source, out):
     return edits
 
 
-def stats(errors):
-    values = sorted(errors)
+def stats(values):
+    # The caller orders each column once for both the ranks and the tail check.
     n = len(values)
     total = math.fsum(e * e for e in values)
     return (math.sqrt(total / n), values[(95 * n - 1) // 100], values[-1],
@@ -137,7 +137,9 @@ def compare(folder, edits):
                 changed.append([*grid[:3], late_ns, int(grid[2]) - int(stamp),
                                 grid[11], raw[11], grid[12], raw[12]])
             if grid[7] == "7":
-                samples[grid[1]].append((grid, raw))
+                before = tuple(map(float, grid[9:13]))
+                after = tuple(map(float, raw[9:13])) if edit else before
+                samples[grid[1]].append((grid[0], grid[2], before, after))
             else:
                 require(not any(raw[9:]), "Unpaired result")
     require(all(n == len(edits) for n in counts.values()), "Incomplete cutoff comparison")
@@ -150,18 +152,21 @@ def compare(folder, edits):
                for key in ("rms_mm", "p95_mm", "peak_mm", "top_one_percent_share")])
         for signal, pairs in samples.items():
             print(f"{signal} | {counts[signal]} changed IMU prefixes")
-            for j, method in enumerate(METHODS, 9):
-                grid, raw = zip(*((float(a[j]), float(b[j])) for a, b in pairs))
+            for j, method in enumerate(METHODS):
+                grid = [a[j] for _, _, a, _ in pairs]
+                raw = [b[j] for _, _, _, b in pairs]
                 require(all(math.isfinite(x) and x >= 0 for x in raw), f"Invalid {method} error")
                 changes = [abs(x-y) for x, y in zip(grid, raw)]
                 peak = max(changes)
                 count = sum(x > 0 for x in changes)
-                p = pairs[changes.index(peak)][0]
+                room, when, _, _ = pairs[changes.index(peak)]
+                grid.sort()
+                raw.sort()
                 before, after = stats(grid), stats(raw)
                 size = math.ceil(len(raw) / 100)
-                require(sorted(grid)[-size:] == sorted(raw)[-size:],
+                require(grid[-size:] == raw[-size:],
                         f"Worst 1% changed for {method}. Revisit the tail-share calculation.")
-                write([signal, method, len(pairs), count, f"{peak:.9f}", p[0] if peak else "", p[2] if peak else ""] +
+                write([signal, method, len(pairs), count, f"{peak:.9f}", room if peak else "", when if peak else ""] +
                       [f"{x:.9f}" for x in before + after])
                 print(f"  {method:8} changed {count:2}   max {peak:.6f} mm   "
                       f"RMS {before[0]:.9f} -> {after[0]:.9f}")
