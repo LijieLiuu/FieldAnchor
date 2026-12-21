@@ -1,0 +1,278 @@
+import Foundation
+import simd
+
+/// Matched queries for delayed optical updates and a second, body-mounted
+/// rate stream. The estimator sees arrivals only. Neither interpolation of
+/// the original pose nor the next gyro sample is used for scoring.
+@main
+enum FusionBenchmark {
+    typealias Pose = TUMVisualInertial.Pose
+
+    enum Trial: String, CaseIterable {
+        case zero, short, nominal, long, sparse, occlusion, clock, mount, bias, outage, late, forceBias
+        var lag: Int {
+            switch self {
+            case .zero: 0
+            case .short: 20_000
+            case .long: 80_000
+            default: 40_000
+            }
+        }
+        func delivers(_ i: Int, _ time: Int) -> Bool {
+            switch self {
+            case .sparse: i.isMultiple(of: 4)
+            case .occlusion: time % 2_000_000 < 1_800_000
+            default: true
+            }
+        }
+        var gyroLag: Int { self == .late ? 35_000 : 5_000 }
+
+        func modify(_ sample: BodyRateHistory.Sample) -> BodyRateHistory.Sample? {
+            var t = sample.time
+            var rate = sample.radiansPerSecond
+            var force = sample.specificForce
+            switch self {
+            case .outage where t % 1_000_000 >= 900_000: return nil
+            case .clock: t -= 10_000
+            case .mount:
+                let error = simd_quatd(angle: .pi / 12, axis: [0, 0, 1])
+                rate = error.act(rate)
+                force = error.act(force)
+            case .forceBias: force.x += 0.25
+            case .bias: rate.x += 0.06
+            default: break
+            }
+            return .init(time: t, radiansPerSecond: rate, specificForce: force)
+        }
+    }
+
+    private struct Estimate {
+        var position: SIMD3<Double>
+        var rotation: simd_quatd
+        var fallback = false, clipped = false
+        init(_ pose: Pose) { position = pose.position; rotation = pose.rotation }
+        init(_ state: StabilizedTrackedState) {
+            position = SIMD3(state.displayWorldTransform.translation)
+            rotation = simd_quatd(vector: SIMD4(simd_quatf(state.displayWorldTransform).vector)).normalized
+        }
+        func rotated(_ q: simd_quatd?) -> Self {
+            var copy = self
+            if let q { copy.rotation = q } else { copy.fallback = true }
+            return copy
+        }
+        func propagated(_ forecast: PositionObserver.Forecast?, force: Bool, tight: Bool) -> Self {
+            var copy = self
+            guard let forecast else { copy.fallback = true; return copy }
+            let point = forecast.point(usingForce: force, tight: tight)
+            copy.position = point.position
+            copy.rotation = forecast.rotation
+            copy.clipped = point.clipped
+            return copy
+        }
+        var arm: SIMD3<Double> { rotation.act([0, 0.081, 0]) }
+        var center: SIMD3<Double> { position + arm }
+    }
+
+    private struct Metrics {
+        var angle: [Double] = [], center: [Double] = []
+        var visible = 0, fallback = 0, predicted = 0, rejected = 0, clipped = 0
+        var originSSE = 0.0, armSSE = 0.0, fallbackSSE = 0.0
+        mutating func add(_ estimate: Estimate, _ truth: Estimate) {
+            let error = (estimate.rotation.inverse * truth.rotation).normalized
+            angle.append(2 * atan2(simd_length(error.imag), abs(error.real)) * 180 / .pi)
+            center.append(1_000 * simd_distance(estimate.center, truth.center))
+            originSSE += simd_distance_squared(estimate.position, truth.position) * 1e6
+            armSSE += simd_distance_squared(estimate.arm, truth.arm) * 1e6
+            if estimate.clipped { clipped += 1 }
+            if estimate.fallback {
+                fallback += 1
+                fallbackSSE += simd_distance_squared(estimate.center, truth.center) * 1e6
+            }
+        }
+        var results: String {
+            precondition(!angle.isEmpty && angle.count == center.count && angle.count <= visible)
+            var columns = [angle, center].flatMap { a -> [Double] in
+                let sorted = a.sorted()
+                let rms = (a.reduce(0) { $0 + $1 * $1 } / Double(a.count)).squareRoot()
+                return [rms, sorted[(a.count * 95 - 1) / 100], sorted.last!]
+            }
+            let n = Double(angle.count)
+            // The mean squared distance over both endpoints cancels
+            // the cross term between translation and rotation error.
+            columns += [(originSSE / n).squareRoot(), ((originSSE + armSSE) / n).squareRoot(), fallbackSSE]
+            return "\(visible),\(predicted),\(rejected),\(angle.count),\(fallback)," +
+                columns.map { String(format: "%.6f", $0) }.joined(separator: ",") + ",\(clipped)"
+        }
+    }
+
+    private static func velocity(_ previous: Pose, _ recent: Pose, now: Int, limited: Bool) -> Estimate {
+        let age = now - recent.time
+        let span = recent.time - previous.time
+        precondition(span > 0 && age >= 0)
+        let scale = Double(limited ? min(80_000, age) : age) / Double(span)
+        var motion = scale * (recent.position - previous.position)
+        if limited, simd_length(motion) > 0.045 { motion = simd_normalize(motion) * 0.045 }
+        var q = (previous.rotation.inverse * recent.rotation).normalized
+        if q.real < 0 { q = simd_quatd(vector: -q.vector) }
+        var result = Estimate(recent)
+        result.position += motion
+        let length = simd_length(q.imag)
+        if length > 0 {
+            let angle = 2 * atan2(length, q.real) * scale
+            result.rotation *= simd_quatd(angle: limited ? min(0.1, angle) : angle, axis: q.imag / length)
+        }
+        return result
+    }
+
+    /// The scheduler holds no truth reference. Optical and rate streams
+    /// advance on delivery, then the exact query time samples all estimators.
+    private struct Pipeline {
+        let trial: Trial
+        let id = UUID()
+        private var latest: Pose?
+        private var previous: Pose?
+        private var rates = BodyRateHistory()
+        private var fixed = GyroAttitude(learnBias: false)
+        private var learned = GyroAttitude(learnBias: true)
+        private var position = PositionObserver()
+        private var resetModel = PositionObserver(model: .kalmanReset)
+        private var carryModel = PositionObserver(model: .kalmanCarry)
+
+        var audits: [InnovationAudit] {
+            [resetModel.constantAudit, resetModel.inertialAudit, carryModel.constantAudit, carryModel.inertialAudit]
+        }
+        var filters: [TrackingStabilizer] = [nil, TurnModel.sustained, .adaptive].map { model in
+            var p = StabilizerParameters.defaults
+            p.turnModel = model
+            return TrackingStabilizer(parameters: p)
+        }
+        var rejected = [0, 0, 0]
+        var poseIndex = 0
+        var gyroIndex = 0
+
+        init(trial: Trial) { self.trial = trial }
+
+        private mutating func advanceRates(_ gyro: [BodyRateHistory.Sample], to now: Int) {
+            while gyroIndex < gyro.count, gyro[gyroIndex].time + trial.gyroLag <= now {
+                if let packet = trial.modify(gyro[gyroIndex]) { rates.append(packet) }
+                gyroIndex += 1
+            }
+        }
+
+        mutating func deliver(_ poses: [Pose], _ gyro: [BodyRateHistory.Sample], through now: Int) {
+            while poseIndex < poses.count, poses[poseIndex].time + trial.lag <= now {
+                let pose = poses[poseIndex]
+                defer { poseIndex += 1 }
+                guard trial.delivers(poseIndex, pose.time) else { continue }
+                let delivery = pose.time + trial.lag
+                advanceRates(gyro, to: delivery)
+                previous = latest
+                latest = pose
+                let report = pose.observation(id)
+                for i in filters.indices {
+                    let decision = filters[i].ingest(report, receivedAt: Double(delivery) * 1e-6)
+                    if decision == .outlier { rejected[i] += 1 }
+                    guard i == 2, [.corrected, .acquired, .reacquired].contains(decision) else { continue }
+                    let reset = decision != .corrected
+                    fixed.correct(pose.rotation, at: pose.time, rates: rates, reset: reset)
+                    learned.correct(pose.rotation, at: pose.time, rates: rates, reset: reset)
+                    if let attitude = fixed.orientation(at: pose.time, rates: rates) {
+                        position.correct(pose.position, at: pose.time, attitude: attitude, rates: rates, reset: reset)
+                        let acquired = decision == .acquired
+                        let returning = decision == .reacquired
+                        let score = delivery >= 1_000_000
+                        resetModel.correct(pose.position, at: pose.time, attitude: attitude, rates: rates,
+                                           reset: acquired, returning: returning, scoring: score)
+                        carryModel.correct(pose.position, at: pose.time, attitude: attitude, rates: rates,
+                                           reset: acquired, returning: returning, scoring: score)
+                    }
+                }
+            }
+            advanceRates(gyro, to: now)
+        }
+
+        func estimates(_ now: Int, states: [StabilizedTrackedState]) -> [Estimate] {
+            guard let previous, let latest else { preconditionFailure("Insufficient warm-up") }
+            precondition(latest.time + trial.lag <= now)
+            let adaptive = Estimate(states[2])
+            let short = position.forecast(at: now, rates: rates, bridge: false)
+            let long = short ?? position.forecast(at: now, rates: rates, bridge: true)
+            let resetForecast = resetModel.forecast(at: now, rates: rates, bridge: true)
+            let carryForecast = carryModel.forecast(at: now, rates: rates, bridge: true)
+            return [
+                Estimate(latest), velocity(previous, latest, now: now, limited: false),
+                velocity(previous, latest, now: now, limited: true),
+                Estimate(states[0]), Estimate(states[1]), adaptive,
+                adaptive.rotated(fixed.orientation(at: now, rates: rates, direct: true)),
+                adaptive.rotated(fixed.orientation(at: now, rates: rates)),
+                adaptive.rotated(learned.orientation(at: now, rates: rates)),
+                adaptive.propagated(short, force: false, tight: true),
+                adaptive.propagated(short, force: true, tight: true),
+                adaptive.propagated(short, force: false, tight: false),
+                adaptive.propagated(short, force: true, tight: false),
+                adaptive.propagated(long, force: false, tight: false),
+                adaptive.propagated(long, force: true, tight: false),
+                adaptive.propagated(resetForecast, force: false, tight: false),
+                adaptive.propagated(resetForecast, force: true, tight: false),
+                adaptive.propagated(carryForecast, force: false, tight: false),
+                adaptive.propagated(carryForecast, force: true, tight: false)
+            ]
+        }
+    }
+
+    private static func evaluate(_ data: TUMVisualInertial, poses: [Pose], trial: Trial, prefix: String) {
+        let methods = ["hold", "velocity", "limited", "standard", "sustained", "adaptive", "integrated", "corrected", "biasAware",
+                       "cv45", "inertial45", "cv", "inertial", "cvBridge", "inertialBridge",
+                       "kalmanCVReset", "kalmanReset", "kalmanCV", "kalman"]
+        var pipeline = Pipeline(trial: trial)
+        var queries = 0
+        var stats = methods.map { _ in Metrics() }
+        for sample in data.optical {
+            let now = sample.time
+            pipeline.deliver(poses, data.gyro, through: now)
+            guard now >= 1_000_000 else { continue }
+            queries += 1
+            let states = pipeline.filters.map { $0.sample(at: Double(now) * 1e-6) }
+            for k in methods.indices {
+                if k < 3 { stats[k].visible += 1; continue }
+                let model = min(k - 3, 2)
+                if states[model].hasPose { stats[k].visible += 1 }
+                if states[model].trackingState == .temporarilyLost { stats[k].predicted += 1 }
+                stats[k].rejected = pipeline.rejected[model]
+            }
+            guard states.allSatisfy(\.hasPose) else { continue }
+            let answers = pipeline.estimates(now, states: states)
+            let truth = Estimate(sample)
+            for k in methods.indices { stats[k].add(answers[k], truth) }
+        }
+        let audits = pipeline.audits
+        let firstAudit = methods.count - audits.count
+        let empty = String(repeating: ",", count: InnovationAudit.header.split(separator: ",").count - 1)
+        for k in methods.indices {
+            let fields = k >= firstAudit ? audits[k - firstAudit].fields : empty
+            print("\(prefix),\(trial.rawValue),\(trial.lag),\(trial.gyroLag),\(methods[k]),\(queries),\(stats[k].results),\(fields)")
+        }
+    }
+
+    static func main() throws {
+        try checkGyroControls()
+        try checkInertialControls()
+        try checkCovarianceControls()
+        let args = CommandLine.arguments
+        if args.count == 2, args[1] == "--check" { print("Gyro and position controls passed."); return }
+        guard (2...3).contains(args.count), args.count == 2 || ["--development", "--held-out"].contains(args[2])
+        else { throw CocoaError(.fileReadInvalidFileName) }
+        let folder = URL(fileURLWithPath: args[1], isDirectory: true)
+        let rooms = args.count == 2 ? 1...6 : args[2] == "--development" ? 1...3 : 4...6
+        print("room,input,condition,pose_delay_us,gyro_delay_us,method,queries,visible,predicting,rejected,paired,"
+            + "fallback,angle_rms_deg,angle_p95_deg,angle_peak_deg,point_rms_mm,point_p95_mm,point_peak_mm,"
+            + "origin_rms_mm,symmetric_rms_mm,fallback_point_sse_mm2,clipped," + InnovationAudit.header)
+        for room in rooms {
+            let data = try TUMVisualInertial(folder: folder, room: room)
+            let perturbed = data.noisy(seed: 81_200 + UInt64(room))
+            for (input, poses) in [("optical", data.optical), ("noisy", perturbed)] {
+                for trial in Trial.allCases { evaluate(data, poses: poses, trial: trial, prefix: "room\(room),\(input)") }
+            }
+        }
+    }
+}
