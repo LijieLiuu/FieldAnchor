@@ -204,7 +204,7 @@ final class MoviePlayback {
         // requested event, even if the underlying seek never completed.
         let selected = time
         failed = true
-        pause()
+        stopClock()
         cancelSeek()
         heldTime = selected
         onFailure()
@@ -215,8 +215,10 @@ final class MoviePlayback {
         if !playing, let heldTime { return heldTime }
         let current = player.currentTime()
         if let heldTime, let landedAt, current == landedAt { return heldTime }
-        let position = current.isNumeric ? current : progress?.position
-        let seconds = ((position?.seconds ?? 0) * 1_000_000).rounded() / 1_000_000
+        let position = current.isNumeric ? current : (progress?.position ?? .zero)
+        let seconds = nativeEnd == nil
+            ? MovieFrameTime.replayTime(at: position, duration: duration)
+            : position.seconds
         return min(duration, max(heldTime ?? 0, seconds))
     }
 
@@ -237,6 +239,22 @@ final class MoviePlayback {
     }
 
     func pause() {
+        // pause() can return before the media clock has stopped. Pin a moving
+        // authored movie to the selected pose through the same seek queue as
+        // a drag. A new edit can supersede it before the decoder even starts.
+        if playing, nativeEnd == nil, pending == nil, comfortNotice != .paused, player.rate != 0 {
+            let selected = time
+            if selected < duration {
+                playing = false
+                seek(selected)
+                return
+            }
+        }
+        stopClock()
+    }
+
+    /// Teardown, natural end and system interruptions must never re-seek.
+    private func stopClock() {
         if playing { heldTime = time }
         playing = false
         player.pause()
@@ -353,7 +371,7 @@ final class MoviePlayback {
         if reachedEnd(current) {
             if loops { request(Seek(position: 0, tick: .zero)) }
             else {
-                pause()
+                stopClock()
                 heldTime = duration
             }
         } else if item.status == .readyToPlay,
@@ -361,7 +379,7 @@ final class MoviePlayback {
             // AVFoundation can pause an item without reporting failure. Keep
             // waiting during a stall or seek, but stop the display clock on a
             // real interruption and leave resumption to the person watching.
-            pause()
+            stopClock()
         } else {
             watch(current.isNumeric ? current : nil, at: now)
         }
@@ -373,7 +391,7 @@ final class MoviePlayback {
         portalOwner = nil
         comfortNotice = nil
         failureObserver = nil
-        pause()
+        stopClock()
         cancelSeek()
         player.replaceCurrentItem(with: nil)
         heldTime = nil

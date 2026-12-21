@@ -1,5 +1,6 @@
 import AVFoundation
 import Foundation
+import QuartzCore
 import Testing
 @testable import FieldAnchor
 
@@ -42,6 +43,65 @@ struct MovieTransportTests {
         while !ready() {
             try #require(ContinuousClock.now < limit, "Timed out waiting for movie transport")
             try await Task.sleep(for: .milliseconds(2))
+        }
+    }
+
+    @Test func movingPlayerCannotBorrowTheFollowingPicture() {
+        // A 1.5 GHz test grid expresses the exact thirds of a microsecond at
+        // a 30 Hz boundary. Straddle each half-tick that can round forward.
+        let offsets: [Int64] = [-1500, -1251, -1249, -751, -749, -251, -249, -1,
+                                0, 1, 249, 251, 749, 751, 1249, 1251, 1500]
+        var priorErrors = 0
+        var mismatches = 0
+        for boundary in 1..<1800 {
+            for offset in offsets {
+                let tick = CMTime(value: Int64(boundary) * 50_000_000 + offset, timescale: 1_500_000_000)
+                let expected = offset < 0 ? boundary - 1 : boundary
+                let old = (tick.seconds * 1_000_000).rounded() / 1_000_000
+                let time = MovieFrameTime.replayTime(at: tick, duration: 60)
+                if MovieFrameTime(at: old, duration: 60).index != expected { priorErrors += 1 }
+                if MovieFrameTime(at: time, duration: 60).index != expected { mismatches += 1 }
+            }
+        }
+        #expect(priorErrors == 7_196)
+        #expect(mismatches == 0)
+    }
+
+    @Test func movingClockCannotExposeASensorEventOrRemovalBeforeItsTick() {
+        let duration = 0.143459
+        let end = MovieFrameTime.timestamp(duration)
+        #expect(end.seconds > duration)
+        for us in [75_033, 100_024, 130_000, 143_458] {
+            let now = CMTime(value: Int64(us), timescale: 1_000_000)
+            let before = now - CMTime(value: 1, timescale: 1_000_000_000)
+            #expect(MovieFrameTime.replayTime(at: before, duration: duration) == Double(us - 1) / 1_000_000)
+            #expect(MovieFrameTime.replayTime(at: now, duration: duration) == Double(us) / 1_000_000)
+        }
+        let finalPicture = end - CMTime(value: 1, timescale: 60_000_000)
+        #expect(MovieFrameTime.replayTime(at: finalPicture, duration: duration) == 0.143458)
+        #expect(MovieFrameTime.replayTime(at: end, duration: duration) == duration)
+        // This 30 Hz PTS precedes its rounded authoring tick by 1/3 µs.
+        let start = CMTime(value: 2, timescale: 30)
+        #expect(MovieFrameTime.replayTime(at: start, duration: duration) == 0.066667)
+    }
+
+    @Test func playerEndpointCanRestoreAnUnrepresentableRemoval() {
+        let duration = 0.143456
+        let end = MovieFrameTime.timestamp(duration)
+        #expect(end.seconds < duration)
+        #expect(MovieFrameTime.replayTime(at: end, duration: duration) == duration)
+        let previous = end - CMTime(value: 1, timescale: end.timescale)
+        #expect(MovieFrameTime.replayTime(at: previous, duration: duration) < duration)
+        // Just one additional microsecond of recording creates a fourth picture.
+        let epsilon = CMTime(value: 1, timescale: 60_000_000)
+        for (d, last, index) in [(0.100008, 0.099999, 2), (0.100009, 0.100008, 3)] {
+            let boundary = MovieFrameTime.timestamp(d)
+            let t = MovieFrameTime.replayTime(at: boundary - epsilon, duration: d)
+            #expect(t == last && MovieFrameTime(at: t, duration: d).index == index)
+            #expect(MovieFrameTime.replayTime(at: boundary, duration: d) == d)
+        }
+        for invalid in [CMTime.negativeInfinity, .indefinite, .invalid, .zero] {
+            #expect(MovieFrameTime.replayTime(at: invalid, duration: duration) == 0)
         }
     }
 
@@ -192,6 +252,85 @@ struct MovieTransportTests {
             #expect(!studio.playing && studio.frame.time == 0.143457 && studio.rate == 0.25)
             #expect(movie.target == nil && !movie.waitingForMedia && movie.issuedSeeks == 0)
             #expect(studio.frame.state.displayWorldTransform == replay.sample(at: 0.143457).state.displayWorldTransform)
+        }
+    }
+
+    @available(macOS 26, *)
+    @Test func movingCloseUpPinsTheSelectedPoseAndRepeatedPauseIsIdle() async throws {
+        try await withMovie { url, replay in
+            let studio = AppModel()
+            defer { studio.disappear() }
+            studio.install(replay, name: "Moving", file: ScopedFile(url), format: .standard)
+            let movie = try #require(studio.movie)
+            studio.seek(0.099999)
+            try await waitFor { movie.target == nil }
+            studio.setRate(0.25)
+            studio.play()
+            try await waitFor { movie.player.currentTime().seconds >= 0.1 }
+            let count = movie.issuedSeeks
+            studio.toggleCloseUp()
+            let selected = studio.frame.time
+            #expect(!movie.playing && studio.inspectingPose && movie.target == selected)
+            studio.pause()
+            try await waitFor { movie.target == nil }
+            studio.tick(at: CACurrentMediaTime())
+            studio.pause()
+            let image = MovieFrameTime(at: selected, duration: movie.duration)
+            let current = movie.player.currentTime().convertScale(30, method: .roundTowardNegativeInfinity)
+            #expect(current.value == Int64(image.index))
+            #expect(movie.target == nil && movie.issuedSeeks == count + 1)
+            #expect(studio.inspectingPose && studio.frame.time == selected && movie.time == selected)
+        }
+    }
+
+    @available(macOS 26, *)
+    @Test func dragOwnsTheFinalPauseOrResumeWithoutIssuingAnIntermediateSeek() async throws {
+        try await withMovie { url, replay in
+            let studio = AppModel()
+            defer { studio.disappear() }
+            studio.install(replay, name: "Scrubbing", file: ScopedFile(url))
+            let movie = try #require(studio.movie)
+            studio.setRate(0.25)
+            for resume in [false, true] {
+                studio.go(to: 0.09, in: studio.takeID)
+                try await waitFor { movie.target == nil }
+                studio.play()
+                try await waitFor { movie.player.currentTime().seconds > 0.1 }
+                let prior = movie.issuedSeeks
+                if !resume { studio.pause() }
+                let drag = try #require(studio.beginScrub(in: studio.takeID))
+                studio.scrub(to: 0.13, owner: drag)
+                studio.finishScrub(drag, at: 0.166666)
+                #expect(movie.target == 0.166666 && movie.playing == resume)
+                try await waitFor { movie.target == nil && (!resume || movie.time > 0.166666) }
+                studio.tick(at: CACurrentMediaTime())
+                #expect(movie.playing == resume && movie.issuedSeeks == prior + 1)
+                #expect(resume ? studio.frame.time > 0.166666 : studio.frame.time == 0.166666)
+            }
+        }
+    }
+
+    @available(macOS 26, *)
+    @Test func immediateEditReplacesParkingAndResumeWaitsForDecoder() async throws {
+        try await withMovie { url, replay in
+            let decoder = Decoder()
+            let movie = try #require(MoviePlayback(file: ScopedFile(url), duration: replay.duration,
+                                                   issueSeek: decoder.seek))
+            defer { movie.close(); decoder.reply(false) }
+            try await waitFor { movie.player.status == .readyToPlay }
+            movie.setRate(0.25)
+            movie.play()
+            try await waitFor { movie.player.currentTime().seconds > 0 }
+            movie.pause()
+            try #require(movie.target != nil)
+            movie.seek(0.133334)
+            movie.play()
+            try await waitFor { decoder.pending != nil }
+            #expect(movie.playing && movie.player.rate == 0)
+            #expect(decoder.ticks == [MovieFrameTime.seekTime(for: 0.133334, duration: movie.duration)])
+            decoder.reply(true)
+            try await waitFor { movie.target == nil }
+            #expect(movie.issuedSeeks == 1 && movie.player.rate == 0.25)
         }
     }
 

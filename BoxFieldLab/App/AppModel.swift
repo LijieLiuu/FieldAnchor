@@ -632,10 +632,12 @@ final class AppModel {
         frame.state.displayWorldTransform.transformPoint(frame.state.referenceBounds.center)
     }
 
-    var canInspectPose: Bool {
-        isReplay && !suspended && !originalVideo && movie?.target == nil &&
+    private var hasVisibleReplayPose: Bool {
+        isReplay && !suspended && !originalVideo &&
             frame.state.opacity(lossDuration: parameters.temporaryLossDuration) > 0
     }
+
+    var canInspectPose: Bool { hasVisibleReplayPose && movie?.target == nil }
 
     func toggleCloseUp() {
         if inspectingPose {
@@ -644,8 +646,9 @@ final class AppModel {
         }
         guard canInspectPose else { return }
         pause()
-        // Pausing a running clock can cross a loss or removal boundary.
-        guard canInspectPose else { return }
+        // Pausing can cross a removal boundary. A seek to park the current
+        // picture leaves this exact reconstruction available for inspection.
+        guard hasVisibleReplayPose else { return }
         closeUp = StageCamera(closeUp: frame, orbit: camera)
     }
 

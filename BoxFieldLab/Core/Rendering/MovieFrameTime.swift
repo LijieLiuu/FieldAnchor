@@ -30,7 +30,26 @@ struct MovieFrameTime: Equatable, Sendable {
     }
 
     static func poseTime(for index: Int) -> Double {
-        (Double(index) / Double(fps) * 1_000_000).rounded() / 1_000_000
+        Double(poseMicroseconds(for: Int64(index))) / 1_000_000
+    }
+
+    private static func poseMicroseconds(for index: Int64) -> Int64 {
+        CMTime(value: index, timescale: fps).convertScale(1_000_000, method: .roundHalfAwayFromZero).value
+    }
+
+    /// Convert the moving player clock back to the author's microsecond grid.
+    /// Rounding alone can select a new pose up to 5/6 µs before its image.
+    /// Keep the original rational tick for deciding which interval owns it.
+    static func replayTime(at tick: CMTime, duration: Double) -> Double {
+        guard tick.isNumeric, tick.epoch == 0, tick > .zero else { return 0 }
+        guard tick < timestamp(duration) else { return duration }
+        let frame = tick.convertScale(fps, method: .roundTowardNegativeInfinity).value
+        let first = poseMicroseconds(for: frame)
+        let outside = min(poseMicroseconds(for: frame + 1), Int64((duration * 1_000_000).rounded()))
+        // The pose for frame 2 starts at 66,667 µs, just after its exact
+        // presentation start. Within a picture, consume elapsed ticks only.
+        let elapsed = tick.convertScale(1_000_000, method: .roundTowardNegativeInfinity).value
+        return Double(min(max(elapsed, first), outside - 1)) / 1_000_000
     }
 
     /// Both the author and player convert from the take's microsecond clock
