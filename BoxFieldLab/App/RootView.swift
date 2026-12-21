@@ -288,6 +288,8 @@ private struct StudioHeader: View {
     @Environment(\.openImmersiveSpace) private var openImmersiveSpace
     #if targetEnvironment(simulator)
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.openWindow) private var openWindow
+    private static var launchedWindowDemo = false
     #endif
     @Environment(\.dismissImmersiveSpace) private var dismissImmersiveSpace
     #endif
@@ -342,7 +344,19 @@ private struct StudioHeader: View {
             // Opt-in rehearsal hooks for simctl. Never start a hardware provider.
             let args = CommandLine.arguments
             if studio.space != .closed { return }
-            if args.contains("--demo-native") || args.contains("--demo-timing") {
+            if args.contains("--demo-windows") {
+                guard !Self.launchedWindowDemo else { return }
+                Self.launchedWindowDemo = true
+                studio.startDemo(.probes)
+                openWindow(id: "studio")
+                files.requestTimingDemo(in: studio)
+            } else if args.contains("--demo-guide") {
+                studio.pause()
+                sheet = .help
+            } else if args.contains("--demo-lab") {
+                studio.startDemo(.rotation)
+                files.requestTimingDemo(in: studio)
+            } else if args.contains("--demo-native") || args.contains("--demo-timing") {
                 files.open(URL.documentsDirectory.appendingPathComponent("Solar-Lunar.mov"), in: studio)
             } else if args.contains("--demo-adaptive") {
                 studio.startDemo(.rotation)

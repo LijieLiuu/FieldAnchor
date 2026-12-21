@@ -7,6 +7,10 @@ struct StudioSheetView: View {
     var owner: StudioFiles?
     private var files: StudioFiles { owner ?? studio.files }
     @Environment(\.dismiss) private var dismiss
+    #if os(visionOS)
+    @Environment(\.supportsMultipleWindows) private var supportsMultipleWindows
+    @Environment(\.openWindow) private var openWindow
+    #endif
     @State private var draft = StabilizerParameters.defaults
     @State private var evaluatedScenario: TrackingScenario = .hiddenStop
     @State private var sharedOnly = true
@@ -64,6 +68,17 @@ struct StudioSheetView: View {
             HStack {
                 Text(section.title).font(.title2.bold())
                 Spacer()
+                #if os(visionOS)
+                if case .help = section, supportsMultipleWindows {
+                    Button {
+                        dismiss()
+                        openWindow(id: "studio")
+                    } label: {
+                        Label("Open another window", systemImage: "plus.rectangle.on.rectangle")
+                    }
+                    .accessibilityHint("Show the same replay with an independent photo or video inspector.")
+                }
+                #endif
                 Button(edit != nil ? "Cancel" : "Done") { dismiss() }
                     .buttonStyle(StudioButton()).keyboardShortcut(.cancelAction)
                 if let edit {
@@ -518,6 +533,13 @@ struct StudioSheetView: View {
             Text("Compare an original frame with a 30 fps lookup. The two dials run for eight seconds at three frame rates. Your current replay stays open.")
                 .font(StudioTheme.small).foregroundStyle(StudioTheme.muted).fixedSize(horizontal: false, vertical: true)
         }
+        #if os(visionOS)
+        if supportsMultipleWindows {
+            SectionTitle("Compare side by side")
+            Text("Windows share the take, playhead and probes. Each can inspect a different photo or spatial video. Opening a take replaces it in every window.")
+                .font(StudioTheme.small).foregroundStyle(StudioTheme.muted).fixedSize(horizontal: false, vertical: true)
+        }
+        #endif
         SectionTitle("Try a controlled occlusion")
         Text("Choose Hidden stop and pause at Blind interval. The gold outline is the known reference. The cyan box is the estimate. Hold compares it with freezing the last observation, shown as a dashed white line.")
         Text("Switch to continued motion at the same instant. Both takes supplied exactly the same observations through 2.50 s. The estimator has to make the same prediction.")

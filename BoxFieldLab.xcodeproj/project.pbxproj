@@ -52,6 +52,7 @@
 		A1000001000000000000000C /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = A2000001000000000000000C /* Assets.xcassets */; };
 		A1000001000000000000000D /* ReferenceObjects in Resources */ = {isa = PBXBuildFile; fileRef = A2000001000000000000000D /* ReferenceObjects */; };
 		A1000001000000000000000E /* EffectAssets in Resources */ = {isa = PBXBuildFile; fileRef = A2000001000000000000000F /* EffectAssets */; };
+		3F7314E231DA4517AAC09D8C /* Solar-Lunar.mov in Resources */ = {isa = PBXBuildFile; fileRef = 22D37A031CAB4C3B80283DE5 /* Solar-Lunar.mov */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -104,6 +105,7 @@
 		A20000010000000000000010 /* README.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = README.md; sourceTree = "<group>"; };
 		A20000010000000000000011 /* THIRD_PARTY_NOTICES.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = THIRD_PARTY_NOTICES.md; sourceTree = "<group>"; };
 		A20000010000000000000012 /* HARDWARE_VALIDATION_CHECKLIST.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = HARDWARE_VALIDATION_CHECKLIST.md; sourceTree = "<group>"; };
+		22D37A031CAB4C3B80283DE5 /* Solar-Lunar.mov */ = {isa = PBXFileReference; lastKnownFileType = video.quicktime; name = "Solar-Lunar.mov"; path = "Media/Solar-Lunar.mov"; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -237,6 +239,7 @@
 		A4000001000000000000000A /* Docs */ = {
 			isa = PBXGroup;
 			children = (
+				22D37A031CAB4C3B80283DE5 /* Solar-Lunar.mov */,
 				A20000010000000000000010 /* README.md */,
 				A20000010000000000000011 /* THIRD_PARTY_NOTICES.md */,
 				A20000010000000000000012 /* HARDWARE_VALIDATION_CHECKLIST.md */,
@@ -305,6 +308,7 @@
 				A1000001000000000000000C /* Assets.xcassets in Resources */,
 				A1000001000000000000000D /* ReferenceObjects in Resources */,
 				A1000001000000000000000E /* EffectAssets in Resources */,
+				3F7314E231DA4517AAC09D8C /* Solar-Lunar.mov in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

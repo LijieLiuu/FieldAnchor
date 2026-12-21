@@ -37,6 +37,13 @@ struct BoxFieldLabApp: App {
         }
         .windowStyle(.plain)
         .defaultSize(width: 1200, height: 815)
+        .defaultWindowPlacement { _, context in
+            // Place the comparison window beside the first studio. Keep
+            // system placement for the first and any additional windows.
+            let studios = context.windows.filter { $0.id == "studio" }
+            guard studios.count == 1, let first = studios.first else { return WindowPlacement(nil) }
+            return WindowPlacement(.trailing(first), size: CGSize(width: 970, height: 710))
+        }
         .windowResizability(.contentMinSize)
 
         ImmersiveSpace(id: AppModel.immersiveSpaceID) {

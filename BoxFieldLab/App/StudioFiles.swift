@@ -118,8 +118,8 @@ final class StudioFiles {
     @ObservationIgnored private var preparingExport = false
     @ObservationIgnored private weak var guideRequest: AppModel?
 
-    /// Only the optional, locally verified demo bundle has this clip. The
-    /// normal Open path never guesses a file's meaning from its name.
+    /// The visionOS target and optional desktop demo include the test movie.
+    /// Open still validates its contents like any other external clip.
     static let labURL: URL? = {
         guard #available(macOS 26, visionOS 26, *) else { return nil }
         return Bundle.main.url(forResource: "Solar-Lunar", withExtension: "mov")

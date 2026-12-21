@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>FieldAnchor · Stereo timing and motion</title>
+<style>
+*{box-sizing:border-box}
+:root{--ink:#f3f7fc;--quiet:#afc1d6;--line:#26384b;--accent:#66e8cd;--sheet:#0b1420;--gold:#fcbe6a}
+body{margin:0;background:#060e17;color:var(--ink);font:1rem/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+header,main{width:min(1560px,93%);margin:auto}
+header{display:flex;align-items:center;flex-wrap:wrap;gap:.75rem;padding:1.25rem 0;border-bottom:1px solid var(--line)}
+h1{font-size:1.4rem;letter-spacing:-.03em;margin:0}
+header span{font-size:.92rem;color:var(--quiet);margin-left:auto}
+svg{color:var(--accent)}
+main{display:grid;grid-template-columns:minmax(0,2.45fr) minmax(305px,1fr);gap:clamp(20px,3vw,56px);padding:2rem 0;align-items:start}
+#stage{position:sticky;top:1.25rem}
+video{display:block;width:100%;aspect-ratio:16 / 9;border:1px solid var(--line);border-radius:15px;background:#070f19}
+#now{display:flex;align-items:baseline;gap:.8em;flex-wrap:wrap;line-height:1.25;margin:1rem 0 .6rem;font-size:clamp(1.5rem,2.25vw,2.5rem);letter-spacing:-.042em}
+#now span,time{color:var(--accent);font:600 .96rem ui-monospace,monospace;letter-spacing:0}
+a{color:var(--accent);text-underline-offset:4px}
+a:hover,button:hover{color:white}
+:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
+p{color:var(--quiet);margin:.55rem 0 .7rem}
+#stage p{max-width:72ch;font-size:1.02rem}
+#stage nav{display:flex;flex-wrap:wrap;gap:.85em 1.6em;margin-top:1.35rem;padding-top:1rem;border-top:1px solid var(--line);font-size:.92rem}
+h2{margin:0;font-size:1.3rem;letter-spacing:-.02em}
+ol{list-style:none;margin:1rem 0;padding:0}
+li{border-block-start:1px solid var(--line);padding:.55rem .1rem .8rem}
+li p{font-size:.94rem;margin:.3em .35rem .55rem}
+button{font:600 1.04rem/1.25 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;display:flex;gap:.7rem;align-items:baseline;width:100%;text-align:left;cursor:pointer;padding:.7rem .35rem;min-height:44px;border:0;background:none;color:var(--ink)}
+li:has([aria-current]){border-color:var(--accent);background:linear-gradient(#11262d,transparent)}
+[aria-current]{color:var(--accent)}
+#problem{color:var(--gold)}
+@media(max-width:850px),(max-height:545px){main{display:block;padding-top:1rem}#stage{position:relative;top:auto;margin-bottom:2rem}header span{margin:0}#stage nav{font-size:1rem}li p{font-size:1rem}}
+@media(max-width:520px){header{padding:.85rem 0;gap:.35rem .6rem}header span{width:100%}#now{gap:.55rem}#now span{width:100%}}
+@media print{body{background:white;color:#111}#stage,button time{position:static}video,#stage nav,svg{display:none}header,main{display:block;width:100%}li{break-inside:avoid}button,p,time,header span,[aria-current],#now span{color:#111}}
+</style>
+<header>
+  <svg width="29" height="31" viewBox="0 0 32 34" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true"><path d="M16 2 29 9.5V24.5L16 32 3 24.5V9.5Z M3 9.5 16 17 29 9.5M16 17V32 M3 24.5 16 17M29 24.5 16 17M16 17V2"/></svg>
+  <h1>FieldAnchor</h1><span>Spatial media &amp; motion &nbsp;·&nbsp; 1 min 42 s &nbsp;·&nbsp; Silent</span>
+</header>
+<main>
+  <section id="stage" aria-labelledby="now">
+    <video id="film" src="FieldAnchor-Studio.webm" controls playsinline preload="auto" aria-label="FieldAnchor demonstration with on-screen explanations" aria-describedby="description"></video>
+    <p id="problem" hidden>Video unavailable. Keep this page beside FieldAnchor-Studio.webm and use a browser that supports VP9 playback. The transcript below covers every scene.</p>
+    <h2 id="now"><span>0:00</span>Which picture belongs here?</h2>
+    <p id="description">The flat film combines a Mac demonstration, simulated faults, offline measurements and visionOS Simulator footage. The accompanying MOV is a separate stereo test clip.</p>
+    <nav aria-label="Local files">
+      <a href="FieldAnchor-Studio.webm" download>Film</a>
+      <a href="Solar-Lunar.mov" download>Stereo test clip</a>
+      <a href="Solar-Lunar-121.heic" download>Pair 121</a>
+      <a href="Solar-Lunar-121-Max.heic" download>Max detail</a>
+    </nav>
+  </section>
+  <section aria-labelledby="heading">
+    <h2 id="heading">Scene guide</h2>
+    <p>Select a time to play from that scene.</p>
+    <ol>
+      <li><button type="button" data-seconds="0"><time datetime="PT0S">0:00</time>Which picture belongs here?</button><p>One eye of Solar & Lunar shows two bright pins in motion. The calibration movie was created in Metal and encoded as stereo MV-HEVC.</p></li>
+      <li><button type="button" data-seconds="5"><time datetime="PT5S">0:05</time>One playhead, two pictures</button><p>Eight seconds and 240 pairs average to 30 fps. The actual cadence runs at 30, 24, 40 and 30 Hz. At 4.500 s the correct pair is 121. A fixed-rate lookup selects 136, 375 ms later.</p></li>
+      <li><button type="button" data-seconds="12"><time datetime="PT12S">0:12</time>Two offsets</button><p>The chart measures a different offset. Pair 121 starts 500 ms after its own slot on a uniform 30 Hz grid. The timing view compares the same eye at two different times.</p></li>
+      <li><button type="button" data-seconds="18"><time datetime="PT18S">0:18</time>Two eyes, one time</button><p>The Matches view reads the left and right tags of one sample. The selected patch shifts 11 pixels horizontally and zero vertically. All 240 reverse reads of this clip matched continuous decoding.</p></li>
+      <li><button type="button" data-seconds="23"><time datetime="PT23S">0:23</time>Freeze pair 121</button><p>Freeze uses the original two decoded pictures. Reopening the HEIC reveals a peak channel difference of 44 out of 255 in the left eye. The visible error map amplifies differences 16 times.</p></li>
+      <li><button type="button" data-seconds="28"><time datetime="PT28S">0:28</time>The price of detail</button><p>Max detail reduces that peak to 2. Left-eye RGB PSNR rises from 41.5 to 52.7 dB. The stereo photo grows from 0.43 to 1.01 MiB. Save uses the bytes reopened for review.</p></li>
+      <li><button type="button" data-seconds="34"><time datetime="PT34S">0:34</time>Find an injected fault</button><p>A test movie has a vertical shift on frame 11. Other flags still need inspection. On an M2 Pro, reusing one reader and three workers reduced median scan time for 240 pairs from 6.34 to 1.02 seconds.</p></li>
+      <li><button type="button" data-seconds="40"><time datetime="PT40S">0:40</time>When to withhold depth</button><p>The selected pair has 21 matches and a median vertical offset of two pixels. The inspector withholds depth labels. This deliberately faulty movie is shown only as a flat diagnostic.</p></li>
+      <li><button type="button" data-seconds="45"><time datetime="PT45S">0:45</time>Two endings to an occlusion</button><p>Both simulated boxes share the same observations. At 2.50 seconds the stopped box has 0 mm hold error and 24 mm prediction error. If it keeps moving, the errors are 150 mm and 126 mm. Gold is the hidden reference.</p></li>
+      <li><button type="button" data-seconds="52"><time datetime="PT52S">0:52</time>A false turn</button><p>A 126° rotation outlier moves a phone’s center about 81 mm while its origin barely moves. Balanced rejects the jump. Center error falls to about 0.5 mm on this example.</p></li>
+      <li><button type="button" data-seconds="57"><time datetime="PT57S">0:57</time>Measure at the attachment</button><p>The same error grows with distance from the pivot. Pin A is 168 mm off under Hold and about 0.5 mm off under Balanced. The pins and modeled values stay in object coordinates.</p></li>
+      <li><button type="button" data-seconds="62"><time datetime="PT62S">1:02</time>Delayed measured motion</button><p>With four samples of simulated delay on the TUM RGB-D Freiburg 1 plant trajectory, whole-replay angular RMS drops from 1.56° under Sustained to 1.18° under Adaptive.</p></li>
+      <li><button type="button" data-seconds="69"><time datetime="PT69S">1:09</time>A second measured sensor</button><p>In the offline TUM VI experiment, 44,953 paired queries use 40 ms optical and 5 ms IMU delivery delays. RMS at an 81 mm attachment is 8.330 mm for Adaptive, 3.839 mm for optical velocity and 0.782 mm with fusion. The fused peak is still 42.97 mm.</p></li>
+      <li><button type="button" data-seconds="77"><time datetime="PT77S">1:17</time>Break the calibration</button><p>Rotating the assumed sensor mount by 15° increases the fused RMS to 4.788 mm, worse than optical velocity. The IMU was attached to the moving body. Headset motion cannot stand in for an independent prop.</p></li>
+      <li><button type="button" data-seconds="83"><time datetime="PT83S">1:23</time>Two probes in RealityKit</button><p>In the visionOS Simulator, two synthetic probes at equal radius measure 3.906 and 1.953 in normalized units. The ideal axial magnitude is twice the equatorial magnitude.</p></li>
+      <li><button type="button" data-seconds="90"><time datetime="PT90S">1:30</time>Recover the controls</button><p>In another Simulator replay, closing the studio pauses playback. A control in the immersive space restores the window. Playback waits for an explicit resume.</p></li>
+      <li><button type="button" data-seconds="96"><time datetime="PT96S">1:36</time>What remains unmeasured</button><p>Physical Vision Pro verification is open. Check registration against an external reference, motion-to-photon latency, recovery and stereo comfort over a sustained session.</p></li>
+    </ol>
+  </section>
+</main>
+<script>
+const film=document.querySelector('video'), items=Array.from(document.querySelectorAll('button')), now=document.querySelector('#now');
+let active;
+function update(){
+  const index=items.findLastIndex(b=>Number(b.dataset.seconds)<=film.currentTime);
+  if(index===active||index<0)return;
+  if(active!==undefined)items[active].removeAttribute('aria-current');
+  active=index;
+  const b=items[active];
+  b.setAttribute('aria-current','step');
+  const label=document.createElement('span');
+  label.textContent=b.querySelector('time').textContent;
+  now.replaceChildren(label,b.lastChild.textContent);
+}
+for(const b of items)b.addEventListener('click',()=>{
+  if(film.error)return;
+  // The WebM edit includes one cover frame. Land just inside the new shot.
+  film.currentTime=Number(b.dataset.seconds)+.05;
+  update();
+  if(film.getBoundingClientRect().top<0)film.scrollIntoView({block:'start'});
+  film.play().catch(()=>{});
+});
+function failed(){document.getElementById('problem').hidden=false}
+film.addEventListener('timeupdate',update);
+film.addEventListener('seeked',update);
+film.addEventListener('error',failed);
+if(film.error)failed();
+update();
+</script>
+</html>
