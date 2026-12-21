@@ -121,12 +121,25 @@ enum StereoDialClock {
 
     private struct Pin {
         var sum = Point.zero
+        var sumOfSquares = 0.0
         var count = 0
+
         var center: Point? {
-            (100...750).contains(count) ? sum / Double(count) : nil
+            guard (100...750).contains(count) else { return nil }
+            let area = Double(count)
+            let center = sum / area
+            // A filled disk has mean squared radius A / (2π). Allow 50%
+            // extra spread for imperfect edges. Distant highlights can
+            // share a pin's centroid but exceed this limit.
+            let spread = sumOfSquares / area - length_squared(center)
+            guard spread <= 1.5 * area / (2 * .pi) else { return nil }
+            return center
         }
+
         mutating func record(_ x: Int, _ y: Int) {
-            sum += Point(Double(x) + 0.5, Double(y) + 0.5)
+            let point = Point(Double(x) + 0.5, Double(y) + 0.5)
+            sum += point
+            sumOfSquares += length_squared(point)
             count += 1
         }
     }
@@ -167,26 +180,49 @@ enum StereoDialClock {
     /// accumulate a fourth circular moment. Squaring the unit complex number
     /// twice avoids an atan2 and trigonometry at every contributing pixel.
     private static func ray(_ pin: Point, stride: Int, bytes: UnsafeRawBufferPointer) -> Ray? {
+        let inner = 72, outer = 83
         let x0 = Int(pin.x), y0 = Int(pin.y)
-        guard (83 ..< StereoLab.width - 83).contains(x0),
-              (83 ..< StereoLab.height - 83).contains(y0) else { return nil }
-        var moment = Point.zero, energy = 0.0
-        var count = 0
-        for y in y0 - 83 ... y0 + 83 {
-            for x in x0 - 83 ... x0 + 83 {
-                let dx = Double(x) + 0.5 - pin.x, dy = Double(y) + 0.5 - pin.y
-                let r2 = dx * dx + dy * dy
-                guard 72 * 72 <= r2, r2 <= 83 * 83 else { continue }
-                let i = y * stride + x * 4
-                let weight = Double(min(bytes[i], bytes[i + 1], bytes[i + 2])) - 100
-                guard weight > 0 else { continue }
-                let cosine = (dx * dx - dy * dy) / r2, sine = 2 * dx * dy / r2
-                moment += Point(cosine * cosine - sine * sine, 2 * cosine * sine) * weight
-                energy += weight
-                count += 1
+        guard (outer ..< StereoLab.width - outer).contains(x0),
+              (outer ..< StereoLab.height - outer).contains(y0) else { return nil }
+
+        let radiiSquared = Double(inner * inner)...Double(outer * outer)
+        func scanRing(_ visit: (Double, Double, Double, UInt8) -> Void) {
+            for y in y0 - outer ... y0 + outer {
+                for x in x0 - outer ... x0 + outer {
+                    let dx = Double(x) + 0.5 - pin.x, dy = Double(y) + 0.5 - pin.y
+                    let r2 = dx * dx + dy * dy
+                    guard radiiSquared.contains(r2) else { continue }
+                    let i = y * stride + x * 4
+                    visit(dx, dy, r2, min(bytes[i], bytes[i + 1], bytes[i + 2]))
+                }
             }
         }
+
+        var moment = Point.zero, energy = 0.0
+        var count = 0
+        scanRing { dx, dy, r2, level in
+            let weight = Double(level) - 100
+            guard weight > 0 else { return }
+            let cosine = (dx * dx - dy * dy) / r2, sine = 2 * dx * dy / r2
+            moment += Point(cosine * cosine - sine * sine, 2 * cosine * sine) * weight
+            energy += weight
+            count += 1
+        }
         guard count >= 100 else { return nil }
-        return Ray(angle: atan2(moment.y, moment.x) / 4, strength: length(moment) / energy)
+        let ray = Ray(angle: atan2(moment.y, moment.x) / 4, strength: length(moment) / energy)
+        guard ray.usable else { return nil }
+
+        // A single bright patch can have a strong fourth moment. Rotate
+        // into the measured frame and require support within 15° of each
+        // ray. No expected pose or sample time enters either pass.
+        let c = cos(ray.angle), s = sin(ray.angle), slope = tan(Double.pi / 12)
+        var hits = SIMD4<Int>.zero
+        scanRing { dx, dy, _, level in
+            guard level >= 125 else { return }
+            let u = dx * c + dy * s, v = dy * c - dx * s
+            if abs(v) <= abs(u) * slope { hits[u < 0 ? 2 : 0] += 1 }
+            else if abs(u) <= abs(v) * slope { hits[v < 0 ? 3 : 1] += 1 }
+        }
+        return hits.min() >= 12 ? ray : nil
     }
 }

@@ -96,8 +96,12 @@ struct StereoDialClockTests {
         #expect(Clock.identify(lunar: p.moon, solar: p.sun, direction: nil).resolved == nil)
     }
 
+    private enum PinFault { case missingMoon, hollowMoon, splitSun }
+
     // Draw only the evidence, with explicit row padding and no video decoder.
-    private func image(slot: Int = 65, spin: Double = 0, rays: Bool = true, showMoon: Bool = true,
+    // Each entry in rayPixels caps one ray's support in raster order.
+    private func image(slot: Int = 65, spin: Double = 0, pinFault: PinFault? = nil,
+                       rayPixels: [Int] = [.max, .max, .max, .max], rayLevel: UInt8 = 200,
                        alpha: CGImageAlphaInfo = .noneSkipLast, pad: UInt8 = 0,
                        invert: Bool = false, clipped: Bool = false) throws -> CGImage {
         let stride = 6_000, w = 1280, h = 720
@@ -116,28 +120,37 @@ struct StereoDialClockTests {
                 pixels[i + 1] = value
                 pixels[i + 2] = value
             }
-            for pin in (showMoon ? [center, p.sun] : [p.sun]) {
+            for (pin, lunar) in [(center, true), (p.sun, false)] {
+                if lunar && pinFault == .missingMoon { continue }
                 for y in Int(pin.y) - 12 ... Int(pin.y) + 12 {
                     for x in Int(pin.x) - 12 ... Int(pin.x) + 12 {
                         let q = Point(Double(x) + 0.5, Double(y) + 0.5)
-                        if distance_squared(q, pin) < 100 { put(x, y, 255) }
+                        let r2 = distance_squared(q, pin)
+                        guard r2 < 100 else { continue }
+                        if lunar && pinFault == .hollowMoon && r2 < 36 { continue }
+                        if !lunar && pinFault == .splitSun {
+                            put(x - 45, y, 255)
+                            put(x + 45, y, 255)
+                        } else { put(x, y, 255) }
                     }
                 }
             }
-            if rays && !clipped {
-                for ray in 0..<4 {
+            if !clipped {
+                for (ray, limit) in rayPixels.enumerated() {
+                    var drawn = 0
                     let theta = p.angle + spin + Double(ray) * .pi / 2
                     let axis = Point(cos(theta), sin(theta))
                     for y in Int(center.y) - 84 ... Int(center.y) + 84 {
                         for x in Int(center.x) - 84 ... Int(center.x) + 84 {
                             let q = Point(Double(x) + 0.5, Double(y) + 0.5) - center
-                            if (73...82).contains(dot(axis, q)), abs(dot(Point(-axis.y, axis.x), q)) < 6 {
-                                put(x, y, 200)
+                            if drawn < limit, (73...82).contains(dot(axis, q)), abs(dot(Point(-axis.y, axis.x), q)) < 6 {
+                                put(x, y, rayLevel)
+                                drawn += 1
                             }
                         }
                     }
                 }
-            } else if !clipped { put(Int(center.x) + 77, Int(center.y), 201) }
+            }
         }
         let provider = try #require(CGDataProvider(data: bytes as CFData))
         let space = try #require(CGColorSpace(name: CGColorSpace.sRGB))
@@ -161,12 +174,44 @@ struct StereoDialClockTests {
     }
 
     @Test func missingOrConflictingCluesDoNotSilentlyUseAPinFit() throws {
-        #expect(try Clock.read(image(showMoon: false)) == nil)
+        #expect(try Clock.read(image(pinFault: .missingMoon)) == nil)
         #expect(try Clock.read(image(clipped: true))?.resolved == nil)
-        let weak = try #require(try Clock.read(image(slot: 120, rays: false)))
+        let weak = try #require(try Clock.read(image(slot: 120, rayPixels: [1])))
         #expect(weak.candidates.count == 1 && weak.resolved == nil && weak.direction == nil)
         #expect(try Clock.read(image(slot: 120, spin: .pi / 6))?.resolved == nil)
         #expect(try Clock.read(image(slot: 120, spin: .pi / 2))?.resolved?.index == 120)
+    }
+
+    @Test func aPlausibleCentroidCanComeFromDisconnectedOrHollowMarks() throws {
+        // Both false pins still have plausible areas and centers. Reject
+        // them before offering even the pin-only answer.
+        #expect(try Clock.read(image(slot: 120, pinFault: .splitSun)) == nil)
+        #expect(try Clock.read(image(slot: 120, pinFault: .hollowMoon)) == nil)
+    }
+
+    @Test func aStrongMomentNeedsFourVisibleRays() throws {
+        // All cases have over 100 contributing pixels and nearly identical
+        // phase. A missing or weak sector must veto a unique pin fit.
+        for limits in [[Int.max], [.max, .max], [.max, .max, .max], [.max, .max, .max, 11]] {
+            let reading = try #require(try Clock.read(image(slot: 120, rayPixels: limits)))
+            #expect(reading.answer(withRays: false)?.index == 120)
+            #expect(reading.direction == nil && reading.resolved == nil)
+        }
+        let dim = try #require(try Clock.read(image(slot: 120, rayLevel: 124)))
+        #expect(dim.direction == nil && dim.resolved == nil)
+        let edge = try #require(try Clock.read(image(slot: 120, rayPixels: [.max, .max, .max, 12], rayLevel: 125)))
+        #expect(edge.resolved?.index == 120)
+    }
+
+    @Test func aThirtyDegreeChangeCanImitateTheOtherAliasedTime() throws {
+        // Identifying a pattern cannot authenticate a picture. A rotated
+        // compass on pair 66 passes as pair 136. Withhold the time comparison
+        // when that inferred time contradicts the sample we asked for.
+        let changed = try #require(try Clock.read(image(slot: 65, spin: .pi / 6)))
+        #expect(changed.candidates.map(\.index) == [65, 135])
+        #expect(changed.resolved == Clock.Slot(index: 135, right: false))
+        #expect(DialComparison.seconds(changed.resolved, changed.resolved, first: 65, second: 135,
+                                       requireLeft: true) == nil)
     }
 
     @available(macOS 26, *)

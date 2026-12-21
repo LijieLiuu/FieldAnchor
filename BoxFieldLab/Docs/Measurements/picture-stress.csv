@@ -1,0 +1,15 @@
+pattern,views,frozen_agree,frozen_other,frozen_unresolved,current_agree,current_other,current_unresolved
+four,480,480,0,0,480,0,0
+missing,480,0,0,480,0,0,480
+one,480,480,0,0,0,0,480
+two,480,480,0,0,0,0,480
+three,480,480,0,0,0,0,480
+weakOne,480,480,0,0,0,0,480
+weakFour,480,480,0,0,0,0,480
+splitPins,480,480,0,0,0,0,480
+splitAndWeak,480,480,0,0,0,0,480
+hollowPins,480,480,0,0,0,0,480
+sparsePatches,480,480,0,0,480,0,0
+rotated45,480,0,0,480,0,0,480
+rotated90,480,480,0,0,480,0,0
+rotated30,480,0,2,478,0,2,478
