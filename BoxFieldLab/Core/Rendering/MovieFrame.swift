@@ -196,16 +196,20 @@ struct StereoMovieFrame: Sendable {
     @available(macOS 26, visionOS 26, *)
     static func image(_ surface: CVReadOnlyPixelBuffer, width: Int, height: Int) throws -> CGImage {
         try Task.checkCancellation()
-        guard let rgb else { throw Problem.frame }
         return try surface.withUnsafeBuffer { raw in
-            let frame = CIImage(cvPixelBuffer: raw)
-            guard CVPixelBufferGetPixelFormatType(raw) == kCVPixelFormatType_32BGRA,
-                  frame.extent == CGRect(x: 0, y: 0, width: width, height: height),
-                  let result = context.createCGImage(
-                    frame, from: frame.extent, format: .RGBA8, colorSpace: rgb, deferred: false)
-            else { throw Problem.frame }
-            return result
+            guard CVPixelBufferGetPixelFormatType(raw) == kCVPixelFormatType_32BGRA else { throw Problem.frame }
+            return try displayImage(CIImage(cvPixelBuffer: raw), width: width, height: height)
         }
+    }
+
+    /// Render the reader and the thumbnail generator through the same SDR
+    /// color conversion. A generator can return a tagged Rec. 709 image.
+    static func displayImage(_ frame: CIImage, width: Int, height: Int) throws -> CGImage {
+        guard let rgb, frame.extent == CGRect(x: 0, y: 0, width: width, height: height),
+              let result = context.createCGImage(
+                frame, from: frame.extent, format: .RGBA8, colorSpace: rgb, deferred: false)
+        else { throw Problem.frame }
+        return result
     }
 
     /// No AVAssetReader crosses into a child task.
