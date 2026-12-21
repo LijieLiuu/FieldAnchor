@@ -18,6 +18,39 @@ struct StageDrawingTests {
         return cg
     }
 
+    private func requireSamePixels(_ direct: CGContext, _ reused: CGContext, _ scene: String,
+                                   sourceLocation: SourceLocation = #_sourceLocation) throws {
+        try withExtendedLifetime((direct, reused)) {
+            let stride = direct.bytesPerRow, bytes = stride * direct.height
+            try #require(reused.width == direct.width && reused.height == direct.height && reused.bytesPerRow == stride,
+                         sourceLocation: sourceLocation)
+            let a = try #require(direct.data).assumingMemoryBound(to: UInt8.self)
+            let b = try #require(reused.data).assumingMemoryBound(to: UInt8.self)
+            guard memcmp(a, b, bytes) != 0 else { return }
+            var changed = 0, peak = 0, location = 0
+            var x0 = direct.width, y0 = direct.height, x1 = 0, y1 = 0
+            for i in 0..<bytes where a[i] != b[i] {
+                let x = (i % stride) / 4, y = i / stride
+                x0 = min(x0, x)
+                y0 = min(y0, y)
+                x1 = max(x1, x)
+                y1 = max(y1, y)
+                changed += 1
+                let delta = abs(Int(a[i]) - Int(b[i]))
+                if delta > peak {
+                    peak = delta
+                    location = i
+                }
+            }
+            let pixel = location - location % 4
+            let first = (0..<4).map { a[pixel + $0] }
+            let second = (0..<4).map { b[pixel + $0] }
+            let message = "\(scene). \(changed) bytes differ in (\(x0),\(y0))…(\(x1),\(y1)). "
+                + "Peak \(peak) at \((pixel % stride) / 4),\(pixel / stride). BGRA \(first) vs \(second)."
+            try #require(changed == 0, Comment(rawValue: message), sourceLocation: sourceLocation)
+        }
+    }
+
     @Test func rejectionLabelsDistinguishMotionFromProviderVisibility() throws {
         let phone = PreparedReplay(try TrackingScenario.phoneLift.makeTake())
         let outlier = phone.sample(at: 3.5)
@@ -45,8 +78,13 @@ struct StageDrawingTests {
             let reused = try surface(scale: scale, flipped: flipped)
             for t in [0.0, 1.6, 2.5, 4.5, 4.7, 7.2] {
                 let frame = replay.sample(at: t)
+                // Fading labels must be as reproducible as opaque ones.
                 let options = StageOptions(showField: t != 7.2, showSection: t == 4.7,
-                                           probes: t == 4.7 ? [probe] : [])
+                                           probes: t == 2.5 || t == 4.7 ? [probe] : [])
+                if t == 2.5 {
+                    let opacity = frame.state.opacity(lossDuration: replay.parameters.temporaryLossDuration)
+                    try #require(opacity > 0 && opacity < 1)
+                }
                 func draw(_ context: CGContext, _ cache: StagePainter.Backdrop?) {
                     let painter = StagePainter(context, size: size, camera: camera, eye: eye, frame: frame,
                                                parameters: replay.parameters, options: options)
@@ -56,20 +94,7 @@ struct StageDrawingTests {
                 }
                 draw(direct, nil)
                 draw(reused, cache)
-                withExtendedLifetime((direct, reused)) {
-                    let bytes = direct.bytesPerRow * direct.height
-                    guard memcmp(direct.data!, reused.data!, bytes) != 0 else { return }
-                    let a = direct.data!.assumingMemoryBound(to: UInt8.self)
-                    let b = reused.data!.assumingMemoryBound(to: UInt8.self)
-                    var count = 0, peak = 0, location = 0
-                    for i in 0..<bytes where a[i] != b[i] {
-                        count += 1
-                        let delta = abs(Int(a[i]) - Int(b[i]))
-                        if delta > peak { peak = delta; location = i }
-                    }
-                    let x = (location % direct.bytesPerRow) / 4, y = location / direct.bytesPerRow
-                    Issue.record("Different pixels for \(eye) at \(t) s. \(count) bytes differ, peak \(peak) at (\(x), \(y)), channel \(location % 4).")
-                }
+                try requireSamePixels(direct, reused, "t=\(t) s, \(eye), \(scale)×, flipped \(flipped), orbit \(orbit)")
             }
         }
     }
@@ -153,10 +178,7 @@ struct StageDrawingTests {
                 }
                 draw(direct, nil)
                 draw(reused, cache)
-                let equal = withExtendedLifetime((direct, reused)) {
-                    memcmp(direct.data!, reused.data!, direct.height * direct.bytesPerRow) == 0
-                }
-                try #require(equal, "Changed pixels for \(eye), scale \(scale), frame \(i)")
+                try requireSamePixels(direct, reused, "frame \(i), \(eye), \(scale)×, flipped \(flipped)")
             }
         }
     }

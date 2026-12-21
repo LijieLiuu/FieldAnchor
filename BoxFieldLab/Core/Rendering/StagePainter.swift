@@ -464,9 +464,9 @@ struct StagePainter {
         }
     }
 
-    // Concurrent draws on separate bitmap contexts occasionally picked up
-    // another context's color. Serialize path fills and strokes, including
-    // ellipse fills. Projection and image work can still overlap.
+    // Translucent shapes and probe glyphs on independent bitmap contexts
+    // have picked up each other's colors during concurrent draws. They need
+    // the same lock. Layout, projection and image work can still overlap.
     private static let pathRasterizer = Mutex(())
 
     private func stroke(_ points: [CGPoint], _ color: CGColor, _ width: CGFloat) {
@@ -507,7 +507,7 @@ struct StagePainter {
         context.translateBy(x: point.x, y: point.y)
         context.scaleBy(x: 1, y: -1)
         context.textPosition = .zero
-        CTLineDraw(line, context)
+        Self.pathRasterizer.withLock { _ in CTLineDraw(line, context) }
         context.restoreGState()
     }
 
