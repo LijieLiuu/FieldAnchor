@@ -287,8 +287,60 @@ private enum MotionStress {
         return TrackingStabilizer(parameters: parameters)
     }
 
+    /// The first observation after an explicit miss is identical in both
+    /// trials. Only the next report distinguishes a real turn from a glitch.
+    /// Sweep rotation axes over a Fibonacci sphere to include near-axial
+    /// turns that move a pin very little despite a large angle.
+    static func returns() throws {
+        let shape = try TrackingScenario.phoneLift.makeTake(hz: 1)
+        let count = 256
+        let id = UUID()
+        func sample(_ t: Double, _ pose: simd_float4x4) -> RawTrackedObservation {
+            .init(kind: shape.kind, observationID: id, timestamp: t, rawWorldTransform: pose,
+                  rawBoundingBoxCenter: shape.center, rawBoundingBoxExtent: shape.extent, isCurrentlyDetected: true)
+        }
+        var initial = TrackingStabilizer()
+        initial.ingest(sample(0, matrix_identity_float4x4))
+        initial.miss(at: 0.05)
+        print("gap_us,hz,rotation_deg,truth,axes,deferred,second_untracked,"
+            + "first_rms_mm,first_p95_mm,first_peak_mm,second_rms_mm,second_p95_mm,second_peak_mm,"
+            + "third_rms_mm,third_p95_mm,third_peak_mm")
+        for us in [250_000, 250_001, 275_000, 300_000, 350_000, 400_000, 750_000, 750_001] {
+            for hz in [5, 30, 90] {
+                for angle in [90, 120, 150, 180] {
+                    for real in [false, true] {
+                        var scores = [Score(), Score(), Score()]
+                        var deferred = 0, waiting = 0
+                        for i in 0..<count {
+                            let y = 1 - (Float(i) + 0.5) * 2 / Float(count)
+                            let r = sqrt(1 - y * y)
+                            let t = Float(i) * .pi * (3 - sqrt(Float(5)))
+                            let axis = Vector(r * cos(t), y, r * sin(t))
+                            let turn = simd_float4x4(simd_quatf(angle: Float(angle) * .pi / 180, axis: axis))
+                            let truth = real ? turn : matrix_identity_float4x4
+                            var filter = initial
+                            for j in scores.indices {
+                                let time = Double(us) * 1e-6 + Double(j) / Double(hz)
+                                let result = filter.ingest(sample(time, j == 0 ? turn : truth))
+                                if j == 0 && result == .outlier { deferred += 1 }
+                                let state = filter.sample(at: time)
+                                if j == 1 && state.trackingState != .tracked { waiting += 1 }
+                                let estimate = state.displayWorldTransform.transformPoint(shape.center)
+                                scores[j].add(estimate - truth.transformPoint(shape.center))
+                            }
+                        }
+                        let label = real ? "genuine" : "spike"
+                        let stats = scores.map(\.summary).joined(separator: ",")
+                        print("\(us),\(hz),\(angle),\(label),\(count),\(deferred),\(waiting),\(stats)")
+                    }
+                }
+            }
+        }
+    }
+
     static func main() throws {
         let args = CommandLine.arguments.dropFirst()
+        if args.elementsEqual(["--returns"]) { try returns(); return }
         let sparse = args.contains("--sparse")
         let attachment = args.contains("--attachment")
         let gaps = args.contains("--rotation-gaps")
@@ -302,6 +354,7 @@ private enum MotionStress {
             let usage = """
             Usage: bash Tools/motion-stress.sh [first-seed] [--sparse] [--attachment] [--turns | --adaptive]
                    bash Tools/motion-stress.sh [first-seed] --rotation-gaps
+                   bash Tools/motion-stress.sh --returns
 
             """
             FileHandle.standardError.write(Data(usage.utf8))

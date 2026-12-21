@@ -161,7 +161,14 @@ struct TrackingStabilizer: Sendable {
             let ambiguous = !preservesTilt &&
                 abs(shortestAngleDifference(from: display.yawRadians, to: input.rawWorldTransform.yawRadians))
                     > max(parameters.yawFlipThresholdRadians, .pi * 0.875, Self.maxAngularRate * Float(dt)) + Self.angleSlack
-            if (tooFar || ambiguous) && !corroborated(requireHeading: ambiguous) {
+            // A quick turn can teleport an off-axis attachment while its
+            // origin stays fixed. Require both the existing angular outlier
+            // and more than the normal 50 mm jump margin at the center.
+            // w = 0 excludes translation, which has its own gate above.
+            let arm = SIMD4<Float>(last.rawBoundingBoxCenter, 0)
+            let swingsCenter = rotationJump(from: last.rawWorldTransform, after: dt) &&
+                simd_distance(last.rawWorldTransform * arm, input.rawWorldTransform * arm) > 0.05 + 0.5e-6
+            if (tooFar || ambiguous || swingsCenter) && !corroborated(requireHeading: ambiguous) {
                 pendingJump = (input, receivedAt ?? time)
                 eventTime = time
                 return .outlier
