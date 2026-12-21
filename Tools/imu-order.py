@@ -6,6 +6,7 @@ experiment on macOS, use fusion.sh with the room extracts and a nominal trace.
 Keep the full per-query data local.
 """
 import argparse
+from array import array
 from contextlib import ExitStack
 from bisect import bisect_right
 import csv
@@ -112,8 +113,10 @@ def stats(values):
 
 def compare(folder, edits):
     # Keep excluded queries in the join and require identical coverage.
-    samples = {key: [] for key in ("optical", "noisy")}
-    counts = dict.fromkeys(samples, 0)
+    # Scores at unaffected queries must already be identical. Store only
+    # the nominal columns and the sparse replacements, keeping row order.
+    samples = {key: [array("d") for _ in METHODS] for key in ("optical", "noisy")}
+    replacements = {signal: [] for signal in samples}
     changed = []
     with (folder / "grid-trace.csv").open() as a, (folder / "decimal-trace.csv").open() as b:
         for i, (grid, raw) in enumerate(zip_longest(csv.reader(a), csv.reader(b))):
@@ -133,16 +136,16 @@ def compare(folder, edits):
                 require(raw[5:7] == [count, stamp] and int(count) == int(grid[5]) - 1 and
                         int(grid[6]) == int(grid[2]) - 5_000, f"Wrong IMU cursor at {grid[:3]}")
                 require(raw[7] == "7" and raw[13:] == ["0", "0"], f"Unexpected cutoff state at {grid[:3]}")
-                counts[grid[1]] += 1
+                index = len(samples[grid[1]][0])
+                replacements[grid[1]].append((index, grid[0], grid[2], tuple(map(float, raw[9:13]))))
                 changed.append([*grid[:3], late_ns, int(grid[2]) - int(stamp),
                                 grid[11], raw[11], grid[12], raw[12]])
             if grid[7] == "7":
-                before = tuple(map(float, grid[9:13]))
-                after = tuple(map(float, raw[9:13])) if edit else before
-                samples[grid[1]].append((grid[0], grid[2], before, after))
+                for column, error in zip(samples[grid[1]], grid[9:13]):
+                    column.append(float(error))
             else:
                 require(not any(raw[9:]), "Unpaired result")
-    require(all(n == len(edits) for n in counts.values()), "Incomplete cutoff comparison")
+    require(all(len(v) == len(edits) for v in replacements.values()), "Incomplete cutoff comparison")
     with (folder / "cutoffs.csv").open("x", newline="") as output:
         csv.writer(output, lineterminator="\n").writerows([CUTS, *changed])
     with (folder / "sensitivity.csv").open("x", newline="") as output:
@@ -150,23 +153,25 @@ def compare(folder, edits):
         write(["input", "method", "paired", "changed", "max_delta_mm", "room", "query_us"] +
               [mode + "_" + key for mode in ("grid", "decimal")
                for key in ("rms_mm", "p95_mm", "peak_mm", "top_one_percent_share")])
-        for signal, pairs in samples.items():
-            print(f"{signal} | {counts[signal]} changed IMU prefixes")
+        for signal, columns in samples.items():
+            updates = replacements[signal]
+            print(f"{signal} | {len(updates)} changed IMU prefixes")
             for j, method in enumerate(METHODS):
-                grid = [a[j] for _, _, a, _ in pairs]
-                raw = [b[j] for _, _, _, b in pairs]
-                require(all(math.isfinite(x) and x >= 0 for x in raw), f"Invalid {method} error")
-                changes = [abs(x-y) for x, y in zip(grid, raw)]
-                peak = max(changes)
-                count = sum(x > 0 for x in changes)
-                room, when, _, _ = pairs[changes.index(peak)]
-                grid.sort()
-                raw.sort()
+                values = columns[j]
+                revised = values[:]
+                changes = []
+                for index, room, when, errors in updates:
+                    revised[index] = errors[j]
+                    changes.append((abs(values[index] - errors[j]), room, when))
+                require(all(math.isfinite(x) and x >= 0 for x in revised), f"Invalid {method} error")
+                peak, room, when = max(changes, default=(0, "", ""))
+                count = sum(delta > 0 for delta, _, _ in changes)
+                grid, raw = sorted(values), sorted(revised)
                 before, after = stats(grid), stats(raw)
                 size = math.ceil(len(raw) / 100)
                 require(grid[-size:] == raw[-size:],
                         f"Worst 1% changed for {method}. Revisit the tail-share calculation.")
-                write([signal, method, len(pairs), count, f"{peak:.9f}", room if peak else "", when if peak else ""] +
+                write([signal, method, len(raw), count, f"{peak:.9f}", room if peak else "", when if peak else ""] +
                       [f"{x:.9f}" for x in before + after])
                 print(f"  {method:8} changed {count:2}   max {peak:.6f} mm   "
                       f"RMS {before[0]:.9f} -> {after[0]:.9f}")
