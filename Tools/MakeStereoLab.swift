@@ -5,49 +5,6 @@ import Metal
 import VideoToolbox
 import simd
 
-/// A kinetic sculpture, in metres. X points right, Y down and Z into the
-/// scene. Both cameras have parallel axes. No convergence offset is baked in.
-enum StereoLab {
-    static let width = 1280, height = 720
-    static let fov = 50_000, baseline = 11_000, adjustment = 140
-    static let focal = 0.5 * Double(width) / tan(Double(fov) * .pi / 360_000)
-    static let separation = Double(baseline) / 1_000_000
-    static let scale: Int32 = 60_000
-    static let end = CMTime(value: 8 * Int64(scale), timescale: scale)
-    static let times: [CMTime] = {
-        // Four 60-picture runs. The mean is exactly 30 Hz, hiding as much
-        // as half a second of phase error if a viewer trusts the mean.
-        var tick: Int64 = 0
-        var times: [CMTime] = []
-        for step: Int64 in [2000, 2500, 1500, 2000] {
-            for _ in 0..<60 {
-                times.append(CMTime(value: tick, timescale: scale))
-                tick += step
-            }
-        }
-        precondition(tick == end.value)
-        return times
-    }()
-
-    struct Dial {
-        let pivot: SIMD3<Double>
-        let center: SIMD3<Double>
-        let radius: Double
-        let spin: Double
-
-        init(near: Bool, seconds: Double) {
-            let phase = seconds * .pi / 4
-            let angle = near ? 0.42 * sin(3 * phase + 0.42) : 0.50 * cos(2 * phase + 0.72)
-            let azimuth = near ? 0.91 : -0.88
-            let arm = near ? 0.225 : 0.305
-            pivot = near ? SIMD3(-0.189, -0.190, 0.984) : SIMD3(0.268, -0.250, 1.400)
-            center = pivot + arm * SIMD3(sin(angle) * cos(azimuth), cos(angle), sin(angle) * sin(azimuth))
-            radius = near ? 0.127 : 0.153
-            spin = angle + (near ? phase : -phase)
-        }
-    }
-}
-
 /// Send one camera and a pair of rigid poses to the same analytic renderer
 /// for each eye. Write straight into the writer's IOSurface, with one
 /// completed command buffer per eye before handing ownership to AVFoundation.
