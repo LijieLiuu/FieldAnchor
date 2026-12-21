@@ -1,84 +1,116 @@
-# Following a real turn with delayed observations
+# Predicting a turn from delayed poses
 
-[Run FieldAnchor](../../README.md) · [Estimator](README.md) · [Synthetic stress tests](BENCHMARKS.md) · [All 1,920 measurements](Measurements/mocap.csv)
+At a four-sample delay, switching from **Sustained** to **Adaptive** reduced angular RMS by **36.3%** on recorded poses and **38.2%** with added noise. At a point 81 mm from the origin the gains were **7.9%** and **5.1%**. These comparisons use Balanced at full input rate. Two-pose velocity beat every filter on the clean trial.
 
-A slowly rotating object can have a small angular speed and still be moving deliberately. Smoothing helps a stationary attachment, but during that slow turn it can leave an off-center field trailing behind. **Follow sustained turns** tests whether the recent rotation corrections point in the same direction. It is optional, works with full 3D orientation, and starts off.
-
-This study drives a virtual phone with optical camera trajectories from the [TUM RGB-D benchmark](https://cvg.cit.tum.de/data/datasets/rgbd-dataset). The camera motion and sample times were measured. The attachment, delay, thinning and added noise are simulated. The experiment measures the response of a pose estimator with a known input. It cannot measure detection performance, ARKit accuracy or total display latency.
-
-## What changes?
-
-[TrackingStabilizer](../Core/Tracking/TrackingStabilizer.swift) already handles quaternion sign, rate limits and orientation outliers. The opt-in path adds one scalar to each checkpoint. On a full-3D correction, let `u` be the axis of the shortest arc from the corrected display orientation to the latest accepted orientation. Let `ω` be the **previous** angular velocity in the same local coordinates, in radians per second.
-
-```text
-agreement = dot(ω, u) / max(0.025, length(ω))
-weight    = min(0.25, 1 - 0.84^(30 × Δt))
-history  += weight × (agreement - history)
-response  = max(existing speed response, smoothstep(0.7, 0.9, history))
-```
-
-The floor discounts very small rates. The cap limits the effect of one observation after a gap. Comparing directions **before** updating the rate avoids letting a noisy event agree with itself. The response increases both correction gain and prediction authority. The 0.1 rad forecast bound still applies. Reinitialization clears the evidence. Upright objects keep the original symmetry handling. Translation has no new gain, although a marginal future jump could change acceptance because the gate consults orientation.
-
-The [format guide](MEDIA.md#one-take-two-clocks) describes version 3. Switching presets retains the option. Reset clears it. A filter change during live preview clears the current tracking history, probes and diagnostics. Recording locks these controls.
+Six [TUM RGB-D](https://cvg.cit.tum.de/data/datasets/rgbd-dataset) optical camera trajectories drive a virtual phone. The poses and sample times were measured. Delivery, attachment, thinning and extra noise were simulated. Errors measure agreement with the optical reference. [Headset tracking and display latency need separate measurements](HARDWARE_VALIDATION_CHECKLIST.md#compare-the-three-rotation-models).
 
 ## Try it on a Mac
 
-Run from the repository root with Xcode selected. The shell example downloads six plain-text ground truth files. The Swift runner works offline, checks their sizes and SHA-256 values, then writes to a new output directory. No images or data files need to be added to the checkout.
+Run from the repository root with Xcode selected. [TUMTrajectory.swift](../../Tools/TUMTrajectory.swift) verifies byte counts and SHA-256 digests. The runner uses local files and requires a new directory for example takes.
 
 ```sh
-data=$(mktemp -d)
-base=https://cvg.cit.tum.de/rgbd/dataset/freiburg1
-for name in xyz rpy desk desk2 360 plant; do
-    curl -fLsS "$base/rgbd_dataset_freiburg1_$name-groundtruth.txt" -o "$data/fr1_$name.txt" || break
-done
-bash Tools/mocap.sh "$data" "$data/replays" > "$data/results.csv"
-printf 'View the six JSON files in %s/replays\n' "$data"
+(
+  set -eu
+  data=$(mktemp -d)
+  base=https://cvg.cit.tum.de/rgbd/dataset/freiburg1
+  for name in xyz rpy desk desk2 360 plant
+  do
+    curl -fLsS "$base/rgbd_dataset_freiburg1_$name-groundtruth.txt" -o "$data/fr1_$name.txt"
+  done
+  bash Tools/mocap.sh "$data" "$data/replays" --adaptive > "$data/results.csv"
+  printf 'Open the JSON takes in %s/replays\n' "$data"
+)
 ```
 
-Open `TUM-fr1-plant-lag4.json` in FieldAnchor. Pause and use **⌘G** to go to **20.792300**. Select **Angle error** in the plot menu, then **Close-up** in the preview to hold one camera position. With Balanced, switch **Follow sustained turns** on, then off. The instant angle changes from about 2.07° to 0.46° and back. The angle RMS in the inspector goes from 2.42° to 1.56°. The playhead stays fixed. Next try `desk` at 11.659800. At that instant the angle improves but center error grows from 2.41 to 3.78 mm. Rotation and translation can reinforce or cancel one another at a particular point.
+[Open FieldAnchor](../../README.md) and load `TUM-fr1-plant-lag4.json`. Pause, press **⌘G**, enter **20.792300** and select **Close-up**. Keep **Balanced** selected. Under **3D rotation**, switch between the three policies. Compare **Angle error** and **Center error** in the plot with whole-replay **Angle RMS**. Repeat on `TUM-fr1-desk-lag4.json` at **11.659800**.
 
-The app labels these files **Synthetic** because they contain a reference and a simulated clock. Its angle statistic samples the entire replay at 90 Hz while tracked or temporarily lost, including the warm-up and interpolated references between reports. Across an optical gap, intermediate poses in the chart are illustrative. The experiment below scores only original measured timestamps after the first second. The two statistics answer different questions.
+| Balanced policy | Plant angle now | Plant angle RMS | Desk angle now | Desk center now |
+| --- | ---: | ---: | ---: | ---: |
+| Standard | 2.072° | 2.415° | 1.620° | 2.414 mm |
+| Sustained | **0.458°** | 1.561° | **0.125°** | 3.777 mm |
+| Adaptive | 0.482° | **1.183°** | 0.695° | 4.614 mm |
+
+Sustained wins at this instant in `plant`. Adaptive wins over the replay. In `desk`, Standard has the smallest center error despite the largest angle error. At local offset `c`, position error is the sum of origin error and `(R_estimate − R_reference) c`. The two vectors can cancel.
+
+The app labels these takes **Synthetic**. Its [90 Hz analysis](../Core/Tracking/ReplayAnalysis.swift) includes the first second, coasting estimates and interpolated references between reports. The experiment below scores only recorded instants from one second onward. No interpolated reference can establish what happened inside a gap.
+
+## What changes?
+
+[TrackingStabilizer.swift](../Core/Tracking/TrackingStabilizer.swift) applies these policies to phones and to boxes or keyboards with **Full 3D orientation** enabled. Upright tracking keeps its separate symmetry rule.
+
+- **Standard** is the default. It smooths along the shortest quaternion arc, increasing response with angular speed and large innovations.
+- **Sustained** adds evidence of slow, deliberate rotation. It compares the new correction axis with the previous body-local angular velocity, smooths their signed agreement and raises the response as agreement climbs from 0.7 to 0.9.
+- **Adaptive** maintains a quiet orientation and a moving orientation with body rate. It scores both predictions **before** correcting them with an accepted pose. A 125 ms exponential average tracks squared angular errors. The moving estimate earns weight when its predictions are more accurate or the quiet estimate misses a large maneuver.
+
+```text
+prior     = moving × Exp(rate × Δt)
+residual  = Log(inverse(prior) × measured)
+advantage = quietError / max(0.00003, movingError)
+weight    = max(smoothstep(3, 6, advantage), smoothstep(0.07, 0.15, quietAngle))
+display   = slerp(correctedQuiet, correctedMoving, weight)
+```
+
+Angles are radians. At Balanced gains, the quiet time constant is 220 ms and the moving correction uses 18 ms. The residual also updates body rate. Adaptive uses the same weight to scale forecast rotation. Rate is bounded at 5 rad/s and forecast rotation at 0.1 rad. A motion reset reseeds both orientations. [Timing gates](DECISION_TIME.md) and the translation filter are shared.
+
+The [take format](MEDIA.md#one-take-two-clocks) stores Standard in v1 or v2, Sustained in v3 and Adaptive in v4. Presets retain the rotation choice. Recording locks the controls. On [mocap.sh](../../Tools/mocap.sh), `--adaptive` must be last. It adds three methods to the CSV. All six replays open in Balanced Standard, v2. To generate a v4 phone example, use `bash Tools/demo.sh FieldAnchorAdaptive --adaptive` with a new destination.
 
 ## At a four-sample delay
 
-The six recordings provide 16,902 eligible instants when using every observation. The average delay is 40.301 ms. The table gives pooled RMS. The attached point sits 81 mm along local +Y from the tracking origin.
+Each method received **16,902** eligible queries per input condition at full rate. Average delay was 40.301 ms. Columns show pooled RMS of orientation and the point 81 mm along local +Y. Bold marks the lowest error per column. [Original ten methods](Measurements/mocap.csv) · [Three adaptive variants](Measurements/adaptive-mocap.csv)
 
-| Method | As recorded, ° | As recorded, mm | Added noise, ° | Added noise, mm |
-|---|---:|---:|---:|---:|
+| Method | Recorded, ° | Recorded, mm | Added noise, ° | Added noise, mm |
+| --- | ---: | ---: | ---: | ---: |
 | Hold | 1.999 | 16.079 | 2.048 | 16.456 |
-| Two-sample velocity | **0.799** | **1.902** | 2.908 | 22.888 |
+| Two-pose velocity | **0.799** | **1.902** | 2.908 | 22.888 |
 | Bounded velocity | 0.800 | 2.293 | 2.859 | 22.397 |
-| Balanced without lead | 2.960 | 16.556 | 2.973 | 16.655 |
-| Balanced | 2.090 | 4.209 | 2.119 | 5.501 |
-| Balanced with turns | 1.483 | 3.901 | 1.715 | 5.331 |
-| Smooth | 2.511 | 4.917 | 2.524 | 5.970 |
-| Smooth with turns | 1.643 | 4.433 | 1.862 | 5.647 |
-| Responsive | 1.683 | 3.795 | 1.723 | 5.236 |
-| Responsive with turns | 1.284 | 3.630 | **1.526** | **5.170** |
+| Balanced Standard without lead | 2.960 | 16.556 | 2.973 | 16.655 |
+| Balanced Standard | 2.090 | 4.209 | 2.119 | 5.501 |
+| Balanced Sustained | 1.483 | 3.901 | 1.715 | 5.331 |
+| Balanced Adaptive | 0.945 | 3.594 | **1.060** | 5.059 |
+| Smooth Standard | 2.511 | 4.917 | 2.524 | 5.970 |
+| Smooth Sustained | 1.643 | 4.433 | 1.862 | 5.647 |
+| Smooth Adaptive | 1.048 | 4.106 | 1.115 | 5.327 |
+| Responsive Standard | 1.683 | 3.795 | 1.723 | 5.236 |
+| Responsive Sustained | 1.284 | 3.630 | 1.526 | 5.170 |
+| Responsive Adaptive | 0.873 | 3.389 | 1.078 | **4.986** |
 
-**The simple baseline wins on clean inputs.** Differencing two high-quality poses extrapolates well. With independent noise, the derivative magnifies short-interval errors. At the same delay, center RMS rises from 1.902 to 22.888 mm. Bounding that velocity alone still gives 22.397 mm. Smoothing, gating and controlling the forecast have different jobs.
+Short-interval differencing amplifies noise. Velocity's point RMS rises from 1.902 to 22.888 mm. Limiting the extrapolation leaves 22.397 mm. Long intervals also matter. Just 24 clean deliveries exceeded 80 ms and accounted for 45.6% of bounded velocity's squared point error. Removing those would lower RMS from 2.293 to 1.692 mm. The table retains them.
 
-**A small number of gaps matters.** In the unperturbed comparison, 24 of the 16,902 deliveries exceeded 80 ms. They account for about 46% of bounded velocity's squared center error. Excluding them would reduce its RMS from 2.293 to 1.692 mm. The table retains them. Across the full grid the longest sensor-to-delivery delay is 400.1 ms and the oldest delivered pose at a query is 420.1 ms.
+## Where it loses
 
-## How far does this result generalize?
+Across all 192 Freiburg conditions, Balanced Adaptive improved angular RMS and angular p95 over Sustained in every condition. Point RMS improved in 184, while peak point error increased in 37. For noisy `xyz`, delay four, stride three and phase zero, the peak rose from 23.911 to 26.645 mm. The 192 settings reuse six trajectories.
 
-The first design comparisons used `xyz` and `desk`. More aggressive gains followed smooth rotations well but magnified stationary noise. Directional agreement added just one scalar, keeping the existing bounds. We checked `rpy` and `desk2` separately. We then froze the candidate before obtaining `360` and `plant`. In those last two recordings, all 64 conditions improved Balanced angular RMS, angular P95 and attached-point RMS. At full rate and four samples of delay, angle RMS fell from 2.032° to 1.258° as recorded and from 2.064° to 1.598° with noise. The worst center error increased in 31 of the 64 conditions, by up to 1.087 mm.
+The earlier Sustained study started with `xyz` and `desk`, checked `rpy` and `desk2`, then evaluated `360` and `plant` after freezing that candidate. In those last 64 conditions it beat Balanced Standard on angular and point RMS, yet peak point error rose in 31. All six recordings informed Adaptive development.
 
-Across all six recordings, enabling the option improved Balanced angle RMS in **192 of 192** conditions and center RMS in **186 of 192**. Peak angle error increased in 86 and peak center error in 109. For example, `rpy` at eight samples of delay, stride three, phase zero and no extra noise went from 16.85° to 17.54° peak error. The settings share the same trajectories and repeated phases, so these counts describe sensitivity across settings. There are only six independent recordings, all from one dataset.
+The [frozen pose model](https://github.com/LijieLiuu/FieldAnchor/commit/14a8b4bd677e44a84851bcb25cf6b34aca19af22) was then tested on six different [TUM VI room trajectories](FUSION_PROTOCOL.md). In the [nominal optical rows](Measurements/fusion.csv), a fixed 40 ms delay gave 91,734 paired queries. Adaptive reduced angular RMS from 1.809° to 1.249° relative to Sustained, but **point RMS increased from 11.451 to 11.670 mm**. The [separate fusion experiment](FUSION_RESULTS.md) evaluates an IMU mounted on the moving object.
 
-As a separate regression check, use the [synthetic stress commands](BENCHMARKS.md#reproduce) with `--turns` added to each `motion-stress.sh` call. The last column identifies the opt-in runs. The [angle measurements](Measurements/turns-dense.csv) and [attached-point measurements](Measurements/turns-attachment.csv) retain the 120 full-3D rows each. The remaining 288 dense rows exactly matched their upright baselines. For Balanced across all six seed blocks, the turn case improved from 1.9670° to 1.9322° RMS. Center RMS in the turn case fell from 3.144 to 3.114 mm. A carry with tilt worsened from 3.1528° to 3.1573°, and the noisy stationary case moved from 1.4909° to 1.4910°. Sparse upright trials were unchanged. These tradeoffs are why the option stays off by default.
+## Returning after a gap
+
+```sh
+out=$(mktemp -d)
+bash Tools/motion-stress.sh --returns > "$out/returns.csv"
+bash Tools/motion-stress.sh 274001 --rotation-gaps > "$out/recovery.csv"
+bash Tools/motion-stress.sh 71 --adaptive > "$out/dense.csv"
+bash Tools/motion-stress.sh 71 --adaptive --attachment > "$out/points.csv"
+```
+
+**One false turn or a real pickup?** [MotionStress.swift](../../Tools/MotionStress.swift) runs `--returns` alone with Balanced Standard. After a miss, the first report is identical for a spike and a real turn. During temporary loss after a motion reset, the tracker defers a fast 3D rotation if it also moves the reference center by more than 50 mm. The angular threshold grows with elapsed time.
+
+At 300 ms, 30 Hz and 180°, the [updated gate](Measurements/turn-returns.csv) deferred 244 of 256 rotation axes. Relative to the [earlier gate](Measurements/turn-returns-prior.csv) at `09288549f`, first-report spike RMS fell from 132.273 to 7.535 mm. For real turns, first-report RMS rose from zero to 132.058 mm and returned to zero on the second report. At 400 ms the angular threshold exceeds π and no axis was deferred. [Recovery tests](../../Tests/FieldAnchorTests/RecoveryGateTests.swift) cover both outcomes.
+
+**Longer gaps and sparse motion.** The [rotation gap sweep](Measurements/adaptive-recovery.csv) compares Hold and all three Balanced policies. It runs with and without 400 ms of explicit loss every two seconds. With gaps, 890,065 of 891,000 display queries had all four estimates. On the 5 Hz carry with gaps, Adaptive had 107.665 mm point RMS versus 87.506 mm for Hold.
+
+For the [six synthetic seed blocks](BENCHMARKS.md#reproduce), repeat the last two commands with `--turns` or `--adaptive` and retain the five `tilt*` motions. On `tiltTurn`, pooled angular RMS was 1.967° for Standard, [1.932° for Sustained](Measurements/turns-dense.csv) and [1.891° for Adaptive](Measurements/adaptive-dense.csv). Point RMS was 3.144, [3.114](Measurements/turns-attachment.csv) and [3.064 mm](Measurements/adaptive-attachment.csv). [Rotation tests](../../Tests/FieldAnchorTests/AdaptiveRotationTests.swift) cover quaternion sign changes, coordinate bases, resets and format compatibility.
 
 ## Reproduction details
 
-- [TUMTrajectory.swift](../../Tools/TUMTrajectory.swift) parses the original `tx ty tz qx qy qz qw` according to the [file format](https://cvg.cit.tum.de/data/datasets/rgbd-dataset/file_formats). Decimal timestamps become integer microseconds before subtracting the first time. Normalize quaternions. For `C = diag(1, −1, −1)` use `p′ = C R₀ᵀ (p − p₀)` and `R′ = C R₀ᵀ R Cᵀ`. This right-handed change of basis defines up relative to the first camera. It supplies no estimate of gravity.
-- [MotionBenchmark.swift](../../Tools/MotionBenchmark.swift) perturbs a copy of the measurements once per sequence, drawing zero-mean Gaussian offsets with σ = 2 mm per position axis and σ = 0.25° per component of a body-local rotation vector. Seeds 271 to 276 correspond to `xyz`, `rpy`, `desk`, `desk2`, `360` and `plant`. The clean series uses the optical poses as both input and truth. Zero delay at full rate gives a Hold identity control.
-- Delay `k` is 0, 2, 4 or 8 recorded samples. Deliver sample `j` at the time of `j+k`. Take every observation or every third one with all three phase offsets. The resulting 6 × 2 × 4 × (1 + 3) = 192 conditions reuse the same histories for ten methods. The timestamps stay irregular. Never use an observation before delivery.
-- Hold uses the latest delivered pose. Velocity differences the last two observations and extrapolates translation and shortest-arc local rotation. Limited caps time at 80 ms, distance at 45 mm and angle at 0.1 rad. The four base filters use [PreparedReplay](../Core/Tracking/Replay.swift) with zero lead on Balanced or the ordinary three presets. The three remaining filters enable sustained turns on those presets.
-- Every method receives all 540,864 eligible queries across the grid. The CSV reports available estimates as `visible` and their intersection as `paired`. Temporary predictions count. All rows have `queries = visible = paired` here. Age measures the latest delivered observation, including reports the filter might reject. Delay and age are query-weighted, so thinning can count a delivery more than once.
-- Compute Euclidean position and attached-point distances in mm, plus the shortest 3D angle in degrees. Pool RMS values using `sqrt(sum(paired × rms²) / sum(paired))`. Each P95 is nearest rank within a row. Do not average percentiles. Pooling all rows together gives the sparse condition three times the weight because of its phases.
+- [TUMTrajectory.swift](../../Tools/TUMTrajectory.swift) parses [XYZ and XYZW](https://cvg.cit.tum.de/data/datasets/rgbd-dataset/file_formats) with integer microsecond timestamps. For `C = diag(1, −1, −1)`, use `p′ = C R₀ᵀ (p − p₀)` and `R′ = C R₀ᵀ R Cᵀ`. The first camera defines up independently of gravity.
+- [MotionBenchmark.swift](../../Tools/MotionBenchmark.swift) adds independent Gaussian noise of 2 mm per position axis and 0.25° per body-local rotation-vector component. Seeds 271–276 correspond to the six files in download order. All methods reuse the same perturbations. The unperturbed poses supply both input and reference in the clean trial.
+- Deliver sample `j` at `j + k` for delays of 0, 2, 4 or 8 recorded samples. Use every sample or every third sample with all three phases. Hold retains the latest delivery. Velocity extrapolates from the last two, with shortest-arc local rotation. Bounded velocity caps lead at 80 ms, distance at 45 mm and rotation at 0.1 rad.
+- Six sequences × two inputs × four delays × four sampling choices give 192 conditions. Each of the 13 methods had 540,864 eligible, visible and paired queries. Temporary estimates count. Pool RMS with `sqrt(sum(paired × rms²) / sum(paired))`. Each p95 uses nearest rank within a row. Pooling all phases gives the thinner stream three times the weight.
 
-A separate double-precision reconstruction of the 96 unperturbed Hold conditions in the original world axes agreed within 0.000253 mm and 0.000014° across RMS, P95 and peaks. Recomputing both Balanced orientations independently for all 192 conditions agreed within 0.000003° RMS. These checks cover the bundled numerical results on an M2 Pro Mac. Small floating-point differences are possible across toolchains.
+The original study also checked 96 clean Hold conditions in double precision in the original world axes. RMS, p95 and peak differences stayed below 0.000254 mm and 0.000015°. That check covers the baseline only.
 
 ## Data credit
 
-J. Sturm, N. Engelhard, F. Endres, W. Burgard and D. Cremers, *A Benchmark for the Evaluation of RGB-D SLAM Systems*, IROS 2012. [TUM RGB-D data](https://cvg.cit.tum.de/data/datasets/rgbd-dataset), Freiburg 1 trajectories, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The generated examples change coordinates, assign a virtual object and add a delivery schedule. Keep the generated `SOURCE.txt` with any shared derivative clips, movies, volumes or takes. The app cannot infer credit from an imported pose file.
+J. Sturm, N. Engelhard, F. Endres, W. Burgard and D. Cremers, *A Benchmark for the Evaluation of RGB-D SLAM Systems*, IROS 2012. [TUM RGB-D](https://cvg.cit.tum.de/data/datasets/rgbd-dataset), Freiburg 1 trajectories, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The examples rebase coordinates, assign a virtual phone and simulate delivery. Keep the generated `SOURCE.txt` with shared derivatives.

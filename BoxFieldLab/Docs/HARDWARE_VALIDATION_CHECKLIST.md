@@ -49,7 +49,7 @@ Use at least five passes per condition. Fix the source, target and filter within
 
 With a Swift 6.4+ build and visionOS 27 or later, look for **Moving object** with one selected reference. Compare normal and high-rate modes with the same motion. Record update frequency, anchor removals, thermal state and energy. A higher provider rate can increase power use and change removal behavior. See [Apple's reference tracking configuration](https://developer.apple.com/documentation/visionos/using-a-reference-object-with-arkit-in-visionos).
 
-### Follow sustained turns
+### Compare the three rotation models
 
 - [ ] Use a rigid phone or enable **Tune → Full 3D orientation for boxes and keyboards**. Capture a slow turn, stop, rest and reversal. Record an independent orientation reference if reporting accuracy. Replay the same take with **Standard**, **Sustained** and **Adaptive** under **3D rotation**. Hold framing and timestamps fixed. Check rest jitter, drift during the turn, overshoot at reversal, worst error and recovery. The rotation model has no effect in upright mode. Real takes without external truth should have no error label.
 - [ ] While live, confirm a filter change clears probes and history. Recording must prevent a change. With two control windows, open **Tune** in one and change the filter or take in the other. The old draft should close without overriding the new state.

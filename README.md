@@ -1,6 +1,33 @@
 # FieldAnchor
 
-FieldAnchor attaches an ideal magnetic field to a tracked object, then lets you replay the motion and see how well the attachment held. The visionOS app uses ARKit and RealityKit. The Mac app uses the same estimator, recordings and media pipeline.
+FieldAnchor attaches an ideal dipole field to a tracked object. Use the same motion on Mac and visionOS to ask two questions. **Where should the attachment be now? Which stereo picture actually belongs there?** The app pairs an ARKit and RealityKit tracking scene with a SwiftUI replay editor, an AVFoundation media pipeline and a stereo inspector.
+
+[Watch the 1:42 showcase](BoxFieldLab/Docs/Media/FieldAnchor-Studio.webm) · [Scene guide and live demo](BoxFieldLab/Docs/SHOWCASE.md) · [Engineering review](BoxFieldLab/Docs/REVIEW.md)
+
+![Two decoded pictures and their times in the FieldAnchor inspector](BoxFieldLab/Docs/Images/Timing.png)
+
+**Solar & Lunar** is an original eight-second calibration movie. There are 240 pairs. At 4.500 s, pair 121 is current. Assuming 30 fps selects pair 136, which starts **375 ms later**. The chart shows a different number, the **500 ms** offset between pair 121 and its own slot on a uniform grid. [Check the timing and the decoded pixels](BoxFieldLab/Docs/STEREO_LAB.md).
+
+### Start with the timing demo
+
+For the offline film, open [Watch.html](BoxFieldLab/Docs/Media/Watch.html) from a local checkout. It has 17 chapter controls and a text guide. GitHub displays the source of the HTML page.
+
+- **Mac, macOS 26+.** From the repository root run `swift run -c release FieldAnchor`, then **Open** [Solar-Lunar.mov](BoxFieldLab/Docs/Media/Solar-Lunar.mov) from `BoxFieldLab/Docs/Media`. Choose **Timing → Peak**. No encoder or sample download is needed.
+- **visionOS 26+.** Run the Xcode target. To see playback alongside the inspector, choose **? → Open another window** first, where available. Then choose **? → Solar & Lunar** in one window. The built-in movie opens at its peak offset.
+
+1. Step a pair, then choose **Peak**. Both pictures show one camera at different times. A base-view decoder still supports this comparison. It cannot establish eye identity.
+2. With stereo decoding, choose **Matches** to see two eyes at one time. With HEIC encoding available, choose **Freeze** to review a spatial photo of that pair. Switch between **Movie**, **HEIC** and **Difference**, then compare **Max detail**. **Save HEIC** uses the bytes you reviewed. [See how conversion is measured](BoxFieldLab/Docs/STILLS.md).
+3. Choose **Back** to return to the movie without saving. If you used **Save HEIC**, reopen the movie after the save dialog. Play, pause and check the exact interval. The movie has its own preview player and leaves the replay controls independent.
+
+To give the Mac app the same built-in clip and **Demo → Solar & Lunar Timing** (⌘6), build a local bundle on a Mac with stereo decoding. To regenerate the movie from its Metal scene, use [the lab instructions](BoxFieldLab/Docs/STEREO_LAB.md) with both stereo encode and decode available.
+
+```sh
+lab=$(mktemp -d)
+bash Tools/desktop.sh --with-lab BoxFieldLab/Docs/Media/Solar-Lunar.mov "$lab/FieldAnchor.app"
+open "$lab/FieldAnchor.app"
+```
+
+### Then break the prediction
 
 ![FieldAnchor showing an 80 ms delivery delay and the error of holding the most recent observation](BoxFieldLab/Docs/Images/Delay.jpg)
 
@@ -18,7 +45,7 @@ For a double-clickable, locally signed Mac build, run `bash Tools/desktop.sh`. I
 
 On visionOS, open [BoxFieldLab.xcodeproj](BoxFieldLab.xcodeproj) in Xcode. Choose the **BoxFieldLab** scheme and an Apple Vision Pro simulator or a paired device. Install the visionOS SDK first. The target supports visionOS 2 and later. Select your signing team and a unique bundle identifier for a device build. The simulator supports Replay, Manual and the mixed immersive scene. Only a physical headset with a matching reference object can validate live tracking.
 
-## Five experiments
+## Five built-in examples
 
 Open **?** on either platform, or use the Mac **Demo** menu. Each shortcut replaces the current take, filter and pins with a paused example using the Balanced filter. Export any edits you want to keep first.
 
@@ -40,21 +67,23 @@ Try **⌘3 → Probe → Example pair** at 3.50 s. Holding the false rotation pu
 
 ## Replay measured camera motion
 
-[Drive a virtual phone with six optical trajectories](BoxFieldLab/Docs/MOTION.md) from the TUM RGB-D benchmark. The example takes use measured poses and simulated delivery. In `plant`, pause at **20.792300** and select **Close-up**. Switch **Follow sustained turns** on and off. Compare angle and center errors at the same instant. The [measurements](BoxFieldLab/Docs/Measurements/mocap.csv) include clean and noisy inputs, a two-sample predictor and cases where a better average hides larger peaks.
+[Drive a virtual phone with six optical trajectories](BoxFieldLab/Docs/MOTION.md) from the TUM RGB-D benchmark. The example takes use measured poses and simulated delivery. In `plant`, pause at **20.792300** and select **Close-up**. Under **3D rotation**, compare **Standard**, **Sustained** and **Adaptive** while holding the camera and cursor fixed. Whole-replay angle RMS is about 2.42°, 1.56° and 1.18° respectively on this example. A better average can hide a larger peak.
+
+The [offline inertial study](BoxFieldLab/Docs/FUSION_RESULTS.md) adds a second measured sensor on the moving body. Compare it with optical velocity, change the simulated delay or mounting alignment, and inspect the failure cases. Create an interactive report locally with `python3 Tools/fusion-report.py --output /tmp/fieldanchor-study.html`. No headset IMU substitutes for an independently moving object.
 
 ## Inspect an original movie
 
 1. Start **Hidden stop** with **⌘1**. Choose **Export** and save a **Spatial** QuickTime movie, or choose **Standard** for annotated H.264.
 2. **Open** the exported movie. AVPlayer drives the playhead. Switch between the **Original** and the **Reconstruction**. On Mac the live player shows a 2D preview.
 3. Choose the clock (**⌘G**), enter **1.623456** and press **Go**. Frame 49 was authored at 1.600000 s. The model estimates 7.0 mm of movement in the intervening 23.456 ms.
-4. On a stereo-capable device, **Inspect stereo frame** decodes both views of the original MV-HEVC sample. The photo inspector renders a new still at the playhead.
+4. For the spatial export on a stereo-capable device, **Inspect stereo frame** decodes both views of the original MV-HEVC sample. **Scan movie** checks the entire timeline. **Inspect pair** returns to the selected original. **Freeze** makes a still from the selected pair. The Export panel independently renders a new still at the playhead.
 5. Use **Go to time → Use frame start → Go** to align the two times. Change the filter, then **Restore original filter**. The encoded images stay the same.
 
 ![Both eyes of an original spatial movie at a playhead between video samples](BoxFieldLab/Docs/Images/MovieFrame.jpg)
 
-FieldAnchor also opens its own JSON takes and stereo HEIC exports. Choose **Open** on a saved photo to inspect its original pixels and calibration. Closing the read-only inspector returns you to the existing session. The image contains no replay timeline.
+FieldAnchor also opens its own JSON takes and [supported calibrated stereo HEIC files](BoxFieldLab/Docs/STILLS.md). Choose **Open** on a saved photo to inspect its original pixels and calibration. Closing the read-only inspector returns you to the existing session. The image contains no replay timeline.
 
-**Movies contain relative motion data.** Review the [formats and privacy notes](BoxFieldLab/Docs/MEDIA.md) before sharing a recording. A clean spatial HEIC omits the pose log. The field is illustrative and has no physical units.
+**Movies contain relative motion data.** Review the [formats and privacy notes](BoxFieldLab/Docs/MEDIA.md) before sharing a recording. A spatial HEIC omits the pose log. An imported movie’s pixels can still include personal information. The field is illustrative and has no physical units.
 
 ## Verify a checkout
 
@@ -65,14 +94,17 @@ swift test
 bash Tools/verify.sh
 bash Tools/verify.sh --stress
 bash Tools/verify.sh --turns
+bash Tools/verify.sh --adaptive
+python3 Tools/audit-results.py
 ```
 
-The verification script runs release tests, renders temporary media, checks color and timing, compares the embedded take with the sidecar and decodes every available eye. Stress mode adds concurrent exports and a 60-second take with 8,192 events. The [fixed-probe demo](BoxFieldLab/Docs/MEDIA.md#what-moves-with-the-object) compares a moving pair with cells anchored to the exported grid. With a standalone Godot 4 executable in `PATH` or `GODOT_BIN` it also checks the macOS volume archive in an isolated project. Without Godot it reports that step as skipped.
+The Python audit checks the stored evidence and derived claims without a codec or a headset. The verification script runs release tests, renders temporary media, checks color and timing, compares the embedded take with the sidecar and decodes every available eye. Stress mode adds concurrent exports and a 60-second take with 8,192 events. The [fixed-probe demo](BoxFieldLab/Docs/MEDIA.md#what-moves-with-the-object) compares a moving pair with cells anchored to the exported grid. With a standalone Godot 4 executable in `PATH` or `GODOT_BIN` it also checks the macOS volume archive in an isolated project. Without Godot it reports that step as skipped.
 
-To keep the generated files for inspection, run `bash Tools/demo.sh FieldAnchorSample hiddenStop` from the repository root with a new output folder. Other examples include `delayedSlide`, `phoneLift`, `hiddenMotion` and `--stress`. Use `--turns` in place of the scenario for a version 3 phone take with sustained turns enabled.
+To keep the generated files for inspection, run `bash Tools/demo.sh FieldAnchorSample hiddenStop` from the repository root with a new output folder. Other examples include `delayedSlide`, `phoneLift`, `hiddenMotion` and `--stress`. Use `--turns` in place of the scenario for a version 3 phone take with sustained turns enabled, or `--adaptive` for the version 4 comparison.
 
 ## Technical notes
 
+- [Engineering review](BoxFieldLab/Docs/REVIEW.md) traces the decisions, rejected alternatives and validation gaps back to the [plan](BoxFieldLab/Docs/ENGINEERING_PLAN.md).
 - [Architecture and estimator](BoxFieldLab/Docs/README.md) covers timing, recovery, field attachment and the source map.
 - [Media and data formats](BoxFieldLab/Docs/MEDIA.md) covers the stereo rig, screen-space checks, file limits and Godot handoff.
 - [Experiments and tradeoffs](BoxFieldLab/Docs/BENCHMARKS.md) includes commands, workloads and failure cases.

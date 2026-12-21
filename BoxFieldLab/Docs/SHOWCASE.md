@@ -6,7 +6,7 @@ The silent film is flat video with on-screen explanations. It combines decoded c
 
 ## A three-minute live demonstration
 
-**First minute · Compare two clocks.** Open [Solar-Lunar.mov](Media/Solar-Lunar.mov) in the app, then select **Timing → Peak**. Explain why 240 pairs over eight seconds cannot identify the pair at 4.500 s. Step forward once, then go back. Try **Matches → Freeze → Difference → Max detail** if stereo decoding is available. If only the base view is available, demonstrate the timestamp lookup, then open [the photo](Media/Solar-Lunar-121.heic) to inspect both saved eyes. On visionOS 26 or later, use the app’s **? → Solar & Lunar** shortcut. The flat photo comparison deliberately avoids assigning a metric depth to an external camera.
+**First minute · Compare two clocks.** Open [Solar-Lunar.mov](Media/Solar-Lunar.mov) in the app, then select **Timing → Peak**. Explain why 240 pairs over eight seconds cannot identify the pair at 4.500 s. Step forward once, then go back. Try **Matches → Freeze → Difference → Max detail** if stereo decoding and HEIC encoding are available. Choose **Back** to keep inspecting the movie. **Save HEIC** leaves the inspector. If only the base view is available, demonstrate the timestamp lookup, then open [the photo](Media/Solar-Lunar-121.heic) to inspect both saved eyes. On visionOS 26 or later, use the app’s **? → Solar & Lunar** shortcut. The flat photo comparison deliberately avoids assigning a metric depth to an external camera.
 
 **Second minute · Make prediction fail.** Close the viewer and use **? → Hidden stop**. At 2.50 s describe the last observation, then choose **Compare continued motion** at the same time. Point out how a single prediction can help or hurt. Use **Rejected rotation** and **Probe → Example pair** to move the error measurement off the anchor origin. In the immersive view choose **Inspector** to get back to the full panel.
 
@@ -40,3 +40,20 @@ The silent film is flat video with on-screen explanations. It combines decoded c
 - [Freeze](STILLS.md) gives the [0.95](Media/Solar-Lunar-121.heic) and [maximum](Media/Solar-Lunar-121-Max.heic) comparison photos and the original camera assumptions.
 - [Optical motion](MOTION.md) and [optical plus inertial](FUSION_RESULTS.md) distinguish the two datasets, query clocks, errors and recoveries.
 - [Physical device protocol](HARDWARE_VALIDATION_CHECKLIST.md) lists the measurements still required. A Simulator recording cannot establish binocular presentation, room alignment, comfort, accessibility on hardware or power consumption.
+
+## Rehearse in the visionOS Simulator
+
+Use an isolated Simulator with a test installation. In Xcode, edit the **Run** action of a local scheme, add one of these launch arguments and start a fresh process. Remove the arguments when done. These shortcuts are compiled for the Simulator only. They may replace an unsaved replay and can open or close the app's windows. None starts a hardware provider.
+
+| Argument | What opens |
+|---|---|
+| `--demo-guide` | The paused studio and help sheet. Choose **Open another window** before opening a media sheet. |
+| `--demo-lab` | The bundled movie and its peak timing deviation, over the rotation example. Requires visionOS 26 or later. |
+| `--demo-windows` | The same inspector beside the shared probe replay when multiple windows are available. |
+| `--demo-adaptive` | Rotation close-up with two pins, hold comparison and center error. |
+| `--demo-probes` | The synthetic equal-radius pair in mixed immersion. |
+| `--demo-recovery --play-replay --restore-controls` | Start at 1.50 s, request playback, enter the immersive space, dismiss the studio windows and request controls again after two seconds. Playback should remain paused. Reduce Motion suppresses the play request. Omit `--restore-controls` to try **Open controls** yourself. |
+
+A second control window should never apply these launch presets again. Keep the Simulator visible while observing transitions. With base-view decoding only, the timing demo remains available. Use **Open** on a saved spatial photo for a separate check of the two HEIC views.
+
+Additional file import checks use the app container's **Documents** folder. On a disposable installation, use Xcode's container tools or `xcrun simctl get_app_container` with the installed application identifier to locate its data. Stage copies only. `--demo-native` reads `Solar-Lunar.mov`. `--demo-timing` reads the same copy at its timing peak, falling back to the bundled clip when the copy is missing. `--demo-open-photo` reads `FieldAnchorDemo.heic`. `--demo-movie` expects a FieldAnchor-authored `FieldAnchorDemo.mov` with an embedded take. `--demo-frame` needs its spatial version and selects 1.623456 s or the end of a shorter take.

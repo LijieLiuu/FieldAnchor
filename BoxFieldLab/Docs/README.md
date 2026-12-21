@@ -1,6 +1,6 @@
 # How FieldAnchor works
 
-[Run the app](../../README.md) · [Files and media](MEDIA.md) · [Experiments](BENCHMARKS.md) · [Device checks](HARDWARE_VALIDATION_CHECKLIST.md)
+[Run the app](../../README.md) · [Engineering review](REVIEW.md) · [Files and media](MEDIA.md) · [Experiments](BENCHMARKS.md) · [Device checks](HARDWARE_VALIDATION_CHECKLIST.md)
 
 ## Follow one observation
 
@@ -41,7 +41,7 @@ With Xcode 27 (Swift 6.4) and visionOS 27, **Moving object** requests high-rate 
 
 **Treat rotational symmetry explicitly.** The upright prior is useful on a box or keyboard. A brief near-half-turn can be rejected while still accepting a good translation. A consistent turn can be confirmed. Phones always retain tilt. Full orientation uses a normalized quaternion difference and body-local angular rate. A forecast increment multiplies the corrected orientation on the right and is limited to 0.1 rad. Heading is omitted when projecting the forward axis into the horizontal plane is ill-conditioned. The full rotation error still has meaning there.
 
-**Follow a sustained turn.** When full 3D orientation is active, the optional [turn model](MOTION.md) increases the response to a consistent rotation even at low speed. It compares the current correction axis with the previous body-local rate and smooths the signed agreement over time. It leaves the original prediction bounds in place. A better average can still come with higher peaks, so the default stays off.
+**Choose a rotation model.** With full 3D orientation, **Standard** is the default. **Sustained** weighs agreement between the current correction axis and the previous body-local rate, so even slow deliberate turns can earn a higher response. **Adaptive** runs quiet and responsive estimates and weighs their recent pre-correction prediction errors. It can reduce lag on a smooth turn and lose at a reversal. All three keep bounded forecasts. See the [motion study](MOTION.md) for paired scores and counterexamples. The [inertial experiment](FUSION_RESULTS.md) needs a sensor on the moving body and runs separately.
 
 A response preset preserves the selected orientation and turn policies. Reset restores the default policies, and the built-in examples and evaluation rows start from their specified configurations. With the upright policy, an accepted box or keyboard pose tilted at least 10° shows a hint in the inspector. That threshold only controls the hint. In a synthetic 30° pitch of a box with its center 163.675 mm above the origin, projecting to upright preserves the origin but moves the center by 84.72 mm. This is a geometric difference from the raw transform. Hardware accuracy needs an independent reference.
 
@@ -56,9 +56,13 @@ The zero-horizon case returns zero. The velocity contribution also depends on mo
 
 **Distinguish silence from removal.** The lifecycle has four states. An explicit unavailable report enters temporary loss immediately. Without a loss notification, a cadence-aware silence test uses the last accepted delivery and a separate pose-age ceiling. The silence interval is clamped to 100–250 ms and the age ceiling to 250–350 ms. Balanced expires a pose after 750 ms. Explicit removal discards it immediately. Temporary loss fades according to the square of the remaining fraction of the loss interval.
 
+A long pause can change the provider's time base. A fresh subscription requires evidence that survives a brief queue of old reports. The [clock study](PAUSE_RECOVERY.md) includes false restarts under near-real-time queue drainage. Within a subscription, the estimator fixes the [reference dimensions](REFERENCE_GEOMETRY.md) for each identity and still checks the current bounds before using a trained occlusion mesh.
+
 ## Recording and replay
 
 [SpatialTake](../Core/Tracking/SpatialTake.swift) records one object. Record arms for a fresh usable pose and times out after two seconds if none arrives. A recording ends at stop, removal, a source or identity boundary, interruption, or the size/time limit. A terminal event can preserve silence after a final report. World recentering on supported visionOS versions closes the current segment before restarting tracking. Live filter history before Record is deliberately absent, so early reconstructed motion can differ from the view during capture.
+
+The [decision clock](DECISION_TIME.md) uses differences of integer microsecond ticks for cadence, loss and confirmation. The recorder subtracts the rounded first receipt. Rounding an already-subtracted time could move a deadline by one tick. The filter still computes physical motion with the incoming sample precision and keeps strict sample order.
 
 [PreparedReplay](../Core/Tracking/Replay.swift) precomputes a filter checkpoint at every event. Construction and storage are O(n). A random seek uses a binary search by **delivery** time, then samples the last delivered checkpoint. An ordered scan reuses the index for O(n + m) work over n reports and m sample times. A reused cursor also handles backwards seeks. Editing just the prediction horizon or displacement cap reuses the immutable checkpoints. The camera fit and display sample them with the new limits. Other filter edits rebuild the checkpoints because decisions or corrected poses can change. Synthetic truth is interpolated separately for scoring. The estimator never receives it. A fixed camera may use the whole take for composition, which has no effect on the pose estimate.
 
@@ -98,6 +102,10 @@ The mask and field deliberately have different parents. The mask follows the acc
 
 The flat painter clips field segments against the oriented box from each eye. It uses [parametric line clipping](https://www.sciencedirect.com/science/article/pii/0097849378900213) and a per-projection backdrop cache. Concurrent bitmap draws on the test Mac occasionally picked up an incorrect color. Path strokes, fills and particles therefore share a narrow lock. Projection, matching, encoding and image preparation can still overlap. The visual parity tests compare the actual raster bytes.
 
+## Media ownership
+
+An authored movie contains a replay. The player supplies presentation time and the reconstruction uses the latest delivered report at that time. An [external calibrated movie](STEREO_LAB.md) instead opens a separate viewer in the requesting window. It has its own player, actual sample intervals, a base-view fallback and no invented object trajectory. The timeline scanner retains scalar diagnostics and reads the selected pair on demand. [Freeze](STILLS.md) reopens its exact encoded bytes before handing them to Save. A new spatial still rendered by Export uses the reconstructed pose instead.
+
 ## Implementation map
 
 | Area | Main source |
@@ -108,4 +116,5 @@ The flat painter clips field segments against the oriented box from each eye. It
 | Physical depth alignment | [ReferenceOcclusion](../Core/Rendering/ReferenceOcclusion.swift), [mesh and lifecycle tests](../../Tests/FieldAnchorTests/ReferenceOcclusionTests.swift) |
 | Local probes, camera, clipping | [FieldGeometry](../Core/Rendering/FieldGeometry.swift), [StagePainter](../Core/Rendering/StagePainter.swift) |
 | Original movie and still inspection | [MovieFrame](../Core/Rendering/MovieFrame.swift), [StereoInspection](../Core/Rendering/StereoInspection.swift), [StereoView](../App/StereoView.swift) |
+| External timing, pair review and Freeze | [StereoExternalMovie](../Core/Rendering/StereoExternalMovie.swift), [StereoTimeline](../Core/Rendering/StereoTimeline.swift), [StereoStill](../Core/Rendering/StereoStill.swift) |
 | Validation | [Swift tests](../../Tests/FieldAnchorTests), [standalone tools](../../Tools) |

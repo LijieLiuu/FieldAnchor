@@ -6,6 +6,12 @@ The optical motion results use the [TUM RGB-D benchmark](https://cvg.cit.tum.de/
 
 The photographed stereo measurements use [Middlebury 2001](https://vision.middlebury.edu/stereo/data/scenes2001/) Sawtooth and Venus, created by Daniel Scharstein, Padma Ugbabe and Rick Szeliski. See the [study and citation](BENCHMARKS.md#photographed-stereo-scenes). The repository contains numerical results. Original motion and image data are obtained separately.
 
+The [inertial study](FUSION_RESULTS.md) and [outage experiment](FUSION_OUTAGES.md) use room sequences 1–6 from [The TUM VI Benchmark for Evaluating Visual-Inertial Odometry](https://arxiv.org/abs/1804.06120) by David Schubert, Thore Goll, Nikolaus Demmel, Vladyslav Usenko, Jörg Stückler and Daniel Cremers, IROS 2018. The [pinned mirror](https://github.com/BahMoh/TUMVI-IMU-only-Dataset-room1-to-room6/tree/f5538aff424124096727abfa8fa9cb9f0ca034cf) supplied the optical and IMU tables. The repository contains derived measurements and the evaluation code.
+
+The [subpixel](PHASE_VALIDATION.md) and [photometric](PHOTOMETRIC_STUDY.md) studies also use [Middlebury 2003](https://vision.middlebury.edu/stereo/data/scenes2003/) and [Middlebury 2014](https://vision.middlebury.edu/stereo/data/scenes2014/). The studies identify the scenes, authors and resolution changes. No source photographs or disparity maps are bundled.
+
+Apple's [custom spatial video compositor sample](https://developer.apple.com/documentation/avfoundation/processing-spatial-video-with-a-custom-video-compositor) supplied an independent camera movie for timing and image quality checks. Only results are included. The distributed [Solar & Lunar](STEREO_LAB.md) files use original synthetic imagery rendered by [MakeStereoLab](../../Tools/MakeStereoLab.swift).
+
 ## Box.referenceObject
 
 This project bundles a box reference object derived from:

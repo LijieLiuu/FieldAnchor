@@ -1,36 +1,59 @@
 # Which picture belongs at this time?
 
-A single spatial movie can have 240 pictures per eye, last exactly eight seconds and still put the wrong picture on screen if an inspector assumes 30 fps. **Solar & Lunar** makes this repeatable. A second test breaks stereo alignment for one frame in an otherwise ordinary export. They exercise different contracts.
+[Solar & Lunar](Media/Solar-Lunar.mov) has 240 pictures per eye in exactly eight seconds. At 4.500 s, a 30 fps lookup selects a picture **375 ms too late**. You can see why, freeze the correct pair and measure what a second encode changes. A [separate test](#find-a-single-bad-pair-in-a-saved-take) breaks stereo alignment for one frame in an otherwise ordinary export.
 
 | Input | Clock | What the app can tell you |
 |---|---|---|
-| Original FieldAnchor movie | Embedded event clock plus 30 Hz picture grid | Inspect the original frame and its saved pose, compare with reconstruction, scan both views through time |
-| Solar & Lunar or a supported external spatial MOV | Native presentation timestamps (PTS) | Inspect original pairs, check coverage, compare sample selection and play a muted preview without replacing the shared take |
-| Stereo HEIC | Single instant | Compare the two views, inspect matches and calibration, present a spatial still on supported visionOS configurations |
+| Original FieldAnchor movie | Embedded [take v1–v4](MEDIA.md#one-take-two-clocks) plus a 30 Hz picture grid | Compare original pixels with a reconstruction. For a spatial export, inspect or freeze a pair and scan the timeline. |
+| Solar & Lunar or a supported external spatial MOV | Native presentation timestamps (PTS) | Compare sample selection and preview muted playback without replacing the shared take. Stereo decoding enables matching and, for compatible cameras, Freeze. |
+| Stereo HEIC | One pair without a movie clock | Inspect matches and calibration. Spatial presentation requires a compatible virtual rig and visionOS 26 or later. |
 
 ## Run the timing experiment
 
-Use a Mac with macOS 26 or later, Xcode selected, Metal and hardware supporting stereo MV-HEVC writing and reading. From the repository root, choose a new folder.
+The [supplied 14 Mb/s target encode](Media/Solar-Lunar.mov) needs no movie encoder or download. Use the [app setup](../../README.md) and choose the path for your build.
+
+- **visionOS 26 or later.** The Xcode app bundles the clip. Choose **? → Solar & Lunar**. It opens at **Timing → Peak**.
+- **macOS 26 or later.** With Xcode selected, run `swift run -c release FieldAnchor` from the repository root. Choose **Open** and select `BoxFieldLab/Docs/Media/Solar-Lunar.mov`, then **Timing → Peak**.
+- **Optional Mac bundle.** With stereo decoding available, use the commands below. The script verifies the staged movie before signing. Choose **Demo → Solar & Lunar Timing** (⌘6) to open at the peak.
 
 ```sh
 lab=$(mktemp -d)
-bash Tools/stereo-lab.sh "$lab/reference"
-bash Tools/stereo-lab.sh --stress "$lab/compressed"
-bash Tools/desktop.sh --with-lab "$lab/reference/Solar-Lunar.mov" "$lab/FieldAnchor.app"
+bash Tools/desktop.sh --with-lab BoxFieldLab/Docs/Media/Solar-Lunar.mov "$lab/FieldAnchor.app"
+open "$lab/FieldAnchor.app"
 ```
 
-- In that app use **Demo → Solar & Lunar Timing** (⌘6). In an ordinary build, use **Open** on the generated MOV, then **Timing → Peak**. Use the main window's Open action on visionOS. A device that can decode only the base view shows a labeled 2D path. It has no stereo measurement.
-- Compare the two pictures. Pair **121** begins at **4.500000 s**. Its zero-based index is 120, so a uniform 30 Hz *schedule* would place that same pair at 4.000000 s. That is the **+500 ms** chart value.
-- A 30 Hz *lookup* at 4.5 s instead asks for index 135, pair **136**. It starts at **4.875000 s**, **375 ms later** in this file. Both pictures in the comparison use the same camera. No one sees mismatched times as a binocular pair.
-- Scrub back to the first two seconds, where the pictures agree. Step across the transition. Choose **Matches** to inspect the simultaneous tagged eyes. Play, pause and check the selected interval. **Done** returns to the existing studio. A second window may independently advance the replay.
+**Timing** compares one camera at two instants. With stereo decoding it shows the left eye. On a device that can decode only the base view, the inspector says **2D only**. You can still compare timestamps, but the base image alone does not establish which eye it represents.
+
+1. Pair **121** begins at **4.500000 s**. Its zero-based index is 120, so a uniform 30 Hz *schedule* places that same pair at 4.000000 s. The chart shows **+500 ms**.
+2. A 30 Hz *lookup* at 4.5 s asks for index 135, pair **136**. Its actual start is **4.875000 s**, another **375 ms** beyond the requested instant. These are two flat pictures. The app never presents different times as a stereo pair.
+3. Scrub back to the first two seconds, where the pictures agree. Step across the rate change. Choose **Play**, then **Pause and inspect** to return to the indexed picture at the player's time. **Peak** restores the comparison. **Done** returns to the existing studio. A second visionOS window can independently advance the shared replay.
 
 ![FieldAnchor Timing comparing the true presentation timestamp with the frame selected at 30 Hz](Images/Timing.png)
+
+### Freeze and compare pair 121
+
+1. At the peak choose **Matches**. Now you see both eyes at **one** timestamp. Check that the selected pair is 121. **Freeze** requires both tagged views, supported calibration and a HEIC encoder. A single timing image cannot supply the other eye.
+2. Choose **Freeze → Difference**. The amber marker and three enlarged patches locate the first maximum channel change in raster order for the selected eye. Compare **Movie** and **HEIC**, switch eyes and toggle **Max detail**. Difference magnifies absolute changes 16×. Peak and RGB PSNR use unamplified 8-bit sRGB values. A score describes the additional HEIC encode of this decoded MOV.
+3. **Back** keeps the pair selected. **Save HEIC** saves both views of the reviewed encode. A saved still retains calibration but carries no pose log or movie PTS. On a system without a stereo decoder or HEIC encoder, try opening the supplied [standard](Media/Solar-Lunar-121.heic) and [maximum quality](Media/Solar-Lunar-121-Max.heic) files individually. They need HEIC decoding. Reopening them alone cannot recover the source comparison.
+
+The [conversion guide](STILLS.md) shows the quality and size tradeoff, directional rejection rules and sparse-match warnings. Solar & Lunar uses an external camera profile. The app shows pixel shifts here and reserves numerical depth and spatial photo presentation for the [virtual rig](MEDIA.md#the-virtual-stereo-rig). The [comparison benchmark](PHOTO_COST.md) measures local review work on a separate Hidden stop fixture.
+
+### Verify or regenerate the movie
+
+On macOS 26 or later with Xcode and stereo MV-HEVC decoding, run the first check on the supplied file. The two optional generation commands also require Metal and stereo MV-HEVC encoding. Each command needs a new output folder. The lab records calibration, sampling phase and reverse-read results alongside its summary.
+
+```sh
+lab=$(mktemp -d)
+bash Tools/stereo-lab.sh --verify BoxFieldLab/Docs/Media/Solar-Lunar.mov "$lab/readback"
+bash Tools/stereo-lab.sh "$lab/reference"
+bash Tools/stereo-lab.sh --stress "$lab/compressed"
+```
 
 ### A geometric reference independent of the decoder
 
 [MakeStereoLab.swift](../../Tools/MakeStereoLab.swift) computes two rigid dial poses in meters at every PTS. A Metal compute shader traces parallel camera rays against the geometry into the encoder surfaces via a Core Video texture cache. Each eye finishes before the writer consumes its surface. This offline reference favors simple synchronization and reproducibility. It makes no claim about a real-time camera pipeline.
 
-The encoder writes 1280 × 720 pixels per eye, an 11 mm baseline, 50° horizontal field of view, +1.4% presentation adjustment and SDR BT.709. The physical camera origins are separated along X. The presentation adjustment stays in metadata. Sixty pairs at each of 30, 24, 40 and 30 Hz use 2,000, 2,500, 1,500 and 2,000 ticks respectively on a 60,000 Hz clock. This preserves exact starts and a final end of 480,000 ticks.
+The encoder writes 1280 × 720 pixels per eye, an 11 mm baseline, 50° horizontal field of view, +1.4% presentation adjustment and SDR BT.709. The virtual camera origins are separated along X. The presentation adjustment stays in metadata. Sixty pairs at each of 30, 24, 40 and 30 Hz use 2,000, 2,500, 1,500 and 2,000 ticks respectively on a 60,000 Hz clock. This preserves exact starts and a final end of 480,000 ticks.
 
 [The measurement tool](../../Tools/StereoLabOracle.swift) reads back the compressed pictures, locates the bright center pins in the decoded bytes, and compares their centroids to the projected 3D centers. The projection uses `f = 640 / tan(25°)`, `u = 640 + f (X − eyeX) / Z` and `v = 360 + f Y / Z`. Expected horizontal disparity is `f × 0.011 / Z`. The uniform-clock control evaluates the same geometry at `index / 30`. The analytical reference and renderer share pose definitions. A common modeling error can survive this check.
 
@@ -49,14 +72,14 @@ The extra search picks up offsets that lie between integer bins. Two searches ca
 
 ## Import and playback boundaries
 
-- [ExternalStereoMovie](../Core/Rendering/StereoExternalMovie.swift) accepts one supported rectilinear spatial video track in a local MOV, up to 180 MiB, 60 seconds and 3,600 pairs. Both views need correct layer and eye tags, calibration, SDR BT.709, square pixels, identity orientation and an uncropped raster. Each side is at most 1,920 pixels and each eye at most 2,073,600 pixels. The video starts at zero in the playback timeline. One nonempty, normal-speed edit can trim the original. HDR, arbitrary edits and projected or immersive video profiles are outside this reader.
+- [ExternalStereoMovie](../Core/Rendering/StereoExternalMovie.swift) accepts one self-contained rectilinear MV-HEVC video track in a local MOV, up to 180 MiB, 60 seconds and 3,600 pairs. Both views need correct layer and eye tags, calibration, SDR BT.709, square pixels, identity orientation and an uncropped raster. Each eye must be 320–1920 px wide, 180–1920 px high and at most 2,073,600 pixels. The video starts at zero in the playback timeline. One nonempty, normal-speed edit can trim the original. HDR, arbitrary edits and projected or immersive video profiles are outside this reader. Some playable files remain view-only because [Freeze](STILLS.md#the-conversion-contract) cannot preserve their calibration.
 - The first presentation timestamp is zero. The index keeps exact increasing `CMTime` values. For an edit beginning inside a sample, clip its first visible interval and offset later timestamps by the source start. The lookup rule is the last start at or before the cursor, valid until the next start or the track end. The diagnostic computes offsets with integer ticks before conversion. An assumed index beyond the last picture produces an explanation.
 - A sync picture in an open group of pictures can be decoded ahead of earlier presentation pictures. The index uses the decode timestamps around each sync picture, including limited lookahead beyond a trim, to identify a read start. It supports at most 16 leading pictures. Read from before this region, discard the pre-roll and verify the target PTS and tags. A missing first picture fails the import. The reader never substitutes a nearby frame.
-- FieldAnchor take markers take precedence. A damaged take cannot silently reopen as a generic movie. The app also reserves the exact signature of its virtual rig on the fixed grid, including a clipped leading interval. This can exclude an unrelated movie that exactly matches that signature. For authored movies a sample cursor alone misses edits. Both the app and [independent reader](../../Tools/InspectMovie.swift) require continuous identity mappings covering the track. Repeating, swapping or stretching halves failed even with unchanged raw sample timestamps. A contiguous identity split passed. This verifies temporal structure, not content authenticity.
+- FieldAnchor take markers take precedence. A malformed marked take cannot silently reopen as a generic movie. The app also reserves the exact signature of its virtual rig on the fixed grid, including a clipped leading interval. This can exclude an unrelated movie that exactly matches that signature. For authored movies a sample cursor alone misses edits. Both the app and [independent reader](../../Tools/InspectMovie.swift) require continuous identity mappings covering the track. Repeating, swapping or stretching halves failed even with unchanged raw sample timestamps. A contiguous identity split passed. The checks establish temporal structure. They cannot authenticate the content.
 - The file scope spans indexing, playback and frame reads. File size, modification date and file number are rechecked. A clip with a broken stereo stream is never retried as a successful 2D read. When a stereo decoder is absent the independent path reads an untagged **base view**. In [607 comparisons](Measurements/base-view.csv) all indexed pictures matched continuous base decode. Five right-first fixture pictures matched the right view. Eye identity cannot be inferred from base-layer access.
 - [The browser](../App/StereoNativeTransport.swift) requests a read on release, bounds work to one active decode plus a replaceable waiter, and checks both index and required output before publishing. A full pair can serve Timing. A single picture cannot serve Matches. A cancellation can leave the framework finishing a read. Memory usage for pixels depends on raster size and framework buffering.
-- A disposable muted player drives previews. Pause selects the interval under the player's rational media time and reloads a verified still. The exact requested cue is a lower bound while playback starts. On a [362-seek test](Measurements/native-clock.csv) across 17 related clips the parked clock matched every timestamp. An earlier build stepped back a pair on 17 of 68 plays when a running timebase rounded a fraction of a nanosecond below the cue. With the bound this fell to [0 of 68](Measurements/native-start.csv). These tests sampled AVPlayer on macOS without a display layer. A separate Mac UI run verified a ready layer, playback and return to the selected pair. Neither establishes which frame reached the eye.
-- On visionOS a single portal owns a given player. Comfort pause events keep the player paused and show the reason. A reduced-immersion event carries a separate message. A system play notification does not initiate playback. These are defensive handling paths tested by injection. Normal rectilinear stereo content may never trigger these [media-specific system mitigations](https://developer.apple.com/videos/play/wwdc2025/296/?time=493).
+- A disposable muted [AVPlayer](../Core/Rendering/MoviePlayback.swift) previews the clip up to the indexed video end, even when audio continues. **Pause and inspect** resolves the player's rational media time to an interval and reloads a verified picture. The exact requested cue is a lower bound while playback starts. On a [362-seek test](Measurements/native-clock.csv) across 17 related clips the parked clock matched every timestamp. An earlier build stepped back a pair on 17 of 68 plays when a running timebase rounded a fraction of a nanosecond below the cue. With the bound this fell to [0 of 68](Measurements/native-start.csv). These tests sampled AVPlayer on macOS without a display layer. A separate Mac UI run verified a ready layer, playback and return to the selected pair. Neither establishes which frame reached the eye.
+- On visionOS a single [portal](../App/MoviePortal.swift) owns a given player. Comfort pause events keep the player paused and show the reason. A reduced-immersion event carries a separate message. A system play notification does not initiate playback. These paths were tested by injecting events. Normal rectilinear stereo content may never trigger the [media-specific system mitigations](https://developer.apple.com/videos/play/wwdc2025/296/) described by Apple.
 
 ### External control and performance
 
@@ -70,7 +93,7 @@ The [Apple custom compositor sample](https://developer.apple.com/documentation/a
 
 Each comparison uses a continuous decode as reference, comparing the exact PTS and both sRGB raster digests in reverse order. Both paths use the same color conversion. The original has 124 compressed samples and 122 visible pictures. The edited clips overlap and come from a single source.
 
-The **Timing** tab needs one picture, while **Matches** needs both eye images converted and matched. In two opposite-order passes the primary left images were equal across all 724 matched trials. The elapsed times below include reading the primary picture from the prebuilt index. They exclude opening, the alternate lookup, SwiftUI layout and display.
+On stereo-capable hardware both paths request tagged eye buffers. **Timing** converts only the left image to an sRGB raster and skips matching. **Matches** converts both eyes and finds correspondences. The single base-view fallback is a separate path. In two opposite-order passes the primary left images were equal across all 724 matched trials. The elapsed times below include reading the primary picture from the prebuilt index. They exclude opening, the alternate lookup, SwiftUI layout and display.
 
 | Source | Paired trials | Match both, median / P95 | Timing only, median / P95 | Additional decoded RGBA raster in full path |
 |---|---:|---:|---:|---:|
@@ -85,13 +108,12 @@ bash Tools/check-external-movie.sh "$SAMPLE"
 bash Tools/check-external-movie.sh --apple-edits "$SAMPLE"
 bash Tools/check-external-movie.sh --base "$SAMPLE"
 bash Tools/check-external-movie.sh --timing "$SAMPLE"
-bash Tools/check-external-movie.sh --timing "$lab/reference/Solar-Lunar.mov"
-bash Tools/stereo-lab.sh --verify "$lab/reference/Solar-Lunar.mov" "$lab/readback"
+bash Tools/check-external-movie.sh --timing BoxFieldLab/Docs/Media/Solar-Lunar.mov
 ```
 
 ## Find a single bad pair in a saved take
 
-Open the spatial **Hidden stop** export, choose **Inspect stereo frame → Scan movie**, then choose **Jump** or step with the arrow keys. **Inspect pair** loads the selected pictures. **Timeline** returns to the completed scan. The selected frame and the pose playhead are independent. **Done** closes the inspector. While a scan is running, returning to the pair cancels it.
+Start **Hidden stop**, export a **Spatial** MOV and reopen it. Choose **Inspect stereo frame → Scan movie**, then **Jump** or step with the arrow keys. **Inspect pair** loads the selected pictures. **Freeze** uses this pair, even when it differs from the pose playhead. **Timeline** returns to the completed scan. **Done** closes the inspector. While a scan is running, returning to the pair cancels it. This scan depends on the embedded take and fixed frame grid, so the external Solar & Lunar inspector omits it.
 
 ![A flat diagnostic of the injected two-pixel vertical shift, with no depth labels at frame eleven](Images/Timeline.png)
 
@@ -112,6 +134,7 @@ This screenshot uses a deliberately faulty test fixture, shown flat. At frame 11
 [Fault injection](Measurements/stereo-challenge.csv) covered 2,580 pictures, of which 604 had a deliberately broken pair. For the 352 tests with an expected directional cue, 318 produced that cue and 34 had insufficient evidence. All 252 tests with a flat, missing or out-of-range view lacked evidence. Of the 1,976 clean cases, 205 lacked evidence and none received a directional cue. Report both counts. An algorithm that always abstains would never raise a false alarm. These scripted shifts are correlated within clips and cannot bound a false-positive rate on camera footage.
 
 ```sh
+lab=$(mktemp -d)
 bash Tools/demo.sh "$lab/hidden" hiddenStop --probes
 clip="$lab/hidden/FieldAnchor-hiddenStop-spatial.mov"
 bash Tools/stereo-scan.sh "$clip" 6

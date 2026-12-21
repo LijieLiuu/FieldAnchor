@@ -1,10 +1,10 @@
 # Experiments and tradeoffs
 
-[Quick start](../../README.md) · [Estimator](README.md) · [Media](MEDIA.md) · [Device protocol](HARDWARE_VALIDATION_CHECKLIST.md)
+[Quick start](../../README.md) · [Release comparison](REVIEW.md) · [Estimator](README.md) · [Media](MEDIA.md) · [Device protocol](HARDWARE_VALIDATION_CHECKLIST.md)
 
 A useful estimator should reduce jitter while preserving registration as reports arrive late. It also needs to fail predictably. On a synthetic moving target, stale input was often the largest source of error. During a long occlusion the biggest uncertainty was whether the target had stopped. Try **⌘2** and **⌘1** to see both cases.
 
-These measurements use an Apple M2 Pro Mac, macOS 26.7.3, Xcode 27.3 and Swift 6.4.4. The tracking stress cases on this page are synthetic. A [separate optical motion study](MOTION.md) uses measured TUM trajectories and simulated delivery. The [CSV snapshots](Measurements) for tracking and rendering use the estimator and rendering code at `44ef3eb`. The photo and studio comparisons use `b898d1a`. The mesh study uses the shipped reference geometry and the tool at `d1fa164`. The movie and stress checks below also ran at `1e8e198`. Re-run for the exact revision and machine you care about. Physical registration, motion-to-photon latency, frame rate, power and comfort need [separate device measurements](HARDWARE_VALIDATION_CHECKLIST.md).
+These measurements use an Apple M2 Pro Mac, macOS 26.7.3, Xcode 27.3 and Swift 6.4.4. The tracking stress cases on this page are synthetic. A [separate optical motion study](MOTION.md) uses measured TUM trajectories and simulated delivery. The original [tracking and rendering tables](Measurements) below use `44ef3eb`. The first photo and studio comparisons use `b898d1a`. Labels such as “current” in those historical comparisons refer to the listed revision. The [engineering review](REVIEW.md) links the newer studies. The mesh study uses the shipped reference geometry and the tool at `d1fa164`. The movie and stress checks below also ran at `1e8e198`. Re-run for the exact revision and machine you care about. Physical registration, motion-to-photon latency, frame rate, power and comfort need [separate device measurements](HARDWARE_VALIDATION_CHECKLIST.md).
 
 ## Reproduce
 
@@ -26,6 +26,9 @@ bash Tools/motion-stress.sh 29 --sparse --attachment > "$out/attachment-sparse.c
 bash Tools/renderer-benchmark.sh > "$out/renderer.csv"
 xcrun swift -swift-version 6 -O Tools/ReferenceStudy.swift > "$out/reference.csv"
 bash Tools/preview-benchmark.sh > "$out/preview.csv"
+bash Tools/retune-benchmark.sh > "$out/retune.csv"
+bash Tools/recording-review.sh > "$out/recording-review.csv"
+python3 Tools/audit-results.py
 bash Tools/studio-benchmark.sh > "$out/studio.csv"
 bash Tools/stereo-benchmark.sh > "$out/stereo.csv"
 bash Tools/matcher-benchmark.sh > "$out/matcher.csv"
@@ -141,7 +144,9 @@ The last variant required speed ≤0.55 m/s and a step ≤min(0.20 m, 2.5 m/s ×
 
 ### Slow turns on captured trajectories
 
-[Six camera trajectories](MOTION.md) test the same estimator with measured positions and rotations. For Balanced with every observation delayed four recorded samples, the optional turn policy reduced angular RMS from 2.090° to 1.483°. On the same motion, two-sample velocity alone achieved 0.799°. With added noise, those values became 2.119°, 1.715° and 2.908°. The [per-condition CSV](Measurements/mocap.csv) also reports tails, the attached point and coverage.
+[Six camera trajectories](MOTION.md) test the same estimator with measured positions and rotations. For Balanced with every observation delayed four recorded samples, the Sustained turn policy reduced angular RMS from 2.090° to 1.483°. On the same motion, two-sample velocity alone achieved 0.799°. With added noise, those values became 2.119°, 1.715° and 2.908°. The [per-condition CSV](Measurements/mocap.csv) also reports tails, the attached point and coverage.
+
+The newer [Adaptive experiment](MOTION.md) measured **0.945°** and **1.060°** respectively at the same cadence and delay. Use [the recorded conditions](Measurements/adaptive-mocap.csv) to check worst cases, leverage and sparse updates. [Sensor fusion](FUSION_RESULTS.md) uses a different dataset and a body IMU. Comparing RMS directly between those studies would mix a new sensor with a change of reference, motion and delay.
 
 ## What should occlude the field?
 
@@ -170,6 +175,34 @@ The filter costs more per observation. Median time over twelve batches of 10,000
 | Each version's defaults | 4.794 | 0.664 |
 
 [Core Graphics preview](Measurements/preview.csv) alternates direct and cached drawing with a fixed camera. All 480 direct and cached bitmap pairs matched byte for byte. These were 240 Device RGB window pairs and 240 sRGB eye pairs, all with diagnostic overlays. At 1632 × 1032 the median fell from **14.85 to 5.71 ms** and P95 from 15.45 to 6.41 ms. At 1280 × 720 the left and right medians fell from 9.19 and 8.95 to 4.06 and 3.94 ms. Camera changes invalidate the cache. Wall time includes the context flush. A synthetic workload dominated by concurrent ellipse fills exposed color contamination in 399 of 7,800 images. Synchronizing path and particle drawing brought this to zero in the repeated check. In full frames the issue was intermittent (2 of 7,200 pairs across 100 earlier cold launches). The lock only coordinates FieldAnchor draws.
+
+### Responsiveness during edits
+
+The newer experiments measure different costs. Each uses optimized code on the same Mac. A deadline probe queues a timer due 1 ms later on the main actor. Its lateness includes wake-up scheduling overhead. It is a way to detect blocked work, not a measure of photon latency.
+
+| Workload | Original | Revised | Scope |
+|---|---:|---:|---|
+| One preset change | 7.395 ms | 7.438 ms | Median completion, 8,192 synthetic phone events with truth, automatic framing |
+| Same change, deadline probe | 6.402 ms | 1.057 ms | Median lateness |
+| 16 edits in one actor turn | 118.156 ms | 7.483 ms | Median through final result, same fixture |
+| Review full recording | 6.682 ms | 6.747 ms | P95 through installation, 8,192 events over 60 s |
+| Same review, deadline probe | 5.692 ms | 1.061 ms | P95 lateness, idle 1.068 ms |
+| Review two events over 34 ms | 15.8 µs | 51.2 µs | Median completion, overhead dominates |
+
+[Retuning](Measurements/retune.csv) compares synchronous and queued paths in the same process over 40 trials per case. The first row's queued request and final installation took median 1.73 and 4.58 µs. The previous replay remains coherent until its replacement is ready. One pending selection replaces obsolete requests. A new take cancels that work. [Recording review](Measurements/recording-review.csv) uses the same principle to move preparation off the main actor. The [separate install study](Measurements/install-compare.csv) compares preparation and installation under different conditions. Do not add these medians. Large analysis timelines divide into at most four ordered slices with at least 2,048 ticks per worker before merging.
+
+**Moving the camera.** A grid bitmap is worth generating only if the projection will be used again. Reuse the static backdrop while the camera changes, then cache the grid after the projection stabilizes. Limit a layer to 16 MiB. The [paired comparison](Measurements/preview-compare.csv) alternated order over 120 frames in each of nine cases. All 1,080 old and new RGBA bitmaps agreed byte for byte. The figures include a Core Graphics flush. The old path already cached fixed views.
+
+| Camera at 1,632 × 1,032 | Median old → new (ms) | P95 old → new (ms) |
+|---|---:|---:|
+| Orbit | 15.67 → 7.50 | 17.45 → 8.92 |
+| Zoom | 16.39 → 8.47 | 18.73 → 10.75 |
+| Move every fourth frame | 7.17 → 7.07 | 16.82 → 7.93 |
+| Fixed | 5.98 → 6.01 | 6.75 → 6.66 |
+
+The repeatable [preview tool](../../Tools/PreviewBenchmark.swift) uses direct drawing as the control. Its [measurements](Measurements/preview-motion.csv) are a different comparison. In an additional [offscreen SwiftUI window test](Measurements/preview-window.csv), recording and replaying the complete view at width 1,190 took a median 122.03 → 113.12 ms. Rendering through the window's color pipeline differed by up to two levels per channel. Treat this as a separate integration check. It does not establish interactive FPS.
+
+[Mask lifecycle](OCCLUSION.md), [streaming decode](STEREO_LAB.md), [spatial photo review](PHOTO_COST.md) and [reference geometry](REFERENCE_GEOMETRY.md) report workload-specific CPU and memory findings. The [release checks](REVIEW.md#release-checks) exercise the whole export path.
 
 ### Filter changes and random access
 
