@@ -46,6 +46,7 @@ struct StageView: View {
 
     private var preview: some View {
         let frame = studio.frame
+        let probeOwner = studio.probeOwner
         let camera = studio.previewCamera
         let parameters = studio.parameters
         #if os(visionOS)
@@ -66,7 +67,8 @@ struct StageView: View {
                     .simultaneousGesture(SpatialTapGesture().onEnded { event in
                         guard options.showSection else { return }
                         let projection = camera.projection(in: proxy.size)
-                        studio.pin(FieldProbe(point: event.location, projection: projection, state: frame.state))
+                        let candidate = FieldProbe(point: event.location, projection: projection, state: frame.state)
+                        studio.pin(candidate, owner: probeOwner)
                     })
                     .accessibilityLabel("Tracking preview")
                     .accessibilityValue("\(frame.state.trackingState.label), \(studio.targetLabel)")

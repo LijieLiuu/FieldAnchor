@@ -121,7 +121,10 @@ final class AppModel {
     var hasVisibleWindow: Bool { windows.values.contains(true) }
     @ObservationIgnored private var previousTime: Double?
     @ObservationIgnored private var nextPin = 0
-    @ObservationIgnored private var lastIdentity: UUID?
+    // One token per displayed reference. Removal and re-addition can reuse
+    // an anchor UUID, even when both arrive between two display ticks.
+    private(set) var probeOwner = UUID()
+    @ObservationIgnored private var displayedAnchor: UUID?
     @ObservationIgnored private var needsLiveFit = false
     @ObservationIgnored private var fittedLiveCamera: StageCamera?
 
@@ -692,32 +695,52 @@ final class AppModel {
         }
     }
 
-    func pin(_ candidate: FieldProbe?) {
+    // Check the latest pose only at mutation time. Binding the inspector to
+    // live would invalidate it at sensor rate. Newer same-anchor poses are fine.
+    private func acceptsProbeInput(_ owner: UUID?) -> Bool {
+        guard !suspended else { return false }
+        if let owner, owner != probeOwner || !options.showSection { return false }
+        guard !isReplay else { return true }
+        guard let displayedAnchor, displayedAnchor == live.filter.activeID else { return false }
+        return live.sample(at: CACurrentMediaTime(), relative: false).state.trackingState == .tracked
+    }
+
+    func pin(_ candidate: FieldProbe?, owner: UUID? = nil) {
+        guard acceptsProbeInput(owner) else { return }
         guard frame.state.trackingState == .tracked, let candidate else {
             probeHint = "Choose a tracked point inside the section and away from the center."
             return
         }
-        setProbe(candidate, at: options.probes.count < 2 ? options.probes.count : nextPin)
+        storeProbe(candidate, at: options.probes.count < 2 ? options.probes.count : nextPin)
     }
 
     /// A precise placement keeps the other pin unchanged. The next tap moves
     /// the opposite pin just as it would after two successive pointer taps.
-    func setProbe(_ candidate: FieldProbe, at index: Int) {
-        guard frame.state.trackingState == .tracked, (0...1).contains(index),
-              index <= options.probes.count else { return }
+    @discardableResult
+    func setProbe(_ candidate: FieldProbe, at index: Int, owner: UUID? = nil) -> Bool {
+        guard acceptsProbeInput(owner), frame.state.trackingState == .tracked,
+              (0...1).contains(index), index <= options.probes.count else { return false }
+        storeProbe(candidate, at: index)
+        return true
+    }
+
+    private func storeProbe(_ candidate: FieldProbe, at index: Int) {
         probeHint = nil
         if index == options.probes.count { options.probes.append(candidate) }
         else { options.probes[index] = candidate }
         nextPin = 1 - index
     }
 
-    func placeExampleProbes() {
-        guard options.showSection, options.probes.isEmpty, frame.state.trackingState == .tracked else { return }
-        pin(FieldProbe([0.8, 0, 0]))
-        pin(FieldProbe([0, 0.8, 0]))
+    func placeExampleProbes(owner: UUID? = nil) {
+        guard options.showSection, options.probes.isEmpty, acceptsProbeInput(owner),
+              frame.state.trackingState == .tracked, let a = FieldProbe([0.8, 0, 0]),
+              let b = FieldProbe([0, 0.8, 0]) else { return }
+        storeProbe(a, at: 0)
+        storeProbe(b, at: 1)
     }
 
-    func clearProbes() {
+    func clearProbes(owner: UUID? = nil) {
+        guard owner == nil || owner == probeOwner else { return }
         let refit = isReplay && !options.showSection && !options.probes.isEmpty && camera == fittedCameras[true]
         options.probes = []
         nextPin = 0
@@ -814,9 +837,9 @@ final class AppModel {
         }
         diagnostics.record(live.decision, at: timestamp, receivedAt: receivedAt,
                            perceivedOffsetMM: perceivedOffsetMM)
-        if lastIdentity != live.filter.activeID {
-            lastIdentity = live.filter.activeID
-            needsLiveFit = isHardware && lastIdentity != nil
+        if previousFilter.activeID != live.filter.activeID || live.decision == .acquired {
+            displayedAnchor = nil
+            needsLiveFit = isHardware && live.filter.activeID != nil
             fittedLiveCamera = nil
             clearProbes()
             // A new anchor can still refer to the same trained object.
@@ -833,7 +856,8 @@ final class AppModel {
         diagnostics = LiveDiagnostics()
         metrics = .init()
         live.clearSource(at: CACurrentMediaTime(), parameters: parameters, interruption: interruption)
-        lastIdentity = nil
+        displayedAnchor = nil
+        probeOwner = UUID()
         needsLiveFit = false
         fittedLiveCamera = nil
         if isHardware { display?.paused = true }
@@ -876,6 +900,10 @@ final class AppModel {
             guard force || live.count != 0 || frame.state.trackingState != .notSeen else { return }
             if !force && idle && live.count == frame.index && now - frame.time < 0.1 { return }
             frame = live.sample(at: now, relative: isHardware)
+            if displayedAnchor == nil, let id = live.filter.activeID {
+                probeOwner = UUID()
+                displayedAnchor = id
+            }
             fitLivePreviewIfNeeded()
             if let published = diagnostics.sample(frame) { metrics = published }
             // Provider events and Show box can wake the display. Let the

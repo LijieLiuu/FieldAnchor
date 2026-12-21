@@ -421,17 +421,18 @@ private struct Probes: View {
     let studio: AppModel
     var body: some View {
         let samples = studio.options.probes
+        let owner = studio.probeOwner
         VStack(alignment: .leading, spacing: 8) {
             HStack {
                 SectionTitle("Dipole probes")
                 Spacer()
                 if samples.isEmpty {
-                    Button("Example pair") { studio.placeExampleProbes() }
+                    Button("Example pair") { studio.placeExampleProbes(owner: owner) }
                         .disabled(studio.frame.state.trackingState != .tracked)
                         .buttonStyle(StudioButton(compact: true))
                         .accessibilityHint("Compare the field along and perpendicular to the axis at the same radius.")
                 } else {
-                    Button("Clear") { studio.clearProbes() }.buttonStyle(StudioButton(compact: true))
+                    Button("Clear") { studio.clearProbes(owner: owner) }.buttonStyle(StudioButton(compact: true))
                 }
             }
             Text("Modeled magnitude in relative units").font(StudioTheme.small).foregroundStyle(StudioTheme.muted)
@@ -452,8 +453,7 @@ private struct Probes: View {
                     .font(StudioTheme.mono)
             }
             if studio.options.showSection {
-                ProbeEditor(studio: studio)
-                    .id(studio.isReplay ? studio.takeID : studio.live.filter.activeID)
+                ProbeEditor(studio: studio, owner: owner).id(owner)
             }
             if !samples.isEmpty { registration(samples) }
         }
@@ -504,6 +504,7 @@ private struct Probes: View {
 /// and lets a keyboard or VoiceOver user reproduce the same measurement.
 private struct ProbeEditor: View {
     let studio: AppModel
+    let owner: UUID
     @State private var expanded = false
     @State private var slot = 0
     @State private var x = ""
@@ -544,8 +545,7 @@ private struct ProbeEditor: View {
                     }
                 }.font(StudioTheme.small).foregroundStyle(tracked && candidate != nil ? StudioTheme.muted : StudioTheme.amber)
                 Button {
-                    guard let candidate else { return }
-                    studio.setProbe(candidate, at: slot)
+                    guard let candidate, studio.setProbe(candidate, at: slot, owner: owner) else { return }
                     expanded = false
                 } label: {
                     Text(slot == 0 ? "Set probe A" : "Set probe B").frame(maxWidth: .infinity)

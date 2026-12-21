@@ -473,6 +473,7 @@ private struct SpaceControls: View {
                     .foregroundStyle(StudioTheme.amber)
             }
             if studio.options.showSection || (studio.analytic && !studio.options.probes.isEmpty) {
+                let owner = studio.probeOwner
                 HStack(spacing: 16) {
                     if studio.options.showSection {
                         VStack(alignment: .leading, spacing: 2) {
@@ -499,10 +500,10 @@ private struct SpaceControls: View {
                             .monospacedDigit()
                     }
                     if studio.options.probes.isEmpty {
-                        Button("Example pair") { studio.placeExampleProbes() }
+                        Button("Example pair") { studio.placeExampleProbes(owner: owner) }
                             .disabled(studio.frame.state.trackingState != .tracked)
                     } else {
-                        Button("Clear") { studio.clearProbes() }
+                        Button("Clear") { studio.clearProbes(owner: owner) }
                     }
                 }
             }

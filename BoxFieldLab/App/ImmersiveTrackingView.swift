@@ -27,6 +27,7 @@ struct ImmersiveTrackingView: View {
     @ViewBuilder private var scene: some View {
         let renderer = studio.renderer
         let owner = id
+        let probeOwner = studio.probeOwner
         let needsAsset = studio.space == .open && studio.hasVisibleWindow &&
             studio.options.showField && !studio.analytic && !studio.options.showSection
         RealityView { [weak studio] content, attachments in
@@ -108,7 +109,7 @@ struct ImmersiveTrackingView: View {
                     // Convert once to the section's unit space, including parent scale and rotation.
                     let p = value.convert(value.location3D, from: .local, to: renderer.section)
                     guard abs(p.z) <= 0.025 else { return }
-                    studio.pin(FieldProbe([p.x, p.y, 0]))
+                    studio.pin(FieldProbe([p.x, p.y, 0]), owner: probeOwner)
                 }
         )
         .onDisappear {
