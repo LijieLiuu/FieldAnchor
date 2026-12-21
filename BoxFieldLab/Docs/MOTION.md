@@ -121,6 +121,8 @@ bash Tools/verify-tracking.sh "$FR1_DIR" "$DATA_DIR" "$run/results"
 python3 Tools/audit-results.py --compare-tracking "$run/results"
 ```
 
+Append `--trace` to the `verify-tracking.sh` command to compare every nominal estimate with a second instance restricted to the samples available at that instant. See [Trace Inspector](FUSION_TRACE.md) for the stricter clock check, exact table comparisons and offline viewer.
+
 On this M2 Pro with Apple Swift 6.4.4 and Python 3.9.6, the end-to-end run took 146.2 seconds. All 15 CSVs also matched the published files byte for byte. The audit compares numerical fields, identifiers and row sets, including failures and sparse cases. It checks **1,794 synthetic** and **9,872 measured-trajectory or inertial** summary rows. Many rows reuse observations and trajectories. They do not provide 11,666 independent trials. A different compiler or math library can change the least significant saved digits. Check the first discrepancy before comparing aggregate scores. The exact-field check covers the stated tables only. Runtime and graphics experiments have separate protocols.
 
 ## Reproduction details
