@@ -3,6 +3,23 @@ import Testing
 
 @Suite("Discontinuous provider clocks")
 struct SensorClockRecoveryTests {
+    @Test(arguments: [0.151, 0.25, 1, 3, 20, 29, 30])
+    func aRejectedFirstTimestampCannotPoisonTheNextEpoch(future: Double) throws {
+        for epoch in [1.0, 501, 1_001] {
+            var clock = SensorClock()
+            #expect(clock.time(sensor: 501 + future, received: 501) == nil)
+            #expect(clock.offset == nil && !clock.needsRestart && !clock.didRealign)
+            for i in 1...90 {
+                let dt = Double(i) / 90
+                let accepted = clock.time(sensor: epoch + dt, received: 501 + dt)
+                let t = try #require(accepted)
+                #expect(abs(t - (501 + dt)) < 1e-9)
+                #expect(clock.mappedEpoch == (epoch != 501))
+                #expect(!clock.didRealign && !clock.needsRestart)
+            }
+        }
+    }
+
     @Test func aRollbackRequiresAFreshStreamAndNeverRestampsTheConflictingPoses() throws {
         var clock = SensorClock()
         var live = LiveTracking(parameters: .defaults)

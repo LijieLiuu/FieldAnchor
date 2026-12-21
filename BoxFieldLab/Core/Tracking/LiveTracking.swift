@@ -29,8 +29,11 @@ struct SensorClock: Sendable {
         didRealign = false
         let difference = received - sensor
         guard difference.isFinite, !needsRestart else { return nil }
-        if offset == nil { offset = abs(difference) > Self.epochDistance ? difference : 0 }
-        let mapped = sensor + (offset ?? 0)
+        // Never let a rejected first packet commit an epoch. In particular
+        // a small future timestamp must not lock a later relative stream
+        // into the host time base before a single valid report has arrived.
+        let candidate = abs(difference) > Self.epochDistance ? difference : 0
+        let mapped = sensor + (offset ?? candidate)
         guard mapped.isFinite else { return nil }
         let rollback = sensor < newestSensor - Self.epochDistance && mapped < received - Self.epochDistance
         // A jump to another inferred epoch requires a new subscription.
@@ -44,16 +47,15 @@ struct SensorClock: Sendable {
             // A late first delivery can bias an inferred offset. Require the
             // same evidence of sustained progress as a full provider restart.
             // A burst of distinct updates must not retime a good segment.
-            let candidate = abs(difference) > Self.epochDistance ? difference : 0
             guard mappedEpoch, sensor + candidate <= received + 0.15 else {
                 suspect = nil
                 return nil
             }
             let transition: Transition = candidate == 0 ? .shared : .realign
             guard confirmed(transition, sensor: sensor, received: received) else { return nil }
-            offset = candidate
             didRealign = true
         }
+        if offset == nil || didRealign { offset = candidate }
         suspect = nil
         newestSensor = didRealign ? sensor : max(sensor, newestSensor)
         return sensor + (offset ?? 0)
