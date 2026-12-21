@@ -70,7 +70,7 @@ struct ChallengePainter {
             painter.draw(backdrop: backdrop)
         }
     }
-    func drawCaptions(take: SpatialTake) { preconditionFailure("Stereo study only") }
+    func drawCaptions(take: SpatialTake, onExportBitmap: Bool = false) { preconditionFailure("Stereo study only") }
 }
 
 @main enum StereoChallenge {

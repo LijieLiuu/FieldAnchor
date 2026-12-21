@@ -182,6 +182,12 @@ struct StagePainter {
     }
 
     private func prepareContext() {
+        // The stage is one opaque surface. Don't fade or shadow each primitive
+        // independently on a direct draw and just the bitmap on a cache hit.
+        // Keep the caller's transform and clip. draw() restores its state.
+        context.setAlpha(1)
+        context.setBlendMode(.normal)
+        context.setShadow(offset: .zero, blur: 0, color: nil)
         context.clip(to: CGRect(origin: .zero, size: size))
         context.setLineCap(.round)
         context.setLineJoin(.round)
@@ -274,7 +280,7 @@ struct StagePainter {
 
     private static func vignette(in context: CGContext, size: CGSize) {
         context.setFillColor(pigment(0x07101D))
-        context.fill(CGRect(origin: .zero, size: size))
+        pathRasterizer.withLock { _ in context.fill(CGRect(origin: .zero, size: size)) }
         glow(in: context, CGPoint(x: size.width * 0.5, y: size.height * 0.6), radius: size.width * 0.68,
              color: pigment(0x174052, 0.92), aspect: 0.74)
     }
@@ -495,7 +501,8 @@ struct StagePainter {
         }
     }
 
-    private func text(_ value: String, at point: CGPoint, size: CGFloat, color: CGColor, bold: Bool = false) {
+    private func text(_ value: String, at point: CGPoint, size: CGFloat, color: CGColor,
+                      bold: Bool = false, exportCaption: Bool = false) {
         let font = CTFontCreateWithName((bold ? "HelveticaNeue-Bold" : "HelveticaNeue-Medium") as CFString,
                                         size * unit, nil)
         let line = CTLineCreateWithAttributedString(NSAttributedString(string: value, attributes: [
@@ -507,16 +514,25 @@ struct StagePainter {
         context.translateBy(x: point.x, y: point.y)
         context.scaleBy(x: 1, y: -1)
         context.textPosition = .zero
-        Self.pathRasterizer.withLock { _ in CTLineDraw(line, context) }
+        // Opaque ink alone is insufficient. An inherited alpha or blend mode
+        // can still mix colors on other bitmaps. Only the writer owns a new
+        // context with default blending. Keep all probe labels synchronized.
+        if exportCaption && color.alpha == 1 {
+            CTLineDraw(line, context)
+        } else {
+            Self.pathRasterizer.withLock { _ in CTLineDraw(line, context) }
+        }
         context.restoreGState()
     }
 
-    func drawCaptions(take: SpatialTake) {
+    /// Only opt in on a writer-owned bitmap with unit alpha and normal blending.
+    func drawCaptions(take: SpatialTake, onExportBitmap: Bool = false) {
         let state = frame.state.trackingState
         let title = take.source == .synthetic ? "SYNTHETIC   /   \(take.kind.label.uppercased())" :
             "RECORDED POSES   /   \(take.kind.label.uppercased())"
         func label(_ string: String, x: CGFloat, y: CGFloat, size: CGFloat, color: UInt32, bold: Bool = false) {
-            text(string, at: CGPoint(x: x * unit, y: y * unit), size: size, color: ink(color), bold: bold)
+            text(string, at: CGPoint(x: x * unit, y: y * unit), size: size, color: ink(color),
+                 bold: bold, exportCaption: onExportBitmap)
         }
         label("FieldAnchor", x: 30, y: 43, size: 23, color: 0xF5F9FF, bold: true)
         label(title, x: 30, y: 65, size: 11, color: 0x95B7C8)

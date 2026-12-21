@@ -89,7 +89,10 @@ struct StageDrawingTests {
                     let painter = StagePainter(context, size: size, camera: camera, eye: eye, frame: frame,
                                                parameters: replay.parameters, options: options)
                     painter.draw(backdrop: cache, scale: scale)
-                    if eye == .center { painter.drawCaptions(take: replay.take) }
+                    if eye == .center {
+                        // Compare serialized captions to the movie writer's fast path.
+                        painter.drawCaptions(take: replay.take, onExportBitmap: cache != nil)
+                    }
                     context.flush()
                 }
                 draw(direct, nil)
@@ -181,6 +184,55 @@ struct StageDrawingTests {
                 try requireSamePixels(direct, reused, "frame \(i), \(eye), \(scale)×, flipped \(flipped)")
             }
         }
+    }
+
+    enum InheritedState: CaseIterable, Sendable {
+        case faded, shadow, blend
+
+        func apply(to target: CGContext) {
+            switch self {
+            case .faded:
+                target.setAlpha(0.6)
+            case .shadow:
+                target.setShadow(offset: CGSize(width: 3, height: 2), blur: 1,
+                                 color: CGColor(srgbRed: 1, green: 0, blue: 0, alpha: 0.75))
+            case .blend:
+                target.setBlendMode(.sourceAtop)
+            }
+        }
+    }
+
+    @Test(arguments: InheritedState.allCases, [false, true])
+    func opaqueStageRestoresItsCallersState(_ state: InheritedState, cached: Bool) throws {
+        let replay = PreparedReplay(try TrackingScenario.phoneLift.makeTake())
+        let frame = replay.sample(at: 5)
+        let probe = try #require(FieldProbe([0.4, 0.6, 0]))
+        func painter(_ cg: CGContext) -> StagePainter {
+            StagePainter(cg, size: size, camera: StageCamera(preview: replay), eye: .right, frame: frame,
+                         parameters: replay.parameters, options: StageOptions(probes: [probe]))
+        }
+        let control = try surface(scale: 2, flipped: true)
+        let actual = try surface(scale: 2, flipped: true)
+        let cache = cached ? StagePainter.Backdrop() : nil
+        if let cache {
+            _ = cache.layer(for: painter(actual), scale: 2)
+            try #require(cache.layer(for: painter(actual), scale: 2) != nil)
+        }
+        let description = "\(state), cached \(cached)"
+        painter(control).draw()
+        state.apply(to: actual)
+        painter(actual).draw(backdrop: cache, scale: 2)
+        control.flush()
+        actual.flush()
+        try requireSamePixels(control, actual, "Opaque stage, \(description)")
+
+        // Subsequent drawing by the caller must still see its original state.
+        state.apply(to: control)
+        painter(control).drawCaptions(take: replay.take)
+        painter(actual).drawCaptions(take: replay.take)
+        control.flush()
+        actual.flush()
+        try requireSamePixels(control, actual, "Restored state, \(description)")
     }
 
     @Test func invalidatesOnProjectionAndScaleChanges() throws {

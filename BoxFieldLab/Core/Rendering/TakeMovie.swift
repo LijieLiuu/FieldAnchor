@@ -258,7 +258,7 @@ struct TakeMovie: Sendable {
                                         options: .init(showReference: annotated, showRaw: annotated))
             renderer.draw(backdrop: backdrop)
             // Keep stereo footage free of flat HUD graphics at infinity.
-            if annotated { renderer.drawCaptions(take: replay.take) }
+            if annotated { renderer.drawCaptions(take: replay.take, onExportBitmap: true) }
         }
         return CVReadOnlyPixelBuffer(buffer)
     }
