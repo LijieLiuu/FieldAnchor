@@ -25,7 +25,8 @@ bash Tools/motion-stress.sh 29 --sparse > "$out/sparse.csv"
 bash Tools/motion-stress.sh 29 --sparse --attachment > "$out/attachment-sparse.csv"
 bash Tools/renderer-benchmark.sh > "$out/renderer.csv"
 xcrun swift -swift-version 6 -O Tools/ReferenceStudy.swift > "$out/reference.csv"
-bash Tools/preview-benchmark.sh > "$out/preview.csv"
+bash Tools/preview-benchmark.sh > "$out/preview-motion.csv"
+bash Tools/preview-benchmark.sh --compare > "$out/preview-compare.csv"
 bash Tools/retune-benchmark.sh > "$out/retune.csv"
 bash Tools/recording-review.sh > "$out/recording-review.csv"
 python3 Tools/audit-results.py
@@ -178,7 +179,7 @@ The filter costs more per observation. Median time over twelve batches of 10,000
 
 ### Responsiveness during edits
 
-The newer experiments measure different costs. Each uses optimized code on the same Mac. A deadline probe queues a timer due 1 ms later on the main actor. Its lateness includes wake-up scheduling overhead. It is a way to detect blocked work, not a measure of photon latency.
+The newer experiments measure different costs. Each uses optimized code on the same Mac. A detached task targets a deadline 1 ms after scheduling and returns to the main actor. Reported lateness includes task startup, wake-up scheduling and executor contention. Its minimum is zero. It measures responsiveness under this load. It cannot measure motion-to-photon latency.
 
 | Workload | Original | Revised | Scope |
 |---|---:|---:|---|
@@ -189,9 +190,11 @@ The newer experiments measure different costs. Each uses optimized code on the s
 | Same review, deadline probe | 5.692 ms | 1.061 ms | P95 lateness, idle 1.068 ms |
 | Review two events over 34 ms | 15.8 µs | 51.2 µs | Median completion, overhead dominates |
 
-[Retuning](Measurements/retune.csv) compares synchronous and queued paths in the same process over 40 trials per case. The first row's queued request and final installation took median 1.73 and 4.58 µs. The previous replay remains coherent until its replacement is ready. One pending selection replaces obsolete requests. A new take cancels that work. [Recording review](Measurements/recording-review.csv) uses the same principle to move preparation off the main actor. The [separate install study](Measurements/install-compare.csv) compares preparation and installation under different conditions. Do not add these medians. Large analysis timelines divide into at most four ordered slices with at least 2,048 ticks per worker before merging.
+[Retuning](Measurements/retune.csv) compares synchronous and queued paths in the same process over 40 trials per case. The first row's request took a median 1.73 µs. The span between the parameter and pending-state observation callbacks was 4.58 µs. That interval covers publication within the model and excludes the subsequent UI redraw. The first return from a live edit to a hidden, differently tuned file still rebuilds synchronously. The median was 7.344 ms and P95 was 7.414 ms on the same fixture. Preparing that hidden take during live tracking would spend work even when the user never returns. The previous replay remains coherent until its replacement is ready. One pending selection replaces obsolete requests. A new take cancels that work. [Recording review](Measurements/recording-review.csv) uses the same principle to move preparation off the main actor. The [separate historical install study](Measurements/install-compare.csv) compared preparation and installation under different conditions. Its variant labels lack commit IDs. Do not add these medians. Large analysis timelines divide into at most four ordered slices with at least 2,048 ticks per worker before merging.
 
-**Moving the camera.** A grid bitmap is worth generating only if the projection will be used again. Reuse the static backdrop while the camera changes, then cache the grid after the projection stabilizes. Limit a layer to 16 MiB. The [paired comparison](Measurements/preview-compare.csv) alternated order over 120 frames in each of nine cases. All 1,080 old and new RGBA bitmaps agreed byte for byte. The figures include a Core Graphics flush. The old path already cached fixed views.
+**Keep the workload fixed.** The review benchmark used to start a synthetic recording at a random fraction of a host microsecond. Merely varying this fraction changed how many event times coincided with the display grid. A 301-event take produced 1,201, 1,221 or 1,301 waveform points in a 120-phase check. The [fixture](../../Tools/RecordingReviewBenchmark.swift) now rounds the start and each elapsed offset before delivery. It independently checks each arrival, the 17 ms simulated lag and the expected 6, 1,201, 5,402 and 21,781 waveform points before measuring. It does not alter the live clock.
+
+**Moving the camera.** A grid bitmap is worth generating only if the projection will be used again. Reuse the static backdrop while the camera changes, then cache the grid after the projection stabilizes. Limit a layer to 16 MiB. The [paired comparison](Measurements/preview-compare.csv) alternated order over 120 frames in each of nine cases. All 1,080 pairs of 32-bit bitmaps agreed byte for byte. The `--compare` mode uses the painter at `8a7893c` and the checkout’s painter in one process with identical frame data. The stored comparison used the revised cache at `dfef23d`. A fresh run measured 15.70 → 7.64 ms for orbit and 5.99 → 6.00 ms for fixed. The figures include a Core Graphics flush. The old path already cached fixed views.
 
 | Camera at 1,632 × 1,032 | Median old → new (ms) | P95 old → new (ms) |
 |---|---:|---:|
@@ -200,7 +203,7 @@ The newer experiments measure different costs. Each uses optimized code on the s
 | Move every fourth frame | 7.17 → 7.07 | 16.82 → 7.93 |
 | Fixed | 5.98 → 6.01 | 6.75 → 6.66 |
 
-The repeatable [preview tool](../../Tools/PreviewBenchmark.swift) uses direct drawing as the control. Its [measurements](Measurements/preview-motion.csv) are a different comparison. In an additional [offscreen SwiftUI window test](Measurements/preview-window.csv), recording and replaying the complete view at width 1,190 took a median 122.03 → 113.12 ms. Rendering through the window's color pipeline differed by up to two levels per channel. Treat this as a separate integration check. It does not establish interactive FPS.
+In its default mode the [preview tool](../../Tools/PreviewBenchmark.swift) compares 960 direct and cached bitmap pairs. Its [measurements](Measurements/preview-motion.csv) answer a different question. A separate, one-off [offscreen SwiftUI window check](Measurements/preview-window.csv) enabled or disabled the color-profile-aware backdrop in the same build. Each width used 48 pairs after four warm-ups. At 1,190 × 870 points, seeking, layout and display took 44.02 → 44.49 ms median. Including `NSHostingView.cacheDisplay` gave 122.03 → 113.12 ms. The peak change per bitmap byte was two levels. Treat this as an integration check. It does not establish interactive FPS.
 
 [Mask lifecycle](OCCLUSION.md), [streaming decode](STEREO_LAB.md), [spatial photo review](PHOTO_COST.md) and [reference geometry](REFERENCE_GEOMETRY.md) report workload-specific CPU and memory findings. The [release checks](REVIEW.md#release-checks) exercise the whole export path.
 
@@ -223,7 +226,7 @@ A first implementation copied and reconfigured every checkpoint, adding about 0.
 
 An [intermediate build](https://github.com/LijieLiuu/FieldAnchor/blob/e29fd582184f6391c0277f50fa056978c1f15dc0/BoxFieldLab/Docs/Measurements/studio.csv) sped up display edits, but auto-framing added about 2% to a full synthetic phone preset edit. Profiling identified repeated independent statistics over the same immutable samples. Each statistic sorts values before accumulating. Keeping the existing summation order preserves its floating-point behavior.
 
-In a separate comparison of the same model with sequential, four-group and eleven-way statistics, we ran the three optimized binaries in both orders after warmup. The full synthetic phone edit took 11.866, 9.466 and 9.370 ms respectively. Over the complete benchmark process, user plus system CPU time increased by 2.4% with four groups and 6.7% with eleven. We chose four. Headset power requires separate measurements. Below 2,048 display samples the same computations run inline. No extra work is scheduled during live tracking.
+In a separate comparison of the same model with sequential, four-group and eleven-way statistics, we ran the three optimized binaries in both orders after warmup. The full synthetic phone edit took 11.866, 9.466 and 9.370 ms respectively. Over the complete benchmark process, user plus system CPU time increased by 2.4% with four groups and 6.7% with eleven. We chose four. Headset power requires separate measurements. Below 2,048 display samples the statistics run inline. A short take with many events can still have enough merged timeline ticks to parallelize sampling. No extra work is scheduled during live tracking.
 
 Across 540 generated reports the four-group variant reproduced all summary, waveform and marker comparisons from the sequential implementation, covering 628,036 grid points and 1,068,368 waveform points. The [cutoff test](../../Tests/FieldAnchorTests/AnalysisConcurrencyTests.swift) independently calculates all 11 distributions for 2,047, 2,048 and 2,049 samples. A separate ThreadSanitizer run of 88 concurrent analyses reported no race in that workload.
 

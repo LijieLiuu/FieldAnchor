@@ -25,15 +25,26 @@ import simd
         send(0, at: CACurrentMediaTime())
         model.startRecording()
         precondition(model.live.armed)
-        let start = CACurrentMediaTime() + 0.1
+        // Fix the synthetic clock phase. A fractional host start can move an
+        // arrival off the 90 Hz score grid and change the amount of work.
+        let start = ((CACurrentMediaTime() + 0.1) * 1e6).rounded() / 1e6
         for i in 0..<count {
             let t = seconds * Double(i) / Double(count - 1)
-            send(t, at: start + t)
+            // Preserve the analytic pose and the recorder's start + 60 deadline.
+            send(t, at: start + (t * 1e6).rounded() / 1e6)
         }
         model.stopRecording()
         guard let recording = model.live.recording, recording.frames.count == count,
               recording.timing == .provider, recording.duration == seconds else {
             preconditionFailure("Fixture capture did not preserve its timing")
+        }
+        // Check every tick independently with integer round-to-nearest.
+        let durationUs = Int((seconds * 1e6).rounded())
+        let intervals = count - 1
+        for (i, frame) in recording.frames.enumerated() {
+            let expected = (i * durationUs + intervals / 2) / intervals
+            precondition(frame.timeUs == expected && frame.deliveryOffsetUs == 17_000,
+                         "Unexpected arrival or sensor time at event \(i)")
         }
         return recording
     }
@@ -49,11 +60,12 @@ import simd
         }
     }
 
-    private static func measure(_ label: String, count: Int, seconds: Double) async {
+    private static func measure(_ label: String, count: Int, seconds: Double, waveformPoints: Int) async {
         let model = AppModel(), owner = StudioFiles()
         defer { model.disappear() }
         let take = capture(model, count: count, seconds: seconds)
         let replay = PreparedReplay(take), reference = ReplayAnalysis(replay)
+        precondition(reference.waveform.count == waveformPoints, "Unexpected waveform length for \(label)")
         let camera = StageCamera(preview: replay)
         var samples: [String: [UInt64]] = [:]
         for i in -warmups..<trials {
@@ -103,9 +115,9 @@ import simd
 
     static func main() async {
         print("fixture,events,seconds,phase,trials,median_us,p95_us,max_us,waveform_points")
-        await measure("short", count: 2, seconds: 0.034)
-        await measure("typical", count: 301, seconds: 10)
-        await measure("sparse", count: 2, seconds: 60)
-        await measure("full", count: SpatialTake.maximumFrameCount, seconds: 60)
+        await measure("short", count: 2, seconds: 0.034, waveformPoints: 6)
+        await measure("typical", count: 301, seconds: 10, waveformPoints: 1_201)
+        await measure("sparse", count: 2, seconds: 60, waveformPoints: 5_402)
+        await measure("full", count: SpatialTake.maximumFrameCount, seconds: 60, waveformPoints: 21_781)
     }
 }
