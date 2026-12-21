@@ -14,7 +14,7 @@ The [supplied 14 Mb/s target encode](Media/Solar-Lunar.mov) needs no movie encod
 
 - **visionOS 26 or later.** The Xcode app bundles the clip. Choose **? → Solar & Lunar**. It opens at **Timing → Peak**.
 - **macOS 26 or later.** With Xcode selected, run `swift run -c release FieldAnchor` from the repository root. Choose **Open** and select `BoxFieldLab/Docs/Media/Solar-Lunar.mov`, then **Timing → Peak**.
-- **Optional Mac bundle.** With stereo decoding available, use the commands below. The script verifies the staged movie before signing. Choose **Demo → Solar & Lunar Timing** (⌘6) to open at the peak.
+- **Optional Mac bundle.** With stereo decoding available, use the commands below. The script verifies the staged movie before signing. For the exact supplied movie it also copies the corresponding separate HEIC, available through **Demo → Pair 121 Photo** (⌘7). Choose **Demo → Solar & Lunar Timing** (⌘6) to open at the peak.
 
 ```sh
 lab=$(mktemp -d)
@@ -29,6 +29,12 @@ open "$lab/FieldAnchor.app"
 3. Scrub back to the first two seconds, where the pictures agree. Step across the rate change. Choose **Play**, then **Pause and inspect** to return to the indexed picture at the player's time. **Peak** restores the comparison. **Done** returns to the existing studio. A second visionOS window can independently advance the shared replay.
 
 ![FieldAnchor Timing comparing the true presentation timestamp with the frame selected at 30 Hz](Images/Timing.png)
+
+### Read one picture without its timestamp
+
+At Peak, choose **Read dials**. The pins in the later picture repeat at **66 and 136**. Select **Use rays** to compare the lunar compass. It favors **136**. Both pictures match their own declared timestamps, even though the nominal-rate lookup selected the wrong picture. [Read the method and its three off-grid errors](PICTURE_TIME.md). This check is specific to the supplied calibration pattern. Its results never drive AVPlayer.
+
+If a read is interrupted, **Retry** repeats the same selection using the original file grant. A changed file needs to be reopened. Closing the inspector or selecting a different pair invalidates outstanding work.
 
 ### Freeze and compare pair 121
 

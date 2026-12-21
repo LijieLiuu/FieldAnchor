@@ -4,6 +4,8 @@ At 4.500 s in [Solar & Lunar](STEREO_LAB.md), **Matches → Freeze** encodes pai
 
 ![Original movie, HEIC and 16 times absolute error at the largest channel change](Images/Freeze.png)
 
+The Xcode target and the Mac app built with the published lab movie include **? → Pair 121 photo**. This opens the saved standard HEIC with the usual import validation. It does not replace the active take. The flat inspector can still compare the eyes if the device supports stereo HEIC decoding but only the base layer of the movie. Its camera is external to the FieldAnchor replay, so metric depth and immersive presentation stay unavailable for this file.
+
 ## Rehearse in a minute
 
 1. Open [the supplied calibration movie](Media/Solar-Lunar.mov). Choose **Timing → Peak → Matches → Freeze** on a machine with stereo decoding and a HEIC encoder. The frame number is one-based. PTS is the presentation timestamp of that sample.

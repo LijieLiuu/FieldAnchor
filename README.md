@@ -2,7 +2,7 @@
 
 FieldAnchor attaches an ideal dipole field to a tracked object. Use the same motion on Mac and visionOS to ask two questions. **Where should the attachment be now? Which stereo picture actually belongs there?** The app pairs an ARKit and RealityKit tracking scene with a SwiftUI replay editor, an AVFoundation media pipeline and a stereo inspector.
 
-[Watch the 1:42 showcase](BoxFieldLab/Docs/Media/FieldAnchor-Studio.webm) · [Scene guide and live demo](BoxFieldLab/Docs/SHOWCASE.md) · [Engineering review](BoxFieldLab/Docs/REVIEW.md)
+[Watch the two-minute showcase](BoxFieldLab/Docs/Media/FieldAnchor-Studio.webm) · [Scene guide and live demo](BoxFieldLab/Docs/SHOWCASE.md) · [Engineering review](BoxFieldLab/Docs/REVIEW.md)
 
 ![Two decoded pictures and their times in the FieldAnchor inspector](BoxFieldLab/Docs/Images/Timing.png)
 
@@ -10,16 +10,19 @@ FieldAnchor attaches an ideal dipole field to a tracked object. Use the same mot
 
 ### Start with the timing demo
 
-For the offline film, open [Watch.html](BoxFieldLab/Docs/Media/Watch.html) from a local checkout. It has 17 chapter controls and a text guide. GitHub displays the source of the HTML page.
+For the offline film, open [Watch.html](BoxFieldLab/Docs/Media/Watch.html) from a local checkout. Choose any of 20 scenes, use **Hold final frame** to read the measurement, or follow the text guide. GitHub displays the source of the HTML page.
 
 - **Mac, macOS 26+.** From the repository root run `swift run -c release FieldAnchor`, then **Open** [Solar-Lunar.mov](BoxFieldLab/Docs/Media/Solar-Lunar.mov) from `BoxFieldLab/Docs/Media`. Choose **Timing → Peak**. No encoder or sample download is needed.
 - **visionOS 26+.** Run the Xcode target. To see playback alongside the inspector, choose **? → Open another window** first, where available. Then choose **? → Solar & Lunar** in one window. The built-in movie opens at its peak offset.
 
 1. Step a pair, then choose **Peak**. Both pictures show one camera at different times. A base-view decoder still supports this comparison. It cannot establish eye identity.
-2. With stereo decoding, choose **Matches** to see two eyes at one time. With HEIC encoding available, choose **Freeze** to review a spatial photo of that pair. Switch between **Movie**, **HEIC** and **Difference**, then compare **Max detail**. **Save HEIC** uses the bytes you reviewed. [See how conversion is measured](BoxFieldLab/Docs/STILLS.md).
-3. Choose **Back** to return to the movie without saving. If you used **Save HEIC**, reopen the movie after the save dialog. Play, pause and check the exact interval. The movie has its own preview player and leaves the replay controls independent.
+2. Select **Read dials**. The pins in the second picture fit two different times. Choose **Use rays**. The compass selects **pair 136** without giving the reader a timestamp. [What fooled the check](BoxFieldLab/Docs/PICTURE_TIME.md).
+3. With stereo decoding, choose **Matches** to see two eyes at one time. With HEIC encoding available, choose **Freeze** to review a spatial photo of that pair. Switch between **Movie**, **HEIC** and **Difference**, then compare **Max detail**. **Save HEIC** uses the bytes you reviewed. [See how conversion is measured](BoxFieldLab/Docs/STILLS.md).
+4. Choose **Back** to return to the movie without saving. If you used **Save HEIC**, reopen the movie after the save dialog. Play, pause and check the exact interval. The movie has its own preview player and leaves the replay controls independent.
 
-To give the Mac app the same built-in clip and **Demo → Solar & Lunar Timing** (⌘6), build a local bundle on a Mac with stereo decoding. To regenerate the movie from its Metal scene, use [the lab instructions](BoxFieldLab/Docs/STEREO_LAB.md) with both stereo encode and decode available.
+**2D only?** Close the movie and choose **? → Pair 121 photo** in the visionOS app. This loads a separate [saved HEIC](BoxFieldLab/Docs/Media/Solar-Lunar-121.heic) showing both views from the original movie. It has no timeline. With a source checkout, use **Open** on the same file.
+
+To give the Mac app **Demo → Solar & Lunar Timing** (⌘6) and **Pair 121 Photo** (⌘7), build a local bundle with the supplied movie on a Mac with stereo decoding. To regenerate the movie from its Metal scene, use [the lab instructions](BoxFieldLab/Docs/STEREO_LAB.md) with both stereo encode and decode available.
 
 ```sh
 lab=$(mktemp -d)
@@ -96,9 +99,10 @@ bash Tools/verify.sh --stress
 bash Tools/verify.sh --turns
 bash Tools/verify.sh --adaptive
 python3 Tools/audit-results.py
+python3 Tools/audit-picture-time.py
 ```
 
-The Python audit checks the stored evidence and derived claims without a codec or a headset. The verification script runs release tests, renders temporary media, checks color and timing, compares the embedded take with the sidecar and decodes every available eye. Stress mode adds concurrent exports and a 60-second take with 8,192 events. The [fixed-probe demo](BoxFieldLab/Docs/MEDIA.md#what-moves-with-the-object) compares a moving pair with cells anchored to the exported grid. With a standalone Godot 4 executable in `PATH` or `GODOT_BIN` it also checks the macOS volume archive in an isolated project. Without Godot it reports that step as skipped.
+The two Python audits check stored measurements and derived claims without a codec or headset. With the 18 original local data files, [rebuild all 15 tracking tables](BoxFieldLab/Docs/MOTION.md#rebuild-the-tracking-evidence). The [picture-time study](BoxFieldLab/Docs/PICTURE_TIME.md#reproduce) also has an independent run from generated pixels. The verification script runs release tests, renders temporary media, checks color and timing, compares the embedded take with the sidecar and decodes every available eye. Stress mode adds concurrent exports and a 60-second take with 8,192 events. The [fixed-probe demo](BoxFieldLab/Docs/MEDIA.md#what-moves-with-the-object) compares a moving pair with cells anchored to the exported grid. With a standalone Godot 4 executable in `PATH` or `GODOT_BIN` it also checks the macOS volume archive in an isolated project. Without Godot it reports that step as skipped.
 
 To keep the generated files for inspection, run `bash Tools/demo.sh FieldAnchorSample hiddenStop` from the repository root with a new output folder. Other examples include `delayedSlide`, `phoneLift`, `hiddenMotion` and `--stress`. Use `--turns` in place of the scenario for a version 3 phone take with sustained turns enabled, or `--adaptive` for the version 4 comparison.
 
