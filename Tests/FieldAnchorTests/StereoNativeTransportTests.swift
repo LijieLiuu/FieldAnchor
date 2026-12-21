@@ -136,6 +136,47 @@ struct StereoNativeTransportTests {
     }
 
     @available(macOS 26, *)
+    @Test func nativePauseKeepsTheObservedTickUntilResumeOrRecue() async throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".mov")
+        defer { try? FileManager.default.removeItem(at: url) }
+        try await MovieIntegrityTests.write(nil, frames: [0, 2000], end: 4000, to: url)
+        // A player tick less than a nanosecond before a native picture boundary.
+        let cue = CMTime(value: 1, timescale: 90_000)
+        let before = CMTime(value: 33_366_666, timescale: 1_000_000_000)
+        let next = CMTime(value: 1_001, timescale: 30_000)
+        let end = CMTime(value: 5_999, timescale: 90_000)
+        let candidate = MoviePlayback(file: ScopedFile(url), duration: end.seconds, format: .spatial,
+                                      nativeEnd: end, issueSeek: { _, _ in true })
+        let movie = try #require(candidate)
+        defer { movie.close() }
+        movie.cue(cue)
+        try await wait { movie.target == nil }
+        movie.play()
+        movie.update(loops: false) { _, _ in (false, before) }
+        movie.update(loops: false) { _, _ in (true, .invalid) }
+        movie.pause() // The preview also stops after a system interruption.
+        #expect(!movie.playing && movie.time == before.seconds)
+        #expect(movie.nativePosition(at: .invalid) == before)
+        #expect(movie.nativePosition(at: next) == before)
+        #expect(movie.issuedSeeks == 1)
+
+        movie.play()
+        #expect(movie.nativePosition(at: .invalid) == before)
+        #expect(movie.nativePosition(at: cue) == before)
+        #expect(movie.nativePosition(at: next) == next)
+        movie.update(loops: false) { _, _ in (true, next) }
+        #expect(movie.nativePosition(at: before) == next)
+        movie.cue(cue)
+        #expect(movie.nativePosition == cue)
+        try await wait { movie.target == nil }
+        #expect(movie.nativePosition(at: .invalid) == cue)
+        movie.play()
+        movie.update(loops: false) { _, _ in (true, end) }
+        #expect(movie.nativePosition(at: .invalid) == end)
+        #expect(!movie.playing && movie.issuedSeeks == 2)
+    }
+
+    @available(macOS 26, *)
     @Test(.enabled(if: VTIsStereoMVHEVCEncodeSupported() && VTIsStereoMVHEVCDecodeSupported(),
                    "Requires stereo MV-HEVC encoding and decoding"))
     func previewIsMutedAndReturnsToTheSamePairOnImmediateInterruption() async throws {

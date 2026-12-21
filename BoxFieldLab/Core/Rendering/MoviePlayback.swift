@@ -116,6 +116,7 @@ final class MoviePlayback {
     // Preserve the selected sensor instant until that clock actually moves.
     private var heldTime: Double?
     @ObservationIgnored private var landedAt: CMTime?
+    @ObservationIgnored private var heldNativeTick: CMTime?
     private(set) var playing = false
     private(set) var rate: Double = 1
     private(set) var failed = false
@@ -242,6 +243,10 @@ final class MoviePlayback {
         if comfortNotice == .paused { comfortNotice = nil }
         let parked = target ?? (playing ? nil : heldTime)
         let atEnd = parked.map { $0 >= duration } ?? reachedEnd(player.currentTime())
+        // Forward playback cannot return to the original cue if its first
+        // resumed tick is missing or a little earlier than the saved pause.
+        if let heldNativeTick { landedAt = heldNativeTick }
+        heldNativeTick = nil
         playing = true
         if atEnd { request(Seek(position: 0, tick: .zero)) }
         else if target == nil { player.playImmediately(atRate: Float(rate)) }
@@ -264,7 +269,15 @@ final class MoviePlayback {
 
     /// Teardown, natural end and system interruptions must never re-seek.
     private func stopClock(at observed: CMTime? = nil) {
-        if playing { heldTime = time(at: observed) }
+        if playing {
+            // The disposable preview selects its pair after pause. Keep this
+            // exact tick before the player can advance or lose its timebase.
+            if nativeEnd != nil, pending == nil {
+                let tick = observed ?? player.currentTime()
+                heldNativeTick = nativePosition(at: tick)
+                heldTime = time(at: heldNativeTick ?? tick)
+            } else { heldTime = time(at: observed) }
+        }
         playing = false
         player.pause()
         if target == nil { clearProgress() }
@@ -296,6 +309,7 @@ final class MoviePlayback {
     func nativePosition(at observed: CMTime?) -> CMTime? {
         guard nativeEnd != nil, !closed else { return nil }
         if let pending { return pending.tick }
+        if let heldNativeTick { return heldNativeTick }
         let tick = position(observed ?? player.currentTime()) ?? .invalid
         return Self.forwardTick(current: tick, landedAt: landedAt)
     }
@@ -312,6 +326,7 @@ final class MoviePlayback {
 
     private func request(_ value: Seek) {
         guard !closed, !failed else { return }
+        heldNativeTick = nil
         pending = value
         guard chase == nil else { return }
         player.pause()
@@ -352,6 +367,7 @@ final class MoviePlayback {
         player.currentItem?.cancelPendingSeeks()
         pending = nil
         landedAt = nil
+        heldNativeTick = nil
         clearProgress()
     }
 
