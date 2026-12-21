@@ -50,3 +50,13 @@ At index 43 the request is at tick **86,000**. The preceding sync start is 28,00
 For w05 the alternative rule predicts 43 in Original. For w11 it predicts 43 in Fresh. The w02 and w03 pair probes whether overlapping the **duration** of the previous sync picture can be enough even when its start is excluded. At the critical fractional midpoint, the original file uses tick 85,000 and the fresh one uses 87,000. The target sample interval does not change over the three neighboring requests.
 
 The 2,916 planned responses include repeated, correlated queries on two short movies. Count unique conditions and repetitions separately. Do not treat each request as an independent statistical trial.
+
+## Transfer to the bundled example
+
+**Follow-up plan.** After seeing the first two files, test the same rule on [Slide-60.mov](Media/Slide-60.mov) in the native motion inspector. Whole-frame results on this different scene were already known. The fractional test is new. Before running it, use only the [observed sync map](Measurements/slide-sync.csv) to choose the second boundary. Sync pictures 30 and 59 (indices 29 and 58) have their midpoint at tick 87,000. Both it and 87,001 fall inside picture 44.
+
+- With defaults, predict picture 30 then picture 59. Their starts differ by 29/30 s. With both tolerances zero, predict picture 44 twice. Its start is 86,000 ticks. This is a test of the returned picture and the actual time, including for requests between sample starts.
+- Issue 24 **pairs**. For each policy, run three trials with shared and separate generators in forward and reverse order. Compare all 48 full-resolution images with the 180-picture sequential reference. Retain different responses if observed.
+- Only add the control to the bundled example. Preserve existing requests, avoid new bundled media and limit the experiment to two reads under one pool slot. Display the observed replies and distinguish the image containing the request from its timestamp. Keep a 2D path and validate failure recovery, cancellation, rapid changes and reopening. Require a clean test pass, both visionOS builds and a fresh visual review.
+
+This extension cannot change the original two-file experiment. Its results are separate. A different default choice is possible even when the same experiment runs on the same movie.
