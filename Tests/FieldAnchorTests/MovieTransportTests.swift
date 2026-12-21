@@ -328,7 +328,7 @@ struct MovieTransportTests {
         }
     }
 
-    enum Edit: CaseIterable, Equatable, Sendable { case speed, seek, scrub }
+    enum Edit: CaseIterable, Equatable, Sendable { case speed, seek, scrub, toggle }
 
     @available(macOS 26, *)
     @Test(.timeLimit(.minutes(1)), arguments: Edit.allCases)
@@ -347,6 +347,12 @@ struct MovieTransportTests {
                 try #require(movie.playing && !movie.failed)
                 try await Task.sleep(for: .milliseconds(4))
             }
+            if edit == .toggle {
+                // A change during playback must preserve real motion.
+                let initial = studio.transport.loops
+                studio.toggleLoop()
+                #expect(studio.transport.loops != initial && studio.playing && player.rate == Float(movie.rate))
+            }
             player.pause()
             while player.timeControlStatus != .paused || player.rate != 0 {
                 try await Task.sleep(for: .milliseconds(4))
@@ -357,6 +363,8 @@ struct MovieTransportTests {
             switch edit {
             case .speed:
                 studio.setRate(0.5)
+            case .toggle:
+                studio.toggleLoop()
             case .seek:
                 studio.seek(destination)
             case .scrub:
@@ -373,9 +381,12 @@ struct MovieTransportTests {
             #expect(player.timeControlStatus == .paused)
             try #require(!movie.playing && !movie.failed && studio.issue == nil)
             #expect(movie.rate == (edit == .speed ? 0.5 : 0.1))
-            #expect(movie.issuedSeeks == (edit == .speed ? 0 : 1))
+            let repositions = edit == .seek || edit == .scrub
+            #expect(movie.issuedSeeks == (repositions ? 1 : 0))
             let held = movie.time
-            if edit == .speed { #expect(held >= 0.015 && held < replay.duration) }
+            let displayed = studio.frame.time
+            #expect(displayed == held)
+            if !repositions { #expect(held >= 0.015 && held < replay.duration) }
             else { #expect(held == destination) }
 
             studio.play()
@@ -411,7 +422,24 @@ struct MovieTransportTests {
             case .speed:
                 studio.setRate(0.25)
                 #expect(movie.player.rate == 0 && movie.target == nil)
+                if !loops {
+                    let displayed = studio.frame.time
+                    #expect(displayed == replay.duration)
+                }
                 // Only the next display update may request the natural loop.
+                studio.tick(at: CACurrentMediaTime())
+            case .toggle:
+                // Enabling Repeat cannot restart a completed movie. Disabling
+                // it must prevent an unissued loop, even on an immediate retoggle.
+                studio.toggleLoop()
+                #expect(studio.transport.loops != loops && !studio.playing)
+                let displayed = studio.frame.time
+                #expect(displayed == replay.duration)
+                #expect(movie.player.rate == 0 && movie.target == nil)
+                if loops {
+                    studio.toggleLoop()
+                    #expect(studio.transport.loops && !studio.playing)
+                }
                 studio.tick(at: CACurrentMediaTime())
             case .seek:
                 studio.seek(0)
@@ -420,13 +448,14 @@ struct MovieTransportTests {
                 studio.finishScrub(owner, at: 0.123456)
             }
             let expected: Double = edit == .scrub ? 0.123456 : 0
-            let shouldSeek = loops || edit != .speed
-            #expect(movie.playing == loops)
+            let shouldPlay = loops && edit != .toggle
+            let shouldSeek = shouldPlay || edit == .seek || edit == .scrub
+            #expect(movie.playing == shouldPlay)
             #expect(movie.target == (shouldSeek ? expected : nil))
             while movie.target != nil { try await Task.sleep(for: .milliseconds(4)) }
-            #expect(movie.playing == loops && !movie.failed)
+            #expect(movie.playing == shouldPlay && !movie.failed)
             #expect(movie.issuedSeeks == (shouldSeek ? 1 : 0))
-            if loops {
+            if shouldPlay {
                 // The app can report Play while the player is still parked.
                 // Require real progress beyond the seek, even after a slow turn.
                 while !(movie.player.currentTime().seconds >= expected + 0.001) {
@@ -491,6 +520,46 @@ struct MovieTransportTests {
                 studio.tick(at: CACurrentMediaTime())
                 #expect(movie.playing == resume && movie.issuedSeeks == prior + 1)
                 #expect(resume ? studio.frame.time > 0.166666 : studio.frame.time == 0.166666)
+            }
+        }
+    }
+
+    @available(macOS 26, *)
+    @Test(.timeLimit(.minutes(1)), arguments: [false, true], [false, true])
+    func repeatDoesNotRewriteAnAcceptedSeek(loop: Bool, pause: Bool) async throws {
+        try await withMovie { url, replay in
+            let studio = AppModel()
+            defer { studio.disappear() }
+            studio.install(replay, name: "In flight", file: ScopedFile(url))
+            let movie = try #require(studio.movie)
+            try #require(studio.transport.loops)
+            studio.setRate(0.1)
+            let destination = loop ? 0.0 : 0.123456
+            if loop {
+                studio.play()
+                // Accept a loop on a display update. The endpoint is injected,
+                // the queued seek and the following player clock are real.
+                movie.update(loops: true) { _, _ in (true, MovieFrameTime.timestamp(replay.duration)) }
+            } else {
+                studio.seek(destination)
+                studio.play()
+            }
+            // No suspension until all edits are applied. Repeat owns neither
+            // the accepted destination nor the final Play or Pause command.
+            try #require(movie.target == destination && movie.issuedSeeks == 0)
+            studio.toggleLoop()
+            #expect(!studio.transport.loops && movie.target == destination && movie.playing)
+            if pause { studio.pause() }
+            while movie.target != nil { try await Task.sleep(for: .milliseconds(4)) }
+            try #require(!movie.failed && movie.issuedSeeks == 1)
+            #expect(movie.playing == !pause)
+            if pause {
+                #expect(movie.time == destination && movie.player.rate == 0)
+            } else {
+                while !(movie.player.currentTime().seconds > destination + 0.001) {
+                    try #require(!movie.failed && movie.playing)
+                    try await Task.sleep(for: .milliseconds(4))
+                }
             }
         }
     }

@@ -1,3 +1,4 @@
+import QuartzCore
 import Testing
 @testable import FieldAnchor
 
@@ -65,6 +66,40 @@ import Testing
             studio.finishScrub(drag, at: 4)
             #expect(!studio.playing && studio.frame.time == settled)
         }
+    }
+
+    enum EndEdit: CaseIterable, Sendable { case speed, seek, scrub, toggle, compare }
+
+    @Test(.timeLimit(.minutes(1)), arguments: EndEdit.allCases)
+    func anEditAfterTheReplayClockStopsCannotResumeIt(_ edit: EndEdit) async throws {
+        let studio = AppModel()
+        defer { studio.disappear() }
+        if studio.transport.loops { studio.toggleLoop() }
+        let end = studio.replay.duration
+        studio.seek(end - 0.000001)
+        studio.play()
+        // No display driver. The playhead is finished but the last displayed
+        // pose and Play button have not been updated yet.
+        while studio.transport.time(at: CACurrentMediaTime()) < end {
+            try await Task.sleep(for: .milliseconds(1))
+        }
+        try #require(studio.playing && studio.frame.time < end)
+        switch edit {
+        case .speed: studio.setRate(0.5)
+        case .seek: studio.seek(0)
+        case .scrub:
+            let owner = try #require(studio.beginScrub(in: studio.takeID))
+            studio.finishScrub(owner, at: 0.123456)
+        case .toggle: studio.toggleLoop()
+        case .compare: studio.select(.hiddenMotion, preservingTime: true)
+        }
+        let immediatelyPlaying = studio.playing
+        #expect(!immediatelyPlaying)
+        studio.tick(at: CACurrentMediaTime())
+        let expected = edit == .seek ? 0 : edit == .scrub ? 0.123456 : end
+        let finalTime = studio.frame.time
+        #expect(finalTime == expected)
+        #expect(!studio.playing)
     }
 
     @Test func suspendAndReplacementInvalidatePendingInput() throws {

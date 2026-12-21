@@ -310,8 +310,8 @@ final class AppModel {
         guard canChangeSource() else { return }
         do {
             let take = try scenario.makeTake(parameters: parameters)
+            if preservingTime { prepareForTimelineEdit() }
             let time = preservingTime && isReplay ? frame.time : 0
-            if preservingTime { movie?.prepareForEdit(loops: transport.loops) }
             let start = preservingTime ? playing : autoplay
             let priorMetric = plotMetric
             let priorHold = compareHold
@@ -562,7 +562,7 @@ final class AppModel {
     func beginScrub(in take: UUID) -> UUID? {
         guard isReplay, !suspended, takeID == take else { return nil }
         let id = UUID()
-        movie?.prepareForEdit(loops: transport.loops)
+        prepareForTimelineEdit()
         timelineDrag = (id, playing)
         pausePlayback()
         return id
@@ -589,7 +589,10 @@ final class AppModel {
         if let movie {
             display?.paused = false
             movie.seek(time, loops: transport.loops)
-        } else { transport.seek(to: time, at: now) }
+        } else {
+            prepareForTimelineEdit(at: now)
+            transport.seek(to: time, at: now)
+        }
         resetRendering()
         tick(at: now, force: true)
     }
@@ -609,14 +612,36 @@ final class AppModel {
         seek(replay.take.frames[min(replay.take.frames.count - 1, max(0, index))].seconds)
     }
 
+    private enum TimelineEdit { case captureIntent, speed(Double), repeatMode }
+
+    /// Settle an unreported stop before copying intent or changing the clock.
+    /// Repeat neither initiates a new loop nor displaces an accepted seek.
+    /// Publish the stopped pose in the same turn as the Play button change.
+    private func prepareForTimelineEdit(_ edit: TimelineEdit = .captureIntent,
+                                        at now: Double = CACurrentMediaTime()) {
+        if let movie {
+            let wasPlaying = movie.playing
+            switch edit {
+            case .speed(let rate): movie.setRate(rate, loops: transport.loops)
+            case .repeatMode: movie.prepareForEdit(loops: false)
+            case .captureIntent: movie.prepareForEdit(loops: transport.loops)
+            }
+            guard wasPlaying && !movie.playing else { return }
+        } else {
+            guard !transport.loops, transport.playing, transport.time(at: now) >= transport.duration else { return }
+        }
+        tick(at: now)
+    }
+
     func setRate(_ value: Double) {
         let now = CACurrentMediaTime()
+        prepareForTimelineEdit(.speed(value), at: now)
         transport.setRate(value, at: now)
-        movie?.setRate(value, loops: transport.loops)
     }
 
     func toggleLoop() {
         let now = CACurrentMediaTime()
+        prepareForTimelineEdit(.repeatMode, at: now)
         transport.seek(to: transport.time(at: now), at: now)
         transport.loops.toggle()
     }
