@@ -9,14 +9,6 @@ import Testing
         FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString).appendingPathExtension(ext)
     }
 
-    private func waitForImport(_ files: StudioFiles) async throws {
-        let deadline = ContinuousClock.now + .seconds(10)
-        while files.activity != nil {
-            try #require(ContinuousClock.now < deadline, "Photo import timed out")
-            try await Task.sleep(for: .milliseconds(5))
-        }
-    }
-
     @Test(.enabled(if: SpatialPhoto.isSupported, "Image I/O needs a HEIC encoder"))
     func reopeningInspectsTheSavedBytesWithoutChangingTheReplay() async throws {
         let studio = AppModel()
@@ -36,7 +28,7 @@ import Testing
         let id = studio.takeID, camera = studio.camera, pins = studio.options.probes
         try #require(pins.count == 2)
         files.open(url, in: studio)
-        try await waitForImport(files)
+        try await files.requireFinishedPreparation()
         guard case let .importedPhoto(photo) = files.sheet else {
             Issue.record("Expected a photo inspector")
             return
@@ -76,8 +68,8 @@ import Testing
         takes.open(json, in: studio)
         photos.open(heic, in: studio)
         #expect(takes.busy && photos.busy)
-        try await waitForImport(takes)
-        try await waitForImport(photos)
+        try await takes.requireFinishedPreparation()
+        try await photos.requireFinishedPreparation()
         #expect(takes.problem == nil && studio.replay.take == take)
         guard case let .importedPhoto(photo) = photos.sheet else {
             Issue.record("The take displaced an independent photo")
@@ -105,7 +97,7 @@ import Testing
             }
             let files = StudioFiles()
             files.open(url, in: studio)
-            try await waitForImport(files)
+            try await files.requireFinishedPreparation()
             #expect(files.sheet == nil && files.problem != nil && !files.busy)
             #expect(studio.takeID == id && files.document == nil)
         }
@@ -129,7 +121,7 @@ import Testing
         #expect(studio.playing && studio.takeID == id)
 
         files.open(url, in: studio)
-        try await waitForImport(files)
+        try await files.requireFinishedPreparation()
         #expect(files.problem != nil && files.sheet == nil && !files.busy)
         #expect(files.document == nil && studio.playing && studio.takeID == id)
     }

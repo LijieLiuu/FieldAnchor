@@ -80,7 +80,7 @@ struct MediaIntegrationTests {
         let studio = AppModel()
         defer { studio.disappear() }
         studio.files.open(url, in: studio)
-        try await waitFor { studio.files.activity == nil }
+        try await studio.files.requireFinishedPreparation()
         try #require(studio.files.problem == nil)
         let movie = try #require(studio.movie)
         #expect(movie.format == format)
@@ -187,7 +187,7 @@ struct MediaIntegrationTests {
         let studio = AppModel()
         defer { studio.disappear() }
         studio.files.open(url, in: studio)
-        try await waitFor { studio.files.activity == nil }
+        try await studio.files.requireFinishedPreparation()
         let movie = try #require(studio.movie)
         let id = studio.takeID
         let seconds = try #require(ReplayTime.parse("0.143455", duration: movie.duration))
@@ -280,7 +280,8 @@ struct MediaIntegrationTests {
         studio.files.cancel()
         studio.files.open(json, in: studio)
         studio.files.open(url, in: studio)
-        try await waitFor { studio.files.activity == nil && permission == nil && initial == nil }
+        try await studio.files.requireFinishedPreparation()
+        try await waitFor { permission == nil && initial == nil }
         #expect(studio.files.problem == nil)
         let winner = try #require(studio.movie)
         studio.seek(0.067)

@@ -3,16 +3,17 @@ import Testing
 import UniformTypeIdentifiers
 @testable import FieldAnchor
 
+extension StudioFiles {
+    /// For operations with no later movie awaiting identification. When
+    /// publication can be deferred, join the two windows independently.
+    func requireFinishedPreparation(sourceLocation: SourceLocation = #_sourceLocation) async throws {
+        await waitForCurrentPreparation()
+        try #require(activity == nil, "File preparation ended without publication", sourceLocation: sourceLocation)
+    }
+}
+
 @Suite("Document ownership", .serialized)
 @MainActor struct StudioFilesTests {
-    private func ready(_ owner: StudioFiles) async throws {
-        let deadline = ContinuousClock.now + .seconds(10)
-        while owner.activity != nil {
-            try #require(ContinuousClock.now < deadline)
-            try await Task.sleep(for: .milliseconds(5))
-        }
-    }
-
     @Test func cancelledFileSelectionSkipsIOAndDecoding() async {
         for ext in ["json", "mov"] {
             let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + "." + ext)
@@ -41,7 +42,7 @@ import UniformTypeIdentifiers
         #expect(selection.frame.state.hasPose)
         let owner = StudioFiles()
         owner.saveTake(selection.replay)
-        try await ready(owner)
+        try await owner.requireFinishedPreparation()
         let data = try #require(owner.document?.data)
         #expect(try SpatialTake.decode(data) == originalTake.withParameters(StabilizerPreset.smooth.parameters))
     }
@@ -175,7 +176,7 @@ import UniformTypeIdentifiers
         other.finishImport(.failure(CocoaError(.fileReadNoPermission)), attempt: other.importAttempt, in: studio)
         #expect(other.notice(in: studio) != nil && files.importAttempt == attempt)
         files.finishImport(.success([url]), attempt: attempt, in: studio)
-        try await ready(files)
+        try await files.requireFinishedPreparation()
         #expect(studio.replay.take == take && files.canOpen && other.problem != nil)
     }
 
@@ -183,7 +184,7 @@ import UniformTypeIdentifiers
         let studio = AppModel(), files = studio.files
         studio.apply(StabilizerPreset.smooth.parameters)
         files.saveTake(studio.replay)
-        try await ready(files)
+        try await files.requireFinishedPreparation()
         let original = try #require(files.document?.data)
         let first = try #require(files.saveAttempt)
         files.exporting = false // SwiftUI dismisses the panel before delivering its result.
@@ -246,7 +247,7 @@ import UniformTypeIdentifiers
         try capture.append(observation(0.1, x: 0.01))
         let take = try capture.finish(), files = StudioFiles()
         files.movie(PreparedReplay(take), format: .standard)
-        try await ready(files)
+        try await files.requireFinishedPreparation()
         let first = try #require(files.saveAttempt)
         files.finish(.failure(CocoaError(.fileWriteOutOfSpace)), attempt: first)
         files.retryExport()
@@ -287,7 +288,7 @@ import UniformTypeIdentifiers
         #expect(studio.playing)
         other.open(url, in: studio)
         #expect(!files.busy && studio.playing)
-        try await ready(other)
+        try await other.requireFinishedPreparation()
         #expect(other.problem != nil && studio.playing && studio.takeID == original)
 
         let take = try TrackingScenario.phoneLift.makeTake()
@@ -299,7 +300,7 @@ import UniformTypeIdentifiers
         studio.play()
         files.open(url, in: studio)
         #expect(studio.playing)
-        try await ready(files)
+        try await files.requireFinishedPreparation()
         #expect(!studio.playing && studio.replay.take == take && studio.frame.time == 0)
     }
 
@@ -313,7 +314,7 @@ import UniformTypeIdentifiers
         a.open(missingURL, in: model)
         b.open(url, in: model)
         #expect(!a.busy)
-        try await ready(b)
+        try await b.requireFinishedPreparation()
         #expect(a.problem == nil && b.problem == nil && model.replay.take == take)
         b.open(missingURL, in: model)
         model.select(.hiddenMotion)
@@ -346,7 +347,7 @@ import UniformTypeIdentifiers
         older.open(url, in: studio)
         await Task.yield()
         newer.open(json, in: studio)
-        try await ready(newer)
+        try await newer.requireFinishedPreparation()
         #expect(!older.busy && older.problem == nil)
         #expect(studio.movie == nil && studio.replay.take == take)
     }
@@ -374,8 +375,8 @@ import UniformTypeIdentifiers
         files.saveEvents(studio.replay)
         studio.apply(.defaults)
         other.saveEvents(studio.replay)
-        try await ready(files)
-        try await ready(other)
+        try await files.requireFinishedPreparation()
+        try await other.requireFinishedPreparation()
         let json = try #require(files.document?.data)
         #expect(files.exporting && files.type == .json)
         #expect(try SpatialTake.decode(json) == take.withParameters(smooth))
@@ -404,7 +405,7 @@ import UniformTypeIdentifiers
         #expect(frozen.b == SIMD3<Float>(0, 0.8, 0))
         let files = StudioFiles()
         files.saveVolume(selection.replay, probes: frozen)
-        try await ready(files)
+        try await files.requireFinishedPreparation()
         #expect(files.exporting && files.type == .zip)
         let data = try #require(files.document?.data)
         let expected = try await FieldArchive.encode(selection.replay, probes: frozen)
@@ -463,7 +464,7 @@ import UniformTypeIdentifiers
         files.saveVolume(studio.replay)
         files.open(URL(fileURLWithPath: "/nonexistent/unused.json"), in: studio)
         #expect(files.problem != nil)
-        try await ready(files)
+        try await files.requireFinishedPreparation()
         #expect(files.type == .zip && files.exporting)
         let data = try #require(files.document?.data)
         #expect(data.starts(with: [0x50, 0x4b, 0x03, 0x04]))
@@ -483,7 +484,7 @@ import UniformTypeIdentifiers
         #expect(files.document?.data == data)
         files.discardExport()
         files.savePhoto(model.replay, at: 4.4)
-        try await ready(files)
+        try await files.requireFinishedPreparation()
         #expect(files.problem == SpatialPhoto.Problem.pose.localizedDescription)
         #expect(files.document == nil && !files.busy)
     }

@@ -109,27 +109,20 @@ struct SpatialPhotoTests {
     func studioExportsOnlyTheCurrentPhotoAndRecoversAfterCancellation() async throws {
         let files = StudioFiles()
         let replay = PreparedReplay(try TrackingScenario.hiddenStop.makeTake())
-        func waitForExport() async throws {
-            let deadline = ContinuousClock.now + .seconds(5)
-            while files.activity != nil {
-                try #require(ContinuousClock.now < deadline, "Timed out preparing a spatial photo")
-                try await Task.sleep(for: .milliseconds(5))
-            }
-        }
 
         files.savePhoto(replay, at: 1)
         #expect(files.busy)
         files.cancel()
         #expect(!files.busy && files.document == nil)
         files.savePhoto(replay, at: 4.5)
-        try await waitForExport()
+        try await files.requireFinishedPreparation()
         #expect(files.problem == SpatialPhoto.Problem.pose.localizedDescription)
         #expect(!files.busy && files.document == nil && !files.exporting)
 
         files.problem = nil
         files.savePhoto(replay, at: 1.625)
         files.savePhoto(replay, at: 4.5)
-        try await waitForExport()
+        try await files.requireFinishedPreparation()
         #expect(files.exporting && files.problem == nil && files.type == .heic)
         let data = try #require(files.document?.data)
         let source = try #require(CGImageSourceCreateWithData(data as CFData, nil))
