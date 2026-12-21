@@ -227,11 +227,19 @@ struct TakeRecorder {
         guard delivery <= deadline, !isFull else { throw SpatialTake.Problem.duration }
         guard delivery >= lastDelivery, event == .end || time >= lastSourceTime else { return }
         guard event == .end || (timing == nil) == (receivedAt == nil) else { throw SpatialTake.Problem.timing }
-        var timeUs = min(SpatialTake.maximumDurationUs, Int(((delivery - start) * 1_000_000).rounded()))
+        // At the inclusive endpoint, binary rounding can move one host
+        // tick across the boundary. Reserve the final tick for a report
+        // exactly at the deadline, unless a collision already needed it.
+        var timeUs = delivery == deadline && delivery > start
+            ? SpatialTake.maximumDurationUs
+            : min(SpatialTake.maximumDurationUs - 1, Int(TrackingTimeGrid.ticks(delivery, since: start)))
         var sensorTimeUs: Int?
         if receivedAt != nil {
             guard (delivery - 2...delivery + 0.15).contains(time) else { throw SpatialTake.Problem.timing }
-            var sample = Int(((time - start) * 1_000_000).rounded())
+            // The raw range check owns the endpoints. Clamp a one-tick
+            // rounding excursion before enforcing source and arrival order.
+            let raw = time == delivery ? timeUs : Int(TrackingTimeGrid.ticks(time, since: start))
+            var sample = min(timeUs + 150_000, max(timeUs - 2_000_000, raw))
             if let prior = frames.last?.sensorTimeUs {
                 sample = max(sample, prior + (time > lastSourceTime ? 1 : 0))
             }
@@ -255,8 +263,13 @@ struct TakeRecorder {
             if event == .end && timeUs <= previous.timeUs { return }
             timeUs = max(timeUs, previous.timeUs + 1)
         }
-        if let sensorTimeUs, !(timeUs - 2_000_000...timeUs + 150_000).contains(sensorTimeUs) {
-            throw SpatialTake.Problem.timing
+        if let sensor = sensorTimeUs {
+            // Ordering a tied arrival can put a valid boundary report one
+            // tick outside the representable offset. Advance only its other
+            // clock by the minimum needed. Never retime a previous event.
+            timeUs = max(timeUs, sensor - 150_000)
+            guard timeUs <= SpatialTake.maximumDurationUs else { throw SpatialTake.Problem.duration }
+            sensorTimeUs = max(sensor, timeUs - 2_000_000)
         }
         frames.append(.init(timeUs: timeUs, event: event, observation: pose, reference: nil, sensorTimeUs: sensorTimeUs))
         lastDelivery = delivery

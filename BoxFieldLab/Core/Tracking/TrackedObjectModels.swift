@@ -1,6 +1,28 @@
 import Foundation
 import simd
 
+/// One microsecond grid shared by recording and time-based gates. Rounding
+/// after subtracting the first delivery can put two endpoints in different
+/// bins in a take and on the live clock. Never persist the absolute ticks.
+enum TrackingTimeGrid {
+    @inline(__always)
+    static func ticks(_ time: TimeInterval, since origin: TimeInterval) -> Double {
+        let end = time * 1_000_000
+        let start = origin * 1_000_000
+        // Host uptime is comfortably below 2^52 µs. For a pathological
+        // finite epoch, subtract first to avoid infinity minus infinity.
+        guard abs(end) < 0x1p52, abs(start) < 0x1p52 else {
+            return ((time - origin) * 1_000_000).rounded()
+        }
+        return end.rounded() - start.rounded()
+    }
+
+    @inline(__always)
+    static func interval(_ time: TimeInterval, since origin: TimeInterval) -> TimeInterval {
+        ticks(time, since: origin) / 1_000_000
+    }
+}
+
 enum TrackedObjectKind: String, CaseIterable, Identifiable, Sendable, Codable {
     case box
     case phone

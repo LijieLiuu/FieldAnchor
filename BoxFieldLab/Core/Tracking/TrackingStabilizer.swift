@@ -83,14 +83,15 @@ struct TrackingStabilizer: Sendable {
 
     private func lifecycle(at time: TimeInterval, receivedAt: TimeInterval? = nil) -> TrackingLifecycleState {
         guard let last else { return .notSeen }
-        if wasRemoved || time > last.timestamp + parameters.temporaryLossDuration + Self.halfTick { return .lost }
+        let age = TrackingTimeGrid.interval(time, since: last.timestamp)
+        if wasRemoved || age > parameters.temporaryLossDuration + Self.halfTick { return .lost }
         // Measure silence from arrival. A regular 5 Hz stream delivered
         // 70 ms late is already 270 ms old just before the next report.
         // Bound age independently so a steady backlog still shows a gap.
-        let silent = (receivedAt ?? time) > (acceptedDelivery ?? last.timestamp) + staleAfter + Self.halfTick
+        let silence = TrackingTimeGrid.interval(receivedAt ?? time, since: acceptedDelivery ?? last.timestamp)
+        let silent = silence > staleAfter + Self.halfTick
         let maxAge = min(0.35, max(0.25, cadence + 0.15))
-        let stale = time > last.timestamp + maxAge + Self.halfTick ||
-            (silent && time > last.timestamp + staleAfter + Self.halfTick)
+        let stale = age > maxAge + Self.halfTick || (silent && age > staleAfter + Self.halfTick)
         return missing || stale ? .temporarilyLost : .tracked
     }
 
@@ -136,21 +137,25 @@ struct TrackingStabilizer: Sendable {
         let same = input.observationID == activeID && input.kind == kind
         guard same || status == .lost || status == .notSeen else { return .ignored }
 
-        let dt = time - (last?.timestamp ?? time)
+        // Only deadlines and cadence use the recording grid. Keep raw
+        // intervals for motion, speed, distance and rotation calculations.
+        let priorTime = last?.timestamp ?? time
+        let dt = time - priorTime
+        let gap = TrackingTimeGrid.interval(time, since: priorTime)
         let acquired = !same || last == nil
         // Reject an unusable reference before claiming the identity or event time.
         // Later raw reports can still reveal a mesh mismatch without moving the field.
         guard !acquired || input.rawBounds.isValidReference else { return .ignored }
         // Learn cadence from accepted intervals even if the old timeout was too
         // short. A 5 Hz stream must not look like a series of new acquisitions.
-        let regular = !acquired && !missing && status != .lost && dt <= 0.25 + Self.halfTick && pendingJump == nil
+        let regular = !acquired && !missing && status != .lost && gap <= 0.25 + Self.halfTick && pendingJump == nil
         // At a learned 5 Hz cadence a dropped packet can leave 400 ms
         // between reports. Explicit loss still uses the shorter deadline.
         let resetAfter = missing ? 0.25 : min(0.5, max(0.25, cadence * 2.5))
         // A learned threshold adds up to 2.5 ticks of interval error.
         let learnedDeadline = resetAfter > 0.25 + Self.halfTick && resetAfter < 0.5 - Self.halfTick
         let resetSlack = learnedDeadline ? 3.5 * Self.tick : Self.halfTick
-        var resetMotion = acquired || status == .lost || dt > resetAfter + resetSlack
+        var resetMotion = acquired || status == .lost || gap > resetAfter + resetSlack
         // Check the *new* pair of reports, independently of the old motion.
         func rotationJump(from old: simd_float4x4, after seconds: Double) -> Bool {
             preservesTilt && angularDistance(simd_quatf(old), simd_quatf(input.rawWorldTransform)) >
@@ -232,11 +237,12 @@ struct TrackingStabilizer: Sendable {
             let first = prior.rawWorldTransform.translation - position
             let step = input.rawWorldTransform.translation - prior.rawWorldTransform.translation
             let distance = simd_length(step)
-            if interval <= 0.25 + Float(Self.halfTick), simd_length(first) > 0.05, distance > 0.05,
+            if TrackingTimeGrid.interval(time, since: prior.timestamp) <= 0.25 + Self.halfTick,
+               simd_length(first) > 0.05, distance > 0.05,
                distance <= Self.maxJumpSpeed * interval + Self.distanceSlack,
                simd_dot(step, first) > 0.5 * distance * simd_length(first) {
                 relockVelocity = step / interval
-                cadence = 0.5 * dt
+                cadence = 0.5 * gap
             }
         }
         pendingJump = nil
@@ -250,11 +256,11 @@ struct TrackingStabilizer: Sendable {
         wasRemoved = false
 
         if regular {
-            let smoothed = cadence > 0 ? cadence + 0.15 * (dt - cadence) : dt
+            let smoothed = cadence > 0 ? cadence + 0.15 * (gap - cadence) : gap
             // Two consecutive longer intervals support a slower source rate.
             // One missed update alone should not buy a full extra timeout.
-            cadence = max(smoothed, min(previousInterval, dt))
-            previousInterval = dt
+            cadence = max(smoothed, min(previousInterval, gap))
+            previousInterval = gap
         } else {
             previousInterval = 0
         }
@@ -446,7 +452,7 @@ struct TrackingStabilizer: Sendable {
             // Sustained, consistent observations must eventually win over old yaw.
             if let candidate = turnCandidate,
                abs(shortestAngleDifference(from: candidate.yaw, to: yaw)) < .pi / 8 {
-                if time - candidate.start >= 0.48 - Self.halfTick {
+                if TrackingTimeGrid.interval(time, since: candidate.start) >= 0.48 - Self.halfTick {
                     display = .worldUp(position: .zero, yaw: yaw)
                     turnCandidate = nil
                     return .turnConfirmed

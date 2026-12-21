@@ -472,7 +472,10 @@ private struct SpaceControls: View {
                 Text(placement + " · Measurements use the original size").font(StudioTheme.small)
                     .foregroundStyle(StudioTheme.amber)
             }
-            if studio.options.showSection || (studio.analytic && !studio.options.probes.isEmpty) {
+            // ForEach may evaluate after the live owner changes. Snapshot
+            // the values and indices together for this presentation.
+            let probes = studio.options.probes
+            if studio.options.showSection || (studio.analytic && !probes.isEmpty) {
                 let owner = studio.probeOwner
                 HStack(spacing: 16) {
                     if studio.options.showSection {
@@ -489,17 +492,17 @@ private struct SpaceControls: View {
                     } else {
                         Text("Pinned values · relative units").foregroundStyle(StudioTheme.muted)
                     }
-                    ForEach(studio.options.probes.indices, id: \.self) { index in
+                    ForEach(probes.indices, id: \.self) { index in
                         Text(String(format: "%@   %.3f", index == 0 ? "A" : "B",
-                                    studio.options.probes[index].magnitude)).monospacedDigit()
+                                    probes[index].magnitude)).monospacedDigit()
                             .foregroundStyle(index == 0 ? StudioTheme.amber : Color(red: 0.79, green: 0.67, blue: 1))
                     }
-                    if studio.options.probes.count == 2 {
+                    if probes.count == 2 {
                         Text(String(format: "B − A   %+.3f",
-                                    studio.options.probes[1].magnitude - studio.options.probes[0].magnitude))
+                                    probes[1].magnitude - probes[0].magnitude))
                             .monospacedDigit()
                     }
-                    if studio.options.probes.isEmpty {
+                    if probes.isEmpty {
                         Button("Example pair") { studio.placeExampleProbes(owner: owner) }
                             .disabled(studio.frame.state.trackingState != .tracked)
                     } else {
