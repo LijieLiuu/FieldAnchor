@@ -885,6 +885,35 @@ def playback(root):
           f'{total(starts.values(), "backsteps")} → 0')
 
 
+def pause_selection(root):
+    """Recompute the image from both clocks with independent integer arithmetic."""
+    methods = ("prior", "reorder", "current")
+    expected = set()
+    for trial, method, fmt, step, r in product(range(1, 4), methods, ("standard", "spatial"), range(70), range(3)):
+        rate = (0.25, 1, 4)[(r + step) % 3]
+        boundary = (27 if step % 2 else 3) + (r + 2 * step) % 3
+        expected.add((trial, method, fmt, rate, boundary, step * 31 % 70 * 10))
+    rows = table(root, "pause", "trial method format rate frameBoundary leadUs", expected,
+                 "order input heldUs selectedIndex playerValue playerScale playerIndex extraSeeks readyUs")
+    for key, row in rows.items():
+        trial, method, fmt = key[:3]
+        check(row["order"] == (methods.index(method) - trial + 1) % 3 + 1 and
+              row["input"] == int(fmt == "spatial"), f"Pause run order {key}")
+        check(all(type(v) is int and v >= 0 for col, v in row.items()
+                  if col not in ("method", "format", "rate")), f"Pause counters {key}")
+        check(row["playerScale"] > 0 and row["extraSeeks"] == int(method == "current"), f"Pause seeks {key}")
+        selected = ((2 * row["heldUs"] + 1) * 30) // 2_000_000
+        parked = row["playerValue"] * 30 // row["playerScale"]
+        check((selected, parked) == (row["selectedIndex"], row["playerIndex"]), f"Pause image {key}")
+    for method, errors, p50, p95 in zip(methods, (396, 245, 0), (93, 96, 2405), (307, 483, 3044)):
+        selection = [r for r in rows.values() if r["method"] == method]
+        waits = sorted(r["readyUs"] for r in selection)
+        actual = sum(r["selectedIndex"] != r["playerIndex"] for r in selection)
+        check(len(selection) == 1260 and actual == errors and median(waits) == p50 and
+              waits[math.ceil(0.95 * len(waits)) - 1] == p95, f"Pause measurements {method}")
+        print(f"Authored pause, {method}, {actual}/{len(selection)} disagreements, median {p50} µs, P95 {p95} µs")
+
+
 def compare_tracking(root, rerun):
     """Compare every published CSV field in the decision-time regression, including counts and blank cells."""
     groups = [
@@ -932,6 +961,7 @@ def main():
     for lab in ("solar-6", "solar-14"):
         dials(root, lab)
     playback(root)
+    pause_selection(root)
     print("PASS. CSV consistency and derived metrics only. No sensor replay, pixel decode or device run.")
 
 
