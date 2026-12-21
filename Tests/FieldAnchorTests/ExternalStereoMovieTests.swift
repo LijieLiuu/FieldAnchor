@@ -167,6 +167,7 @@ struct ExternalStereoMovieTests {
         #expect(try await ExternalStereoMovie.recognizes(file))
         await #expect(throws: MovieProblem.unsupported) { try await TakeMovie.inspect(url) }
         let movie = try await ExternalStereoMovie.open(file)
+        #expect(try await movie.validatedFile() === file)
         #expect(movie.width == 320 && movie.height == 320)
         #expect(movie.timestamps == [0, 1001, 2500, 3700, 5300].map { CMTime(value: $0, timescale: 30_000) })
         #expect(movie.duration == CMTime(value: 5301, timescale: 30_000))
@@ -191,7 +192,13 @@ struct ExternalStereoMovieTests {
             return try await movie.decode(0)
         }
         await #expect(throws: CancellationError.self) { try await cancelled.value }
+        let cancelledFile = Task {
+            withUnsafeCurrentTask { $0?.cancel() }
+            return try await movie.validatedFile()
+        }
+        await #expect(throws: CancellationError.self) { try await cancelledFile.value }
         try Data([0]).write(to: url, options: .atomic)
+        await #expect(throws: ExternalStereoMovie.Problem.changed) { try await movie.validatedFile() }
         await #expect(throws: ExternalStereoMovie.Problem.changed) { try await movie.decode(0) }
     }
 
@@ -210,5 +217,59 @@ struct ExternalStereoMovieTests {
         default: .reserved
         }
         await #expect(throws: expected) { try await ExternalStereoMovie.open(file) }
+    }
+
+    @available(macOS 26, *)
+    @Test(.enabled(if: supported, "Requires stereo MV-HEVC encoding and decoding"))
+    func leadingEditsKeepTheFirstVisiblePictureAndItsActualInterval() async throws {
+        let source = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".mov")
+        defer { try? FileManager.default.removeItem(at: source) }
+        try await Self.writeFixture(to: source)
+        let original = try await ExternalStereoMovie.open(ScopedFile(source))
+
+        func t(_ tick: Int64) -> CMTime { CMTime(value: tick, timescale: 30_000) }
+        for start: Int64 in [1, 1_000, 1_001, 1_002] {
+            let cut = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".mov")
+            defer { try? FileManager.default.removeItem(at: cut) }
+            let session = try #require(AVAssetExportSession(asset: TakeMovie.asset(source),
+                                                           presetName: AVAssetExportPresetPassthrough))
+            session.timeRange = CMTimeRange(start: t(start), end: t(4_800))
+            try await session.export(to: cut, as: .mov)
+            let edited = try await ExternalStereoMovie.open(ScopedFile(cut))
+
+            // In this VFR fixture, the second picture begins at tick 1,001.
+            // The trim may leave exactly one tick of the original first pair.
+            let first = start < 1_001 ? 0 : 1
+            let indices = Array(first...3)
+            let expected = indices.map { max(.zero, original.timestamps[$0] - t(start)) }
+            try #require(edited.timestamps == expected)
+            #expect(edited.duration == t(4_800 - start))
+            for i in indices.indices.reversed() {
+                let pair = try await edited.decode(i)
+                let reference = try await original.decode(indices[i])
+                for (actual, target) in [(pair.left, reference.left), (pair.right, reference.right)] {
+                    let actualBytes = try #require(actual.dataProvider?.data as Data?)
+                    let referenceBytes = try #require(target.dataProvider?.data as Data?)
+                    #expect(actualBytes == referenceBytes)
+                }
+            }
+        }
+    }
+
+    @available(macOS 26, *)
+    @Test(.enabled(if: supported, "Requires stereo MV-HEVC encoding and decoding"))
+    func clippedFirstIntervalCannotDisguiseAStrippedTake() async throws {
+        let base = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let source = base.appendingPathExtension("mov"), cut = base.appendingPathExtension("trim.mov")
+        defer { try? FileManager.default.removeItem(at: source); try? FileManager.default.removeItem(at: cut) }
+        try await Self.writeFixture(to: source, profile: .stripped)
+        let session = try #require(AVAssetExportSession(asset: TakeMovie.asset(source),
+                                                       presetName: AVAssetExportPresetPassthrough))
+        session.timeRange = CMTimeRange(start: CMTime(value: 499, timescale: 30_000),
+                                        duration: CMTime(value: 3_501, timescale: 30_000))
+        try await session.export(to: cut, as: .mov)
+        await #expect(throws: ExternalStereoMovie.Problem.reserved) {
+            try await ExternalStereoMovie.open(ScopedFile(cut))
+        }
     }
 }

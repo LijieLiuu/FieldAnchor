@@ -2,8 +2,8 @@ import AVFoundation
 import Foundation
 import VideoToolbox
 
-/// Pixel inspection only. These images have their own timestamps and no
-/// relation to the active take, synthetic camera or reconstruction clock.
+/// Read-only spatial video. Its presentation times are independent of
+/// the active take, synthetic camera and reconstruction clock.
 struct ExternalStereoMovie: Sendable {
     enum Problem: String, LocalizedError {
         case file = "Choose a local, self-contained MOV up to 180 MiB."
@@ -13,6 +13,8 @@ struct ExternalStereoMovie: Sendable {
         case raster = "Inspection needs uncropped, upright, square-pixel views up to 1,920 pixels per side and 2,073,600 pixels per eye."
         case color = "Inspection supports SDR video with BT.709 color tags."
         case timing = "Choose a movie up to 60 seconds and 3,600 images per eye with increasing presentation times starting at zero."
+        case edit = "Inspection supports one continuous video segment at its original speed."
+        case lead = "The first stereo pair could not be decoded. Try the original untrimmed movie."
         case reordering = "Inspection supports at most 16 pictures that display before a sync picture but decode after it."
         case decoder = "A stereo MV-HEVC decoder is required to inspect both eyes."
         case frame = "Both eyes could not be decoded at the selected movie timestamp."
@@ -149,17 +151,36 @@ struct ExternalStereoMovie: Sendable {
         }
     }
 
-    private static func index(_ track: AVAssetTrack, until end: CMTime) throws -> SampleIndex {
-        var result = try SampleIndex(end: end)
-        guard let cursor = track.makeSampleCursor(presentationTimeStamp: .zero),
-              cursor.stepInPresentationOrder(byCount: -1) == 0 else { throw Problem.timing }
+    /// AVSampleCursor addresses media time. AVAssetReader emits pictures
+    /// in the edited timeline. Clip only the first picture crossing the
+    /// visible start and map all subsequent PTS by the same exact offset.
+    private static func index(_ track: AVAssetTrack, range: CMTimeRange) async throws -> (SampleIndex, CMTime) {
+        try Task.checkCancellation()
+        var result = try SampleIndex(end: range.duration)
+        let segments = try await track.load(.segments)
+        try Task.checkCancellation()
+        guard segments.count == 1, let segment = segments.first, !segment.isEmpty,
+              segment.timeMapping.target == range, segment.timeMapping.source.duration == range.duration
+        else { throw Problem.edit }
+        let source = segment.timeMapping.source.start
+        guard source.isNumeric, source.epoch == 0, source >= .zero,
+              let cursor = track.makeSampleCursor(presentationTimeStamp: source) else { throw Problem.timing }
+        let first = cursor.presentationTimeStamp
+        guard first.isNumeric, first.epoch == 0, first >= .zero, first <= source else { throw Problem.timing }
+        if cursor.stepInPresentationOrder(byCount: -1) == -1 {
+            guard cursor.presentationTimeStamp < first, cursor.stepInPresentationOrder(byCount: 1) == 1,
+                  cursor.presentationTimeStamp == first else { throw Problem.timing }
+        }
         repeat {
             try Task.checkCancellation()
-            let more = try result.append(pts: cursor.presentationTimeStamp, dts: cursor.decodeTimeStamp,
+            let raw = cursor.presentationTimeStamp
+            guard raw.isNumeric, raw.epoch == 0 else { throw Problem.timing }
+            let pts = raw < source ? CMTime(value: 0, timescale: source.timescale) : raw - source
+            let more = try result.append(pts: pts, dts: cursor.decodeTimeStamp,
                                          sync: cursor.currentSampleSyncInfo.sampleIsFullSync.boolValue)
             if !more { break }
         } while cursor.stepInPresentationOrder(byCount: 1) == 1
-        return result
+        return (result, source - first)
     }
 
     @available(macOS 26, visionOS 26, *)
@@ -199,29 +220,53 @@ struct ExternalStereoMovie: Sendable {
         let total = try await asset.load(.duration)
         guard total.isNumeric, total.epoch == 0, total <= CMTime(value: 60, timescale: 1),
               range.start == .zero, range.duration <= total else { throw Problem.timing }
-        let samples = try index(track, until: range.duration)
+        let (samples, clippedHead) = try await index(track, range: range)
 
         // Also reserve our exact renderer profile when a tool stripped the
         // metadata entirely. A coincidentally identical rig is unsupported.
         let closest = StageCamera(focus: .zero, distance: StageCamera.minimumDistance)
         if baseline == 12_000, fov == 54_000, (1...Int64(closest.disparityAdjustment)).contains(Int64(shift)),
-           width * 9 == height * 16, layout.layerIDs == [0, 1],
-           samples.times.enumerated().allSatisfy({ $0.element == CMTime(value: Int64($0.offset), timescale: MovieFrameTime.fps) }) {
-            throw Problem.reserved
+           width * 9 == height * 16, layout.layerIDs == [0, 1] {
+            // A leading trim can shorten the first interval. Recognize both
+            // the displayed grid and the original grid before clipping.
+            func matchesGrid(_ offset: CMTime) -> Bool {
+                samples.times.indices.dropFirst().allSatisfy { i in
+                    samples.times[i] + offset == CMTime(value: Int64(i), timescale: MovieFrameTime.fps)
+                }
+            }
+            if matchesGrid(.zero) || matchesGrid(clippedHead) { throw Problem.reserved }
         }
         guard VTIsStereoMVHEVCDecodeSupported() else { throw Problem.decoder }
         guard try FileStamp(file.url) == stamp else { throw Problem.changed }
-        return Self(timestamps: samples.times, duration: range.duration, width: width, height: height,
-                    baselineMeters: Double(baseline) / 1_000_000, horizontalFOVDegrees: Double(fov) / 1_000,
-                    adjustment: Double(shift) / 10_000, file: file, stamp: stamp, layerIDs: layout.layerIDs,
-                    readStarts: samples.starts)
+        let movie = Self(timestamps: samples.times, duration: range.duration, width: width, height: height,
+                         baselineMeters: Double(baseline) / 1_000_000, horizontalFOVDegrees: Double(fov) / 1_000,
+                         adjustment: Double(shift) / 10_000, file: file, stamp: stamp, layerIDs: layout.layerIDs,
+                         readStarts: samples.starts)
+        // A passthrough cut can leave pictures before its first decodable
+        // sync point. Reject an empty lead instead of shifting pair numbers.
+        do { _ = try await movie.pictures(0) }
+        catch Problem.frame {
+            try Task.checkCancellation()
+            throw Problem.lead
+        }
+        return movie
+    }
+
+    /// Reuse the scoped asset that supplied this index. A second asset
+    /// created from the path could resolve to a different movie.
+    func validatedFile() async throws -> ScopedFile {
+        try Task.checkCancellation()
+        guard try FileStamp(file.url) == stamp else { throw Problem.changed }
+        try Task.checkCancellation()
+        return file
     }
 
     @available(macOS 26, visionOS 26, *)
-    func decode(_ index: Int) async throws -> StereoInspection {
+    private func pictures(_ index: Int) async throws -> (CMTaggedDynamicBuffer, CMTaggedDynamicBuffer) {
         try Task.checkCancellation()
         guard timestamps.indices.contains(index) else { throw Problem.frame }
-        guard try FileStamp(file.url) == stamp, let asset = file.movieAsset,
+        let source = try await validatedFile()
+        guard let asset = source.movieAsset,
               let track = try await asset.loadTracks(withMediaType: .video).first else { throw Problem.changed }
         let reader = try AVAssetReader(asset: asset)
         let end = index + 1 == timestamps.count ? duration : timestamps[index + 1]
@@ -250,10 +295,17 @@ struct ExternalStereoMovie: Sendable {
               views.layerIDs == layerIDs else { throw Problem.frame }
         try Task.checkCancellation()
         guard try await provider.next() == nil, reader.status == .completed else { throw Problem.frame }
+        try Task.checkCancellation()
         guard try FileStamp(file.url) == stamp else { throw Problem.changed }
+        return (buffers[views.leftIndex], buffers[views.rightIndex])
+    }
+
+    @available(macOS 26, visionOS 26, *)
+    func decode(_ index: Int) async throws -> StereoInspection {
+        let (leftBuffer, rightBuffer) = try await pictures(index)
         return try autoreleasepool {
-            let left = try StereoMovieFrame.image(buffers[views.leftIndex], width: width, height: height)
-            let right = try StereoMovieFrame.image(buffers[views.rightIndex], width: width, height: height)
+            let left = try StereoMovieFrame.image(leftBuffer, width: width, height: height)
+            let right = try StereoMovieFrame.image(rightBuffer, width: width, height: height)
             let coverage = try StereoInspection.matchCoverage(left: left, right: right)
             try Task.checkCancellation()
             return StereoInspection(left: left, right: right, coverage: coverage,

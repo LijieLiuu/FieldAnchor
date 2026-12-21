@@ -1,0 +1,2581 @@
+scenario,width,index,defect,spot_sample,attempts,matched,depth,median_x,median_y,vertical_p95,flag
+hiddenStop,320,0,clean,true,12,10,10,4.0,0.0,0.0,
+hiddenStop,320,1,clean,false,13,10,10,4.0,0.0,0.0,
+hiddenStop,320,2,swapped,false,14,12,0,-4.0,0.0,0.0,Negative disparity
+hiddenStop,320,3,clean,false,11,10,10,4.0,0.0,0.0,
+hiddenStop,320,4,clean,false,12,10,10,4.0,0.0,0.0,
+hiddenStop,320,5,clean,false,14,12,12,4.0,0.0,0.0,
+hiddenStop,320,6,duplicate,false,13,13,0,0.0,0.0,0.0,Near-zero disparity
+hiddenStop,320,7,clean,false,13,12,12,4.0,0.0,0.0,
+hiddenStop,320,8,clean,false,15,13,13,4.0,0.0,0.0,
+hiddenStop,320,9,clean,false,13,11,11,4.0,0.0,0.0,
+hiddenStop,320,10,verticalUp,false,14,10,0,4.0,2.0,2.0,Vertical shift
+hiddenStop,320,11,clean,false,13,11,11,4.0,0.0,0.0,
+hiddenStop,320,12,clean,false,12,10,10,4.0,0.0,0.0,
+hiddenStop,320,13,clean,false,14,12,12,4.0,0.0,0.0,
+hiddenStop,320,14,verticalDown,false,13,12,0,4.0,-2.0,2.0,Vertical shift
+hiddenStop,320,15,clean,true,11,11,11,4.0,0.0,0.0,
+hiddenStop,320,16,clean,false,11,10,10,4.0,0.0,0.0,
+hiddenStop,320,17,clean,false,10,9,9,4.0,0.0,0.0,
+hiddenStop,320,18,clean,false,11,10,10,4.0,0.0,0.0,
+hiddenStop,320,19,outsideSearch,false,10,1,0,-2.0,-3.0,3.0,Sparse evidence
+hiddenStop,320,20,clean,false,10,10,10,4.0,0.0,0.0,
+hiddenStop,320,21,clean,false,11,11,11,4.0,0.0,0.0,
+hiddenStop,320,22,clean,false,10,10,10,4.0,0.0,0.0,
+hiddenStop,320,23,missingRight,false,11,0,0,,,,No mutual matches
+hiddenStop,320,24,clean,false,11,11,11,4.0,0.0,0.0,
+hiddenStop,320,25,clean,false,14,13,13,4.0,0.0,0.0,
+hiddenStop,320,26,clean,false,11,11,11,4.0,0.0,0.0,
+hiddenStop,320,27,flat,false,0,0,0,,,,No textured samples
+hiddenStop,320,28,clean,false,10,10,10,4.0,0.0,0.0,
+hiddenStop,320,29,clean,false,9,9,9,4.0,0.0,0.0,
+hiddenStop,320,30,clean,true,10,10,10,4.0,0.0,0.0,
+hiddenStop,320,31,clean,false,11,10,10,4.0,0.0,0.0,
+hiddenStop,320,32,swapped,false,10,9,0,-4.0,0.0,0.0,Negative disparity
+hiddenStop,320,33,clean,false,11,10,10,4.0,0.0,0.0,
+hiddenStop,320,34,clean,false,8,8,8,4.0,0.0,0.0,
+hiddenStop,320,35,clean,false,13,11,11,4.0,0.0,0.0,
+hiddenStop,320,36,duplicate,false,12,12,0,0.0,0.0,0.0,Near-zero disparity
+hiddenStop,320,37,clean,false,12,12,12,4.0,0.0,0.0,
+hiddenStop,320,38,clean,false,15,15,15,4.0,0.0,0.0,
+hiddenStop,320,39,clean,false,13,13,13,4.0,0.0,0.0,
+hiddenStop,320,40,verticalUp,false,19,15,0,4.0,2.0,2.0,Vertical shift
+hiddenStop,320,41,clean,false,11,11,11,4.0,0.0,0.0,
+hiddenStop,320,42,clean,false,5,5,5,4.0,0.0,0.0,Sparse evidence
+hiddenStop,320,43,clean,false,6,6,6,4.0,0.0,0.0,Sparse evidence
+hiddenStop,320,44,verticalDown,false,10,10,0,4.0,-2.0,2.0,Vertical shift
+hiddenStop,320,45,clean,true,10,10,10,4.0,0.0,0.0,
+hiddenStop,320,46,clean,false,11,11,11,4.0,0.0,0.0,
+hiddenStop,320,47,clean,false,12,12,12,4.0,0.0,0.0,
+hiddenStop,320,48,clean,false,14,14,14,4.0,0.0,0.0,
+hiddenStop,320,49,outsideSearch,false,17,0,0,,,,No mutual matches
+hiddenStop,320,50,clean,false,10,10,10,4.0,0.0,0.0,
+hiddenStop,320,51,clean,false,13,13,13,4.0,0.0,0.0,
+hiddenStop,320,52,clean,false,9,9,9,4.0,0.0,0.0,
+hiddenStop,320,53,missingRight,false,10,0,0,,,,No mutual matches
+hiddenStop,320,54,clean,false,18,18,18,4.0,0.0,0.0,
+hiddenStop,320,55,clean,false,15,15,15,4.0,0.0,0.0,
+hiddenStop,320,56,clean,false,23,22,22,4.0,0.0,0.0,
+hiddenStop,320,57,flat,false,0,0,0,,,,No textured samples
+hiddenStop,320,58,clean,false,17,16,16,4.0,0.0,0.0,
+hiddenStop,320,59,clean,false,15,13,13,4.0,0.0,0.0,
+hiddenStop,320,60,clean,true,16,14,14,4.0,0.0,0.0,
+hiddenStop,320,61,clean,false,7,7,7,4.0,0.0,0.0,Sparse evidence
+hiddenStop,320,62,swapped,false,9,9,0,-4.0,0.0,0.0,Negative disparity
+hiddenStop,320,63,clean,false,8,7,7,4.0,0.0,0.0,Sparse evidence
+hiddenStop,320,64,clean,false,7,6,6,4.0,0.0,0.0,Sparse evidence
+hiddenStop,320,65,clean,false,3,3,3,4.0,0.0,0.0,Sparse evidence
+hiddenStop,320,66,duplicate,false,1,1,0,0.0,0.0,0.0,Sparse evidence
+hiddenStop,320,67,clean,false,1,1,1,4.0,0.0,0.0,Sparse evidence
+hiddenStop,320,68,clean,false,0,0,0,,,,No textured samples
+hiddenStop,320,69,clean,false,0,0,0,,,,No textured samples
+hiddenStop,320,70,verticalUp,false,0,0,0,,,,No textured samples
+hiddenStop,320,71,clean,false,0,0,0,,,,No textured samples
+hiddenStop,320,72,clean,false,0,0,0,,,,No textured samples
+hiddenStop,320,73,clean,false,0,0,0,,,,No textured samples
+hiddenStop,320,74,verticalDown,false,0,0,0,,,,No textured samples
+hiddenStop,320,75,clean,true,0,0,0,,,,No textured samples
+hiddenStop,320,76,clean,false,11,9,9,4.0,0.0,0.0,
+hiddenStop,320,77,clean,false,12,10,10,4.0,0.0,0.0,
+hiddenStop,320,78,clean,false,11,9,9,4.0,0.0,0.0,
+hiddenStop,320,79,outsideSearch,false,15,0,0,,,,No mutual matches
+hiddenStop,320,80,clean,false,14,12,12,4.0,0.0,0.0,
+hiddenStop,320,81,clean,false,18,16,16,4.0,0.0,0.0,
+hiddenStop,320,82,clean,false,16,14,14,4.0,0.0,0.0,
+hiddenStop,320,83,missingRight,false,15,0,0,,,,No mutual matches
+hiddenStop,320,84,clean,false,16,14,14,4.0,0.0,0.0,
+hiddenStop,320,85,clean,false,15,13,13,4.0,0.0,0.0,
+hiddenStop,320,86,clean,false,14,12,12,4.0,0.0,0.0,
+hiddenStop,320,87,flat,false,0,0,0,,,,No textured samples
+hiddenStop,320,88,clean,false,12,10,10,4.0,0.0,0.0,
+hiddenStop,320,89,clean,false,12,10,10,4.0,0.0,0.0,
+hiddenStop,320,90,clean,true,12,10,10,4.0,0.0,0.0,
+hiddenStop,320,91,clean,false,13,11,11,4.0,0.0,0.0,
+hiddenStop,320,92,swapped,false,10,10,0,-4.0,0.0,0.0,Negative disparity
+hiddenStop,320,93,clean,false,12,10,10,4.0,0.0,0.0,
+hiddenStop,320,94,clean,false,11,9,9,4.0,0.0,0.0,
+hiddenStop,320,95,clean,false,12,10,10,4.0,0.0,0.0,
+hiddenStop,320,96,duplicate,false,14,14,0,0.0,0.0,0.0,Near-zero disparity
+hiddenStop,320,97,clean,false,16,14,14,4.0,0.0,0.0,
+hiddenStop,320,98,clean,false,15,13,13,4.0,0.0,0.0,
+hiddenStop,320,99,clean,false,15,13,13,4.0,0.0,0.0,
+hiddenStop,320,100,verticalUp,false,13,11,0,4.0,2.0,2.0,Vertical shift
+hiddenStop,320,101,clean,false,13,11,11,4.0,0.0,0.0,
+hiddenStop,320,102,clean,false,14,12,12,4.0,0.0,0.0,
+hiddenStop,320,103,clean,false,14,12,12,4.0,0.0,0.0,
+hiddenStop,320,104,verticalDown,false,14,11,0,4.0,-2.0,2.0,Vertical shift
+hiddenStop,320,105,clean,true,13,10,10,4.0,0.0,0.0,
+hiddenStop,320,106,clean,false,9,7,7,4.0,0.0,0.0,Sparse evidence
+hiddenStop,320,107,clean,false,9,7,7,4.0,0.0,0.0,Sparse evidence
+hiddenStop,320,108,clean,false,6,5,5,4.0,0.0,0.0,Sparse evidence
+hiddenStop,320,109,outsideSearch,false,3,0,0,,,,No mutual matches
+hiddenStop,320,110,clean,false,2,1,1,4.0,0.0,0.0,Sparse evidence
+hiddenStop,320,111,clean,false,0,0,0,,,,No textured samples
+hiddenStop,320,112,clean,false,0,0,0,,,,No textured samples
+hiddenStop,320,113,missingRight,false,0,0,0,,,,No textured samples
+hiddenStop,320,114,clean,false,0,0,0,,,,No textured samples
+hiddenStop,320,115,clean,false,0,0,0,,,,No textured samples
+hiddenStop,320,116,clean,false,0,0,0,,,,No textured samples
+hiddenStop,320,117,flat,false,0,0,0,,,,No textured samples
+hiddenStop,320,118,clean,false,0,0,0,,,,No textured samples
+hiddenStop,320,119,clean,false,0,0,0,,,,No textured samples
+hiddenStop,320,120,clean,true,0,0,0,,,,No textured samples
+hiddenStop,320,121,clean,false,0,0,0,,,,No textured samples
+hiddenStop,320,122,swapped,false,0,0,0,,,,No textured samples
+hiddenStop,320,123,clean,false,0,0,0,,,,No textured samples
+hiddenStop,320,124,clean,false,0,0,0,,,,No textured samples
+hiddenStop,320,125,clean,false,0,0,0,,,,No textured samples
+hiddenStop,320,126,duplicate,false,0,0,0,,,,No textured samples
+hiddenStop,320,127,clean,false,0,0,0,,,,No textured samples
+hiddenStop,320,128,clean,false,0,0,0,,,,No textured samples
+hiddenStop,320,129,clean,false,0,0,0,,,,No textured samples
+hiddenStop,320,130,verticalUp,false,0,0,0,,,,No textured samples
+hiddenStop,320,131,clean,false,0,0,0,,,,No textured samples
+hiddenStop,320,132,clean,false,0,0,0,,,,No textured samples
+hiddenStop,320,133,clean,false,0,0,0,,,,No textured samples
+hiddenStop,320,134,verticalDown,false,0,0,0,,,,No textured samples
+hiddenStop,320,135,clean,true,0,0,0,,,,No textured samples
+hiddenStop,320,136,clean,false,0,0,0,,,,No textured samples
+hiddenStop,320,137,clean,false,0,0,0,,,,No textured samples
+hiddenStop,320,138,clean,false,0,0,0,,,,No textured samples
+hiddenStop,320,139,outsideSearch,false,0,0,0,,,,No textured samples
+hiddenStop,320,140,clean,false,0,0,0,,,,No textured samples
+hiddenStop,320,141,clean,false,17,11,11,4.0,0.0,0.0,
+hiddenStop,320,142,clean,false,16,9,9,4.0,0.0,0.0,
+hiddenStop,320,143,missingRight,false,17,0,0,,,,No mutual matches
+hiddenStop,320,144,clean,false,18,10,10,4.0,0.0,0.0,
+hiddenStop,320,145,clean,false,18,11,11,4.0,0.0,0.0,
+hiddenStop,320,146,clean,false,15,8,8,4.0,0.0,0.0,
+hiddenStop,320,147,flat,false,0,0,0,,,,No textured samples
+hiddenStop,320,148,clean,false,15,8,8,4.0,0.0,0.0,
+hiddenStop,320,149,clean,false,14,8,8,4.0,0.0,0.0,
+hiddenStop,320,150,clean,true,14,8,8,4.0,0.0,0.0,
+hiddenStop,320,151,clean,false,16,10,10,4.0,0.0,0.0,
+hiddenStop,320,152,swapped,false,13,7,0,-4.0,0.0,0.0,Sparse evidence
+hiddenStop,320,153,clean,false,15,8,8,4.0,0.0,0.0,
+hiddenStop,320,154,clean,false,15,9,9,4.0,0.0,0.0,
+hiddenStop,320,155,clean,false,14,9,9,4.0,0.0,0.0,
+hiddenStop,320,156,duplicate,false,17,17,0,0.0,0.0,0.0,Near-zero disparity
+hiddenStop,320,157,clean,false,18,13,13,4.0,0.0,0.0,
+hiddenStop,320,158,clean,false,15,9,9,4.0,0.0,0.0,
+hiddenStop,320,159,clean,false,16,10,10,4.0,0.0,0.0,
+hiddenStop,320,160,verticalUp,false,17,10,0,4.0,2.0,2.0,Vertical shift
+hiddenStop,320,161,clean,false,17,12,12,4.0,0.0,0.0,
+hiddenStop,320,162,clean,false,15,10,10,4.0,0.0,0.0,
+hiddenStop,320,163,clean,false,15,11,11,4.0,0.0,0.0,
+hiddenStop,320,164,verticalDown,false,15,11,0,4.0,-2.0,2.0,Vertical shift
+hiddenStop,320,165,clean,true,15,11,11,4.0,0.0,0.0,
+hiddenStop,320,166,clean,false,15,10,10,4.0,0.0,0.0,
+hiddenStop,320,167,clean,false,16,11,11,4.0,0.0,0.0,
+hiddenStop,320,168,clean,false,17,8,8,4.0,0.0,0.0,
+hiddenStop,320,169,outsideSearch,false,15,0,0,,,,No mutual matches
+hiddenStop,320,170,clean,false,16,9,9,4.0,0.0,0.0,
+hiddenStop,320,171,clean,false,17,12,12,4.0,0.0,0.0,
+hiddenStop,320,172,clean,false,15,6,6,4.0,0.0,0.0,Sparse evidence
+hiddenStop,320,173,missingRight,false,23,0,0,,,,No mutual matches
+hiddenStop,320,174,clean,false,19,12,12,4.0,0.0,0.0,
+hiddenStop,320,175,clean,false,16,11,11,4.0,0.0,0.0,
+hiddenStop,320,176,clean,false,24,14,14,4.0,0.0,0.0,
+hiddenStop,320,177,flat,false,0,0,0,,,,No textured samples
+hiddenStop,320,178,clean,false,28,20,20,4.0,0.0,0.0,
+hiddenStop,320,179,clean,false,18,11,11,4.0,0.0,0.0,
+hiddenStop,320,180,clean,true,14,11,11,4.0,0.0,0.0,
+hiddenStop,320,181,clean,false,24,19,19,4.0,0.0,0.0,
+hiddenStop,320,182,swapped,false,26,22,0,-4.0,0.0,0.0,Negative disparity
+hiddenStop,320,183,clean,false,19,17,17,4.0,0.0,0.0,
+hiddenStop,320,184,clean,false,18,14,14,4.0,0.0,0.0,
+hiddenStop,320,185,clean,false,13,12,12,4.0,0.0,0.0,
+hiddenStop,320,186,duplicate,false,22,22,0,0.0,0.0,0.0,Near-zero disparity
+hiddenStop,320,187,clean,false,25,22,22,4.0,0.0,0.0,
+hiddenStop,320,188,clean,false,18,16,16,4.0,0.0,0.0,
+hiddenStop,320,189,clean,false,17,16,16,4.0,0.0,0.0,
+hiddenStop,320,190,verticalUp,false,16,15,0,4.0,2.0,2.0,Vertical shift
+hiddenStop,320,191,clean,false,14,10,10,4.0,0.0,0.0,
+hiddenStop,320,192,clean,false,17,17,17,4.0,0.0,0.0,
+hiddenStop,320,193,clean,false,15,13,13,4.0,0.0,0.0,
+hiddenStop,320,194,verticalDown,false,14,13,0,4.0,-2.0,2.0,Vertical shift
+hiddenStop,320,195,clean,true,22,22,22,4.0,0.0,0.0,
+hiddenStop,320,196,clean,false,17,17,17,4.0,0.0,0.0,
+hiddenStop,320,197,clean,false,15,15,15,4.0,0.0,0.0,
+hiddenStop,320,198,clean,false,20,19,19,4.0,0.0,0.0,
+hiddenStop,320,199,outsideSearch,false,16,0,0,,,,No mutual matches
+hiddenStop,320,200,clean,false,15,14,14,4.0,0.0,0.0,
+hiddenStop,320,201,clean,false,17,17,17,4.0,0.0,0.0,
+hiddenStop,320,202,clean,false,13,12,12,4.0,0.0,0.0,
+hiddenStop,320,203,missingRight,false,15,0,0,,,,No mutual matches
+hiddenStop,320,204,clean,false,18,18,18,4.0,0.0,0.0,
+hiddenStop,320,205,clean,false,16,16,16,4.0,0.0,0.0,
+hiddenStop,320,206,clean,false,17,17,17,4.0,0.0,0.0,
+hiddenStop,320,207,flat,false,0,0,0,,,,No textured samples
+hiddenStop,320,208,clean,false,25,25,25,4.0,0.0,0.0,
+hiddenStop,320,209,clean,false,23,22,22,4.0,0.0,0.0,
+hiddenStop,320,210,clean,true,14,12,12,4.0,0.0,0.0,
+hiddenStop,320,211,clean,false,28,28,28,4.0,0.0,0.0,
+hiddenStop,320,212,swapped,false,22,20,0,-4.0,0.0,0.0,Negative disparity
+hiddenStop,320,213,clean,false,20,19,19,4.0,0.0,0.0,
+hiddenStop,320,214,clean,false,18,18,18,4.0,0.0,0.0,
+hiddenStop,320,215,clean,false,19,19,19,4.0,0.0,0.0,
+hiddenStop,320,216,duplicate,false,18,18,0,0.0,0.0,0.0,Near-zero disparity
+hiddenStop,320,217,clean,false,19,19,19,4.0,0.0,0.0,
+hiddenStop,320,218,clean,false,19,19,19,4.0,0.0,0.0,
+hiddenStop,320,219,clean,false,17,17,17,4.0,0.0,0.0,
+hiddenStop,320,220,verticalUp,false,11,11,0,4.0,2.0,2.0,Vertical shift
+hiddenStop,320,221,clean,false,15,12,12,4.0,0.0,0.0,
+hiddenStop,320,222,clean,false,9,9,9,4.0,0.0,0.0,
+hiddenStop,320,223,clean,false,13,12,12,4.0,0.0,0.0,
+hiddenStop,320,224,verticalDown,false,14,13,0,4.0,-2.0,2.0,Vertical shift
+hiddenStop,320,225,clean,true,14,14,14,4.0,0.0,0.0,
+hiddenStop,320,226,clean,false,14,13,13,4.0,0.0,0.0,
+hiddenStop,320,227,clean,false,9,9,9,4.0,0.0,0.0,
+hiddenStop,320,228,clean,false,12,12,12,4.0,0.0,0.0,
+hiddenStop,320,229,outsideSearch,false,11,0,0,,,,No mutual matches
+hiddenStop,320,230,clean,false,5,5,5,4.0,0.0,0.0,Sparse evidence
+hiddenStop,320,231,clean,false,8,7,7,4.0,0.0,0.0,Sparse evidence
+hiddenStop,320,232,clean,false,7,7,7,4.0,0.0,0.0,Sparse evidence
+hiddenStop,320,233,missingRight,false,10,0,0,,,,No mutual matches
+hiddenStop,320,234,clean,false,11,9,9,4.0,0.0,0.0,
+hiddenStop,320,235,clean,false,11,8,8,4.0,0.0,0.0,
+hiddenStop,320,236,clean,false,11,9,9,4.0,0.0,0.0,
+hiddenStop,320,237,flat,false,0,0,0,,,,No textured samples
+hiddenStop,320,238,clean,false,11,10,10,4.0,0.0,0.0,
+hiddenStop,320,239,clean,false,11,9,9,4.0,0.0,0.0,
+hiddenStop,640,0,clean,true,26,13,13,8.0,0.0,1.0,
+hiddenStop,640,1,clean,false,27,15,15,8.0,0.0,1.0,
+hiddenStop,640,2,swapped,false,21,11,0,-8.0,0.0,1.0,Negative disparity
+hiddenStop,640,3,clean,false,25,11,11,8.0,0.0,1.0,
+hiddenStop,640,4,clean,false,25,13,13,8.0,0.0,1.0,
+hiddenStop,640,5,clean,false,27,12,12,8.0,0.0,1.0,
+hiddenStop,640,6,duplicate,false,25,25,0,0.0,0.0,0.0,Near-zero disparity
+hiddenStop,640,7,clean,false,26,11,11,8.0,0.0,1.0,
+hiddenStop,640,8,clean,false,26,12,12,8.0,0.0,1.0,
+hiddenStop,640,9,clean,false,29,15,15,8.0,0.0,1.0,
+hiddenStop,640,10,verticalUp,false,27,14,1,8.0,2.0,2.0,Vertical shift
+hiddenStop,640,11,clean,false,26,12,12,8.0,0.0,1.0,
+hiddenStop,640,12,clean,false,24,14,14,8.0,0.0,1.0,
+hiddenStop,640,13,clean,false,26,13,13,8.0,0.0,1.0,
+hiddenStop,640,14,verticalDown,false,26,12,0,8.0,-2.0,3.0,Vertical shift
+hiddenStop,640,15,clean,true,27,14,14,8.0,0.0,1.0,
+hiddenStop,640,16,clean,false,26,14,14,8.0,0.0,1.0,
+hiddenStop,640,17,clean,false,26,14,14,8.0,0.0,1.0,
+hiddenStop,640,18,clean,false,23,11,11,8.0,0.0,1.0,
+hiddenStop,640,19,outsideSearch,false,27,0,0,,,,No mutual matches
+hiddenStop,640,20,clean,false,26,14,14,8.0,0.0,1.0,
+hiddenStop,640,21,clean,false,27,13,13,8.0,0.0,1.0,
+hiddenStop,640,22,clean,false,25,13,13,8.0,0.0,1.0,
+hiddenStop,640,23,missingRight,false,25,0,0,,,,No mutual matches
+hiddenStop,640,24,clean,false,24,12,12,8.0,0.0,1.0,
+hiddenStop,640,25,clean,false,26,11,11,8.0,0.0,0.0,
+hiddenStop,640,26,clean,false,27,13,13,8.0,0.0,1.0,
+hiddenStop,640,27,flat,false,0,0,0,,,,No textured samples
+hiddenStop,640,28,clean,false,25,12,12,8.0,0.0,1.0,
+hiddenStop,640,29,clean,false,25,11,11,8.0,0.0,1.0,
+hiddenStop,640,30,clean,true,27,13,13,8.0,0.0,1.0,
+hiddenStop,640,31,clean,false,21,11,11,8.0,0.0,1.0,
+hiddenStop,640,32,swapped,false,21,11,0,-9.0,0.0,1.0,Negative disparity
+hiddenStop,640,33,clean,false,25,18,18,8.5,0.0,0.0,
+hiddenStop,640,34,clean,false,30,22,22,8.0,0.0,0.0,
+hiddenStop,640,35,clean,false,31,19,19,8.0,0.0,1.0,
+hiddenStop,640,36,duplicate,false,30,30,0,0.0,0.0,0.0,Near-zero disparity
+hiddenStop,640,37,clean,false,34,23,23,8.0,0.0,0.0,
+hiddenStop,640,38,clean,false,27,19,19,8.0,0.0,0.0,
+hiddenStop,640,39,clean,false,26,21,21,8.0,0.0,0.0,
+hiddenStop,640,40,verticalUp,false,26,21,0,8.0,2.0,2.0,Vertical shift
+hiddenStop,640,41,clean,false,32,23,23,8.0,0.0,0.0,
+hiddenStop,640,42,clean,false,30,26,26,8.0,0.0,0.0,
+hiddenStop,640,43,clean,false,25,17,17,8.0,0.0,0.0,
+hiddenStop,640,44,verticalDown,false,28,21,0,8.0,-2.0,2.0,Vertical shift
+hiddenStop,640,45,clean,true,29,23,23,8.0,0.0,0.0,
+hiddenStop,640,46,clean,false,31,23,23,8.0,0.0,0.0,
+hiddenStop,640,47,clean,false,33,23,23,8.0,0.0,0.0,
+hiddenStop,640,48,clean,false,29,22,22,8.0,0.0,0.0,
+hiddenStop,640,49,outsideSearch,false,34,0,0,,,,No mutual matches
+hiddenStop,640,50,clean,false,32,23,23,8.0,0.0,0.0,
+hiddenStop,640,51,clean,false,26,18,18,8.0,0.0,1.0,
+hiddenStop,640,52,clean,false,41,27,27,8.0,0.0,0.0,
+hiddenStop,640,53,missingRight,false,39,0,0,,,,No mutual matches
+hiddenStop,640,54,clean,false,35,24,24,8.0,0.0,0.0,
+hiddenStop,640,55,clean,false,39,29,29,8.0,0.0,0.0,
+hiddenStop,640,56,clean,false,38,28,28,8.0,0.0,0.0,
+hiddenStop,640,57,flat,false,0,0,0,,,,No textured samples
+hiddenStop,640,58,clean,false,40,28,28,8.0,0.0,0.0,
+hiddenStop,640,59,clean,false,40,27,27,8.0,0.0,0.0,
+hiddenStop,640,60,clean,true,42,26,25,7.0,0.0,0.0,
+hiddenStop,640,61,clean,false,40,26,26,7.5,0.0,0.0,
+hiddenStop,640,62,swapped,false,34,24,0,-8.0,0.0,0.0,Negative disparity
+hiddenStop,640,63,clean,false,27,17,17,7.0,0.0,0.0,
+hiddenStop,640,64,clean,false,27,17,17,8.0,0.0,0.0,
+hiddenStop,640,65,clean,false,18,11,11,8.0,0.0,0.0,
+hiddenStop,640,66,duplicate,false,12,12,0,0.0,0.0,0.0,Near-zero disparity
+hiddenStop,640,67,clean,false,7,7,7,8.0,0.0,0.0,Sparse evidence
+hiddenStop,640,68,clean,false,5,5,5,8.0,0.0,0.0,Sparse evidence
+hiddenStop,640,69,clean,false,3,3,3,8.0,0.0,0.0,Sparse evidence
+hiddenStop,640,70,verticalUp,false,0,0,0,,,,No textured samples
+hiddenStop,640,71,clean,false,0,0,0,,,,No textured samples
+hiddenStop,640,72,clean,false,0,0,0,,,,No textured samples
+hiddenStop,640,73,clean,false,0,0,0,,,,No textured samples
+hiddenStop,640,74,verticalDown,false,0,0,0,,,,No textured samples
+hiddenStop,640,75,clean,true,0,0,0,,,,No textured samples
+hiddenStop,640,76,clean,false,40,24,23,7.0,0.0,0.0,
+hiddenStop,640,77,clean,false,46,27,26,7.0,0.0,0.0,
+hiddenStop,640,78,clean,false,44,27,26,7.0,0.0,0.0,
+hiddenStop,640,79,outsideSearch,false,45,0,0,,,,No mutual matches
+hiddenStop,640,80,clean,false,41,27,26,7.0,0.0,0.0,
+hiddenStop,640,81,clean,false,43,28,27,8.0,0.0,0.0,
+hiddenStop,640,82,clean,false,43,31,30,8.0,0.0,0.0,
+hiddenStop,640,83,missingRight,false,41,0,0,,,,No mutual matches
+hiddenStop,640,84,clean,false,39,27,26,7.0,0.0,0.0,
+hiddenStop,640,85,clean,false,41,30,29,7.0,0.0,0.0,
+hiddenStop,640,86,clean,false,39,25,24,7.0,0.0,0.0,
+hiddenStop,640,87,flat,false,0,0,0,,,,No textured samples
+hiddenStop,640,88,clean,false,43,27,26,7.0,0.0,0.0,
+hiddenStop,640,89,clean,false,44,27,26,8.0,0.0,0.0,
+hiddenStop,640,90,clean,true,42,25,24,7.0,0.0,0.0,
+hiddenStop,640,91,clean,false,44,24,23,7.0,0.0,0.0,
+hiddenStop,640,92,swapped,false,38,25,0,-8.0,0.0,0.0,Negative disparity
+hiddenStop,640,93,clean,false,45,29,28,7.0,0.0,0.0,
+hiddenStop,640,94,clean,false,45,29,28,8.0,0.0,0.0,
+hiddenStop,640,95,clean,false,45,27,26,8.0,0.0,0.0,
+hiddenStop,640,96,duplicate,false,43,43,0,0.0,0.0,0.0,Near-zero disparity
+hiddenStop,640,97,clean,false,46,32,31,7.0,0.0,0.0,
+hiddenStop,640,98,clean,false,44,29,28,7.0,0.0,0.0,
+hiddenStop,640,99,clean,false,40,26,25,7.0,0.0,0.0,
+hiddenStop,640,100,verticalUp,false,40,25,0,7.0,2.0,2.0,Vertical shift
+hiddenStop,640,101,clean,false,43,29,28,7.0,0.0,0.0,
+hiddenStop,640,102,clean,false,41,27,26,7.0,0.0,0.0,
+hiddenStop,640,103,clean,false,43,30,29,7.0,0.0,0.0,
+hiddenStop,640,104,verticalDown,false,44,28,0,7.5,-2.0,2.0,Vertical shift
+hiddenStop,640,105,clean,true,38,24,23,8.0,0.0,0.0,
+hiddenStop,640,106,clean,false,35,19,19,7.0,0.0,0.0,
+hiddenStop,640,107,clean,false,27,16,16,7.5,0.0,0.0,
+hiddenStop,640,108,clean,false,20,10,10,7.0,0.0,0.0,
+hiddenStop,640,109,outsideSearch,false,15,0,0,,,,No mutual matches
+hiddenStop,640,110,clean,false,9,4,4,7.0,0.0,0.0,Sparse evidence
+hiddenStop,640,111,clean,false,6,4,4,7.5,0.0,0.0,Sparse evidence
+hiddenStop,640,112,clean,false,2,2,2,7.5,0.0,0.0,Sparse evidence
+hiddenStop,640,113,missingRight,false,1,0,0,,,,No mutual matches
+hiddenStop,640,114,clean,false,1,1,1,8.0,0.0,0.0,Sparse evidence
+hiddenStop,640,115,clean,false,0,0,0,,,,No textured samples
+hiddenStop,640,116,clean,false,0,0,0,,,,No textured samples
+hiddenStop,640,117,flat,false,0,0,0,,,,No textured samples
+hiddenStop,640,118,clean,false,0,0,0,,,,No textured samples
+hiddenStop,640,119,clean,false,0,0,0,,,,No textured samples
+hiddenStop,640,120,clean,true,0,0,0,,,,No textured samples
+hiddenStop,640,121,clean,false,0,0,0,,,,No textured samples
+hiddenStop,640,122,swapped,false,0,0,0,,,,No textured samples
+hiddenStop,640,123,clean,false,0,0,0,,,,No textured samples
+hiddenStop,640,124,clean,false,0,0,0,,,,No textured samples
+hiddenStop,640,125,clean,false,0,0,0,,,,No textured samples
+hiddenStop,640,126,duplicate,false,0,0,0,,,,No textured samples
+hiddenStop,640,127,clean,false,0,0,0,,,,No textured samples
+hiddenStop,640,128,clean,false,0,0,0,,,,No textured samples
+hiddenStop,640,129,clean,false,0,0,0,,,,No textured samples
+hiddenStop,640,130,verticalUp,false,0,0,0,,,,No textured samples
+hiddenStop,640,131,clean,false,0,0,0,,,,No textured samples
+hiddenStop,640,132,clean,false,0,0,0,,,,No textured samples
+hiddenStop,640,133,clean,false,0,0,0,,,,No textured samples
+hiddenStop,640,134,verticalDown,false,0,0,0,,,,No textured samples
+hiddenStop,640,135,clean,true,0,0,0,,,,No textured samples
+hiddenStop,640,136,clean,false,0,0,0,,,,No textured samples
+hiddenStop,640,137,clean,false,0,0,0,,,,No textured samples
+hiddenStop,640,138,clean,false,0,0,0,,,,No textured samples
+hiddenStop,640,139,outsideSearch,false,0,0,0,,,,No textured samples
+hiddenStop,640,140,clean,false,0,0,0,,,,No textured samples
+hiddenStop,640,141,clean,false,40,31,31,7.0,0.0,0.0,
+hiddenStop,640,142,clean,false,42,33,33,7.0,0.0,0.0,
+hiddenStop,640,143,missingRight,false,45,0,0,,,,No mutual matches
+hiddenStop,640,144,clean,false,42,33,33,7.0,0.0,0.0,
+hiddenStop,640,145,clean,false,43,37,37,7.0,0.0,0.0,
+hiddenStop,640,146,clean,false,42,35,35,7.0,0.0,0.0,
+hiddenStop,640,147,flat,false,0,0,0,,,,No textured samples
+hiddenStop,640,148,clean,false,42,35,35,7.0,0.0,0.0,
+hiddenStop,640,149,clean,false,40,33,33,7.0,0.0,0.0,
+hiddenStop,640,150,clean,true,40,31,31,7.0,0.0,0.0,
+hiddenStop,640,151,clean,false,41,33,33,7.0,0.0,0.0,
+hiddenStop,640,152,swapped,false,39,31,0,-7.0,0.0,0.0,Negative disparity
+hiddenStop,640,153,clean,false,44,34,34,7.0,0.0,0.0,
+hiddenStop,640,154,clean,false,44,36,36,7.0,0.0,0.0,
+hiddenStop,640,155,clean,false,41,32,32,7.0,0.0,0.0,
+hiddenStop,640,156,duplicate,false,44,44,0,0.0,0.0,0.0,Near-zero disparity
+hiddenStop,640,157,clean,false,42,32,32,7.0,0.0,0.0,
+hiddenStop,640,158,clean,false,42,29,29,7.0,0.0,0.0,
+hiddenStop,640,159,clean,false,40,30,30,7.0,0.0,0.0,
+hiddenStop,640,160,verticalUp,false,43,33,0,7.0,2.0,2.0,Vertical shift
+hiddenStop,640,161,clean,false,43,33,33,7.0,0.0,0.0,
+hiddenStop,640,162,clean,false,40,30,30,7.0,0.0,0.0,
+hiddenStop,640,163,clean,false,42,32,32,7.0,0.0,0.0,
+hiddenStop,640,164,verticalDown,false,39,30,0,7.0,-2.0,2.0,Vertical shift
+hiddenStop,640,165,clean,true,44,34,34,7.0,0.0,0.0,
+hiddenStop,640,166,clean,false,41,32,32,7.0,0.0,0.0,
+hiddenStop,640,167,clean,false,42,33,33,7.0,0.0,0.0,
+hiddenStop,640,168,clean,false,44,33,33,7.0,0.0,0.0,
+hiddenStop,640,169,outsideSearch,false,44,0,0,,,,No mutual matches
+hiddenStop,640,170,clean,false,45,37,37,7.0,0.0,0.0,
+hiddenStop,640,171,clean,false,46,35,35,7.0,0.0,0.0,
+hiddenStop,640,172,clean,false,43,33,33,7.0,0.0,0.0,
+hiddenStop,640,173,missingRight,false,42,0,0,,,,No mutual matches
+hiddenStop,640,174,clean,false,41,31,31,7.0,0.0,0.0,
+hiddenStop,640,175,clean,false,42,32,32,7.0,0.0,0.0,
+hiddenStop,640,176,clean,false,50,37,37,7.0,0.0,0.0,
+hiddenStop,640,177,flat,false,0,0,0,,,,No textured samples
+hiddenStop,640,178,clean,false,51,38,38,7.0,0.0,0.0,
+hiddenStop,640,179,clean,false,46,37,37,7.0,0.0,0.0,
+hiddenStop,640,180,clean,true,49,36,36,7.0,0.0,0.0,
+hiddenStop,640,181,clean,false,59,41,41,7.0,0.0,0.0,
+hiddenStop,640,182,swapped,false,50,35,0,-7.0,0.0,0.0,Negative disparity
+hiddenStop,640,183,clean,false,50,42,42,7.0,0.0,0.0,
+hiddenStop,640,184,clean,false,43,34,34,7.0,0.0,1.0,
+hiddenStop,640,185,clean,false,44,30,30,7.0,0.0,0.0,
+hiddenStop,640,186,duplicate,false,48,48,0,0.0,0.0,0.0,Near-zero disparity
+hiddenStop,640,187,clean,false,50,34,34,7.0,0.0,0.0,
+hiddenStop,640,188,clean,false,50,39,39,7.0,0.0,0.0,
+hiddenStop,640,189,clean,false,52,35,34,7.0,0.0,1.0,
+hiddenStop,640,190,verticalUp,false,55,38,0,8.0,2.0,2.0,Vertical shift
+hiddenStop,640,191,clean,false,50,37,36,7.0,0.0,0.0,
+hiddenStop,640,192,clean,false,46,28,28,7.0,0.0,0.0,
+hiddenStop,640,193,clean,false,39,30,30,7.0,0.0,0.0,
+hiddenStop,640,194,verticalDown,false,47,39,0,8.0,-2.0,2.0,Vertical shift
+hiddenStop,640,195,clean,true,42,33,33,8.0,0.0,0.0,
+hiddenStop,640,196,clean,false,44,37,37,8.0,0.0,0.0,
+hiddenStop,640,197,clean,false,46,32,32,8.0,0.0,0.0,
+hiddenStop,640,198,clean,false,35,26,26,8.0,0.0,0.0,
+hiddenStop,640,199,outsideSearch,false,41,0,0,,,,No mutual matches
+hiddenStop,640,200,clean,false,37,28,28,8.0,0.0,0.0,
+hiddenStop,640,201,clean,false,45,29,29,8.0,0.0,0.0,
+hiddenStop,640,202,clean,false,45,32,32,8.0,0.0,0.0,
+hiddenStop,640,203,missingRight,false,46,0,0,,,,No mutual matches
+hiddenStop,640,204,clean,false,47,32,32,8.0,0.0,0.0,
+hiddenStop,640,205,clean,false,43,25,25,8.0,0.0,0.0,
+hiddenStop,640,206,clean,false,53,25,25,8.0,0.0,0.0,
+hiddenStop,640,207,flat,false,0,0,0,,,,No textured samples
+hiddenStop,640,208,clean,false,46,30,30,8.0,0.0,0.0,
+hiddenStop,640,209,clean,false,48,27,27,8.0,0.0,0.0,
+hiddenStop,640,210,clean,true,49,31,31,8.0,0.0,0.0,
+hiddenStop,640,211,clean,false,43,32,32,8.0,0.0,1.0,
+hiddenStop,640,212,swapped,false,56,42,0,-8.0,0.0,1.0,Negative disparity
+hiddenStop,640,213,clean,false,50,38,38,8.0,0.0,0.0,
+hiddenStop,640,214,clean,false,56,37,37,8.0,0.0,0.0,
+hiddenStop,640,215,clean,false,48,33,32,8.0,0.0,1.0,
+hiddenStop,640,216,duplicate,false,54,54,0,0.0,0.0,0.0,Near-zero disparity
+hiddenStop,640,217,clean,false,50,34,34,8.0,0.0,1.0,
+hiddenStop,640,218,clean,false,49,37,37,8.0,0.0,0.0,
+hiddenStop,640,219,clean,false,43,32,32,8.0,0.0,0.0,
+hiddenStop,640,220,verticalUp,false,36,22,1,8.0,2.0,2.0,Vertical shift
+hiddenStop,640,221,clean,false,37,22,20,8.0,0.0,1.0,
+hiddenStop,640,222,clean,false,33,17,17,8.0,0.0,1.0,
+hiddenStop,640,223,clean,false,36,22,22,8.5,0.0,0.0,
+hiddenStop,640,224,verticalDown,false,39,20,0,8.0,-2.0,2.0,Vertical shift
+hiddenStop,640,225,clean,true,28,18,18,8.0,0.0,0.0,
+hiddenStop,640,226,clean,false,28,16,16,8.0,0.0,1.0,
+hiddenStop,640,227,clean,false,25,15,14,8.0,0.0,0.0,
+hiddenStop,640,228,clean,false,30,18,18,8.0,0.0,1.0,
+hiddenStop,640,229,outsideSearch,false,27,0,0,,,,No mutual matches
+hiddenStop,640,230,clean,false,24,15,15,8.0,0.0,1.0,
+hiddenStop,640,231,clean,false,23,12,12,8.0,0.0,1.0,
+hiddenStop,640,232,clean,false,23,10,10,8.0,0.0,1.0,
+hiddenStop,640,233,missingRight,false,25,0,0,,,,No mutual matches
+hiddenStop,640,234,clean,false,22,13,13,9.0,0.0,1.0,
+hiddenStop,640,235,clean,false,21,11,11,9.0,0.0,0.0,
+hiddenStop,640,236,clean,false,22,11,11,9.0,0.0,0.0,
+hiddenStop,640,237,flat,false,0,0,0,,,,No textured samples
+hiddenStop,640,238,clean,false,22,13,13,9.0,0.0,1.0,
+hiddenStop,640,239,clean,false,19,10,10,8.5,0.0,1.0,
+hiddenStop,1280,0,clean,true,31,17,17,17.0,0.0,1.0,
+hiddenStop,1280,1,clean,false,30,16,16,17.0,0.0,1.0,
+hiddenStop,1280,2,swapped,false,33,22,0,-17.5,0.0,3.0,Negative disparity
+hiddenStop,1280,3,clean,false,32,18,18,17.5,0.0,1.0,
+hiddenStop,1280,4,clean,false,29,15,15,17.0,0.0,1.0,
+hiddenStop,1280,5,clean,false,31,20,20,17.5,0.0,1.0,
+hiddenStop,1280,6,duplicate,false,32,32,0,0.0,0.0,0.0,Near-zero disparity
+hiddenStop,1280,7,clean,false,31,18,18,17.5,0.0,1.0,
+hiddenStop,1280,8,clean,false,30,16,16,17.0,0.0,1.0,
+hiddenStop,1280,9,clean,false,34,17,17,17.0,0.0,1.0,
+hiddenStop,1280,10,verticalUp,false,31,21,0,18.0,2.0,3.0,Vertical shift
+hiddenStop,1280,11,clean,false,29,16,16,17.0,0.0,1.0,
+hiddenStop,1280,12,clean,false,29,17,16,17.0,0.0,1.0,
+hiddenStop,1280,13,clean,false,30,15,15,18.0,0.0,1.0,
+hiddenStop,1280,14,verticalDown,false,30,18,1,17.5,-2.0,2.0,Vertical shift
+hiddenStop,1280,15,clean,true,33,19,19,17.0,0.0,1.0,
+hiddenStop,1280,16,clean,false,31,17,17,18.0,0.0,1.0,
+hiddenStop,1280,17,clean,false,29,16,16,18.0,0.0,1.0,
+hiddenStop,1280,18,clean,false,31,18,18,18.0,0.0,1.0,
+hiddenStop,1280,19,outsideSearch,false,35,1,0,15.0,-3.0,3.0,Sparse evidence
+hiddenStop,1280,20,clean,false,33,20,20,18.0,0.0,1.0,
+hiddenStop,1280,21,clean,false,33,18,17,18.0,0.0,1.0,
+hiddenStop,1280,22,clean,false,32,15,15,18.0,0.0,1.0,
+hiddenStop,1280,23,missingRight,false,36,0,0,,,,No mutual matches
+hiddenStop,1280,24,clean,false,34,19,19,17.0,0.0,1.0,
+hiddenStop,1280,25,clean,false,33,20,20,18.0,0.0,1.0,
+hiddenStop,1280,26,clean,false,30,15,15,17.0,0.0,1.0,
+hiddenStop,1280,27,flat,false,0,0,0,,,,No textured samples
+hiddenStop,1280,28,clean,false,31,19,19,17.0,0.0,1.0,
+hiddenStop,1280,29,clean,false,29,17,17,17.0,0.0,1.0,
+hiddenStop,1280,30,clean,true,31,19,19,17.0,0.0,1.0,
+hiddenStop,1280,31,clean,false,33,17,17,17.0,0.0,1.0,
+hiddenStop,1280,32,swapped,false,31,16,0,-17.5,0.0,1.0,Negative disparity
+hiddenStop,1280,33,clean,false,32,12,12,16.5,0.0,1.0,
+hiddenStop,1280,34,clean,false,28,19,19,17.0,0.0,1.0,
+hiddenStop,1280,35,clean,false,34,23,23,16.0,0.0,1.0,
+hiddenStop,1280,36,duplicate,false,27,27,0,0.0,0.0,0.0,Near-zero disparity
+hiddenStop,1280,37,clean,false,38,20,19,16.0,0.0,1.0,
+hiddenStop,1280,38,clean,false,28,12,11,17.0,0.0,2.0,
+hiddenStop,1280,39,clean,false,32,20,20,16.5,0.0,1.0,
+hiddenStop,1280,40,verticalUp,false,30,21,1,17.0,2.0,3.0,Vertical shift
+hiddenStop,1280,41,clean,false,29,17,17,17.0,0.0,1.0,
+hiddenStop,1280,42,clean,false,32,24,24,16.0,0.0,1.0,
+hiddenStop,1280,43,clean,false,34,21,21,16.0,0.0,1.0,
+hiddenStop,1280,44,verticalDown,false,37,20,3,16.0,-2.0,3.0,Vertical shift
+hiddenStop,1280,45,clean,true,37,20,19,16.0,0.0,1.0,
+hiddenStop,1280,46,clean,false,34,21,21,16.0,0.0,1.0,
+hiddenStop,1280,47,clean,false,37,19,19,16.0,0.0,1.0,
+hiddenStop,1280,48,clean,false,36,20,20,16.0,0.0,1.0,
+hiddenStop,1280,49,outsideSearch,false,43,1,0,-6.0,-2.0,2.0,Sparse evidence
+hiddenStop,1280,50,clean,false,41,28,28,15.5,0.0,1.0,
+hiddenStop,1280,51,clean,false,40,18,18,15.0,0.0,1.0,
+hiddenStop,1280,52,clean,false,41,29,29,15.0,0.0,1.0,
+hiddenStop,1280,53,missingRight,false,45,0,0,,,,No mutual matches
+hiddenStop,1280,54,clean,false,37,22,22,15.0,0.0,1.0,
+hiddenStop,1280,55,clean,false,40,25,25,15.0,0.0,1.0,
+hiddenStop,1280,56,clean,false,47,31,31,15.0,0.0,1.0,
+hiddenStop,1280,57,flat,false,0,0,0,,,,No textured samples
+hiddenStop,1280,58,clean,false,44,31,31,15.0,0.0,1.0,
+hiddenStop,1280,59,clean,false,47,37,37,15.0,0.0,1.0,
+hiddenStop,1280,60,clean,true,50,42,41,15.0,0.0,1.0,
+hiddenStop,1280,61,clean,false,39,27,27,15.0,0.0,0.0,
+hiddenStop,1280,62,swapped,false,44,29,0,-15.0,0.0,1.0,Negative disparity
+hiddenStop,1280,63,clean,false,31,22,22,15.0,0.0,1.0,
+hiddenStop,1280,64,clean,false,26,16,16,15.0,0.0,1.0,
+hiddenStop,1280,65,clean,false,27,18,18,15.0,0.0,1.0,
+hiddenStop,1280,66,duplicate,false,16,16,0,0.0,0.0,0.0,Near-zero disparity
+hiddenStop,1280,67,clean,false,16,9,9,15.0,0.0,1.0,
+hiddenStop,1280,68,clean,false,8,4,4,15.0,0.0,0.0,Sparse evidence
+hiddenStop,1280,69,clean,false,7,3,3,15.0,0.0,0.0,Sparse evidence
+hiddenStop,1280,70,verticalUp,false,4,1,0,14.0,2.0,2.0,Sparse evidence
+hiddenStop,1280,71,clean,false,2,1,1,14.0,0.0,0.0,Sparse evidence
+hiddenStop,1280,72,clean,false,1,0,0,,,,No mutual matches
+hiddenStop,1280,73,clean,false,1,0,0,,,,No mutual matches
+hiddenStop,1280,74,verticalDown,false,0,0,0,,,,No textured samples
+hiddenStop,1280,75,clean,true,0,0,0,,,,No textured samples
+hiddenStop,1280,76,clean,false,49,40,40,15.0,0.0,1.0,
+hiddenStop,1280,77,clean,false,48,40,39,15.0,0.0,1.0,
+hiddenStop,1280,78,clean,false,45,38,37,15.0,0.0,1.0,
+hiddenStop,1280,79,outsideSearch,false,45,1,0,15.0,-3.0,3.0,Sparse evidence
+hiddenStop,1280,80,clean,false,45,34,34,15.0,0.0,1.0,
+hiddenStop,1280,81,clean,false,48,38,37,15.0,0.0,1.0,
+hiddenStop,1280,82,clean,false,49,37,37,15.0,0.0,1.0,
+hiddenStop,1280,83,missingRight,false,47,0,0,,,,No mutual matches
+hiddenStop,1280,84,clean,false,46,36,35,15.0,0.0,1.0,
+hiddenStop,1280,85,clean,false,49,40,39,15.0,0.0,1.0,
+hiddenStop,1280,86,clean,false,48,40,39,15.0,0.0,1.0,
+hiddenStop,1280,87,flat,false,0,0,0,,,,No textured samples
+hiddenStop,1280,88,clean,false,51,43,42,15.0,0.0,1.0,
+hiddenStop,1280,89,clean,false,52,42,41,15.0,0.0,1.0,
+hiddenStop,1280,90,clean,true,49,40,39,15.0,0.0,1.0,
+hiddenStop,1280,91,clean,false,50,40,39,15.0,0.0,1.0,
+hiddenStop,1280,92,swapped,false,53,40,0,-15.0,0.0,1.0,Negative disparity
+hiddenStop,1280,93,clean,false,53,46,46,15.0,0.0,1.0,
+hiddenStop,1280,94,clean,false,53,42,42,15.0,0.0,1.0,
+hiddenStop,1280,95,clean,false,53,44,44,15.0,0.0,1.0,
+hiddenStop,1280,96,duplicate,false,48,48,0,0.0,0.0,0.0,Near-zero disparity
+hiddenStop,1280,97,clean,false,46,39,39,15.0,0.0,1.0,
+hiddenStop,1280,98,clean,false,47,38,38,15.0,0.0,1.0,
+hiddenStop,1280,99,clean,false,48,39,39,15.0,0.0,1.0,
+hiddenStop,1280,100,verticalUp,false,47,38,3,15.0,2.0,3.0,Vertical shift
+hiddenStop,1280,101,clean,false,50,41,41,15.0,0.0,1.0,
+hiddenStop,1280,102,clean,false,50,41,41,15.0,0.0,1.0,
+hiddenStop,1280,103,clean,false,50,40,40,15.0,0.0,1.0,
+hiddenStop,1280,104,verticalDown,false,50,40,2,15.0,-2.0,3.0,Vertical shift
+hiddenStop,1280,105,clean,true,46,38,37,15.0,0.0,1.0,
+hiddenStop,1280,106,clean,false,42,36,36,15.0,0.0,1.0,
+hiddenStop,1280,107,clean,false,37,31,31,15.0,0.0,1.0,
+hiddenStop,1280,108,clean,false,31,26,26,15.0,0.0,1.0,
+hiddenStop,1280,109,outsideSearch,false,26,0,0,,,,No mutual matches
+hiddenStop,1280,110,clean,false,22,18,18,15.0,0.0,1.0,
+hiddenStop,1280,111,clean,false,15,11,11,15.0,0.0,1.0,
+hiddenStop,1280,112,clean,false,8,7,7,16.0,0.0,0.0,Sparse evidence
+hiddenStop,1280,113,missingRight,false,8,0,0,,,,No mutual matches
+hiddenStop,1280,114,clean,false,6,6,6,16.0,0.0,0.0,Sparse evidence
+hiddenStop,1280,115,clean,false,3,3,3,16.0,0.0,0.0,Sparse evidence
+hiddenStop,1280,116,clean,false,2,1,1,17.0,0.0,0.0,Sparse evidence
+hiddenStop,1280,117,flat,false,0,0,0,,,,No textured samples
+hiddenStop,1280,118,clean,false,0,0,0,,,,No textured samples
+hiddenStop,1280,119,clean,false,0,0,0,,,,No textured samples
+hiddenStop,1280,120,clean,true,0,0,0,,,,No textured samples
+hiddenStop,1280,121,clean,false,0,0,0,,,,No textured samples
+hiddenStop,1280,122,swapped,false,0,0,0,,,,No textured samples
+hiddenStop,1280,123,clean,false,0,0,0,,,,No textured samples
+hiddenStop,1280,124,clean,false,0,0,0,,,,No textured samples
+hiddenStop,1280,125,clean,false,0,0,0,,,,No textured samples
+hiddenStop,1280,126,duplicate,false,0,0,0,,,,No textured samples
+hiddenStop,1280,127,clean,false,0,0,0,,,,No textured samples
+hiddenStop,1280,128,clean,false,0,0,0,,,,No textured samples
+hiddenStop,1280,129,clean,false,0,0,0,,,,No textured samples
+hiddenStop,1280,130,verticalUp,false,0,0,0,,,,No textured samples
+hiddenStop,1280,131,clean,false,0,0,0,,,,No textured samples
+hiddenStop,1280,132,clean,false,0,0,0,,,,No textured samples
+hiddenStop,1280,133,clean,false,0,0,0,,,,No textured samples
+hiddenStop,1280,134,verticalDown,false,0,0,0,,,,No textured samples
+hiddenStop,1280,135,clean,true,0,0,0,,,,No textured samples
+hiddenStop,1280,136,clean,false,0,0,0,,,,No textured samples
+hiddenStop,1280,137,clean,false,0,0,0,,,,No textured samples
+hiddenStop,1280,138,clean,false,0,0,0,,,,No textured samples
+hiddenStop,1280,139,outsideSearch,false,0,0,0,,,,No textured samples
+hiddenStop,1280,140,clean,false,0,0,0,,,,No textured samples
+hiddenStop,1280,141,clean,false,50,35,35,14.0,0.0,1.0,
+hiddenStop,1280,142,clean,false,49,34,34,14.0,0.0,1.0,
+hiddenStop,1280,143,missingRight,false,50,0,0,,,,No mutual matches
+hiddenStop,1280,144,clean,false,50,35,35,14.0,0.0,1.0,
+hiddenStop,1280,145,clean,false,50,34,34,14.0,0.0,1.0,
+hiddenStop,1280,146,clean,false,51,33,33,14.0,0.0,1.0,
+hiddenStop,1280,147,flat,false,0,0,0,,,,No textured samples
+hiddenStop,1280,148,clean,false,43,31,31,14.0,0.0,1.0,
+hiddenStop,1280,149,clean,false,48,35,35,14.0,0.0,1.0,
+hiddenStop,1280,150,clean,true,51,35,35,14.0,0.0,0.0,
+hiddenStop,1280,151,clean,false,47,33,33,14.0,0.0,1.0,
+hiddenStop,1280,152,swapped,false,48,28,0,-14.0,0.0,1.0,Negative disparity
+hiddenStop,1280,153,clean,false,50,32,32,14.0,0.0,0.0,
+hiddenStop,1280,154,clean,false,50,34,34,14.5,0.0,1.0,
+hiddenStop,1280,155,clean,false,50,35,35,15.0,0.0,1.0,
+hiddenStop,1280,156,duplicate,false,47,47,0,0.0,0.0,0.0,Near-zero disparity
+hiddenStop,1280,157,clean,false,47,32,32,14.0,0.0,1.0,
+hiddenStop,1280,158,clean,false,49,35,35,14.0,0.0,1.0,
+hiddenStop,1280,159,clean,false,48,32,32,14.0,0.0,1.0,
+hiddenStop,1280,160,verticalUp,false,46,32,1,14.0,2.0,3.0,Vertical shift
+hiddenStop,1280,161,clean,false,49,35,35,14.0,0.0,1.0,
+hiddenStop,1280,162,clean,false,46,34,34,14.0,0.0,1.0,
+hiddenStop,1280,163,clean,false,49,36,36,14.0,0.0,1.0,
+hiddenStop,1280,164,verticalDown,false,48,35,2,14.0,-2.0,2.0,Vertical shift
+hiddenStop,1280,165,clean,true,50,36,36,14.0,0.0,1.0,
+hiddenStop,1280,166,clean,false,47,32,32,14.0,0.0,1.0,
+hiddenStop,1280,167,clean,false,49,34,34,14.0,0.0,1.0,
+hiddenStop,1280,168,clean,false,48,32,32,14.0,0.0,1.0,
+hiddenStop,1280,169,outsideSearch,false,44,1,0,24.0,-3.0,3.0,Sparse evidence
+hiddenStop,1280,170,clean,false,47,32,32,14.0,0.0,1.0,
+hiddenStop,1280,171,clean,false,46,34,34,14.0,0.0,1.0,
+hiddenStop,1280,172,clean,false,48,34,34,14.0,0.0,1.0,
+hiddenStop,1280,173,missingRight,false,52,0,0,,,,No mutual matches
+hiddenStop,1280,174,clean,false,57,33,33,14.0,0.0,0.0,
+hiddenStop,1280,175,clean,false,56,37,36,14.0,0.0,1.0,
+hiddenStop,1280,176,clean,false,54,30,30,14.0,0.0,1.0,
+hiddenStop,1280,177,flat,false,0,0,0,,,,No textured samples
+hiddenStop,1280,178,clean,false,53,34,34,14.0,0.0,1.0,
+hiddenStop,1280,179,clean,false,53,36,36,14.0,0.0,1.0,
+hiddenStop,1280,180,clean,true,52,35,35,14.0,0.0,1.0,
+hiddenStop,1280,181,clean,false,52,32,32,15.0,0.0,1.0,
+hiddenStop,1280,182,swapped,false,53,31,0,-14.0,0.0,1.0,Negative disparity
+hiddenStop,1280,183,clean,false,43,26,26,15.0,0.0,1.0,
+hiddenStop,1280,184,clean,false,52,33,33,15.0,0.0,1.0,
+hiddenStop,1280,185,clean,false,54,32,32,15.0,0.0,1.0,
+hiddenStop,1280,186,duplicate,false,56,56,0,0.0,0.0,0.0,Near-zero disparity
+hiddenStop,1280,187,clean,false,50,28,27,15.0,0.0,1.0,
+hiddenStop,1280,188,clean,false,53,30,30,15.0,0.0,1.0,
+hiddenStop,1280,189,clean,false,50,29,29,15.0,0.0,0.0,
+hiddenStop,1280,190,verticalUp,false,55,37,2,15.0,2.0,2.0,Vertical shift
+hiddenStop,1280,191,clean,false,62,35,35,15.0,0.0,1.0,
+hiddenStop,1280,192,clean,false,55,35,34,15.0,0.0,1.0,
+hiddenStop,1280,193,clean,false,54,35,35,15.0,0.0,0.0,
+hiddenStop,1280,194,verticalDown,false,52,25,0,15.0,-2.0,2.0,Vertical shift
+hiddenStop,1280,195,clean,true,57,36,35,15.0,0.0,1.0,
+hiddenStop,1280,196,clean,false,43,30,29,15.0,0.0,1.0,
+hiddenStop,1280,197,clean,false,47,27,25,15.0,0.0,0.0,
+hiddenStop,1280,198,clean,false,44,30,29,16.0,0.0,1.0,
+hiddenStop,1280,199,outsideSearch,false,44,0,0,,,,No mutual matches
+hiddenStop,1280,200,clean,false,46,29,27,15.0,0.0,1.0,
+hiddenStop,1280,201,clean,false,48,30,29,16.0,0.0,1.0,
+hiddenStop,1280,202,clean,false,50,29,28,16.0,0.0,1.0,
+hiddenStop,1280,203,missingRight,false,51,0,0,,,,No mutual matches
+hiddenStop,1280,204,clean,false,53,30,29,15.0,0.0,1.0,
+hiddenStop,1280,205,clean,false,50,33,33,16.0,0.0,0.0,
+hiddenStop,1280,206,clean,false,51,29,29,16.0,0.0,1.0,
+hiddenStop,1280,207,flat,false,0,0,0,,,,No textured samples
+hiddenStop,1280,208,clean,false,53,34,34,15.0,0.0,1.0,
+hiddenStop,1280,209,clean,false,58,36,33,16.0,0.0,2.0,
+hiddenStop,1280,210,clean,true,49,22,22,16.0,0.0,1.0,
+hiddenStop,1280,211,clean,false,42,29,29,16.0,0.0,1.0,
+hiddenStop,1280,212,swapped,false,47,26,0,-16.0,0.0,2.0,Negative disparity
+hiddenStop,1280,213,clean,false,53,33,30,16.0,0.0,2.0,
+hiddenStop,1280,214,clean,false,50,31,30,16.0,0.0,1.0,
+hiddenStop,1280,215,clean,false,48,28,28,16.0,0.0,1.0,
+hiddenStop,1280,216,duplicate,false,44,44,0,0.0,0.0,0.0,Near-zero disparity
+hiddenStop,1280,217,clean,false,52,30,30,16.0,0.0,1.0,
+hiddenStop,1280,218,clean,false,48,29,29,16.0,0.0,1.0,
+hiddenStop,1280,219,clean,false,48,31,30,16.0,0.0,1.0,
+hiddenStop,1280,220,verticalUp,false,42,25,1,16.0,2.0,3.0,Vertical shift
+hiddenStop,1280,221,clean,false,43,30,29,16.0,0.0,1.0,
+hiddenStop,1280,222,clean,false,43,26,25,16.5,0.0,1.0,
+hiddenStop,1280,223,clean,false,36,20,20,16.5,0.0,1.0,
+hiddenStop,1280,224,verticalDown,false,37,20,5,17.0,-2.0,2.0,Vertical shift
+hiddenStop,1280,225,clean,true,36,22,22,17.0,0.0,1.0,
+hiddenStop,1280,226,clean,false,33,16,16,17.0,0.0,1.0,
+hiddenStop,1280,227,clean,false,31,20,20,17.0,0.0,1.0,
+hiddenStop,1280,228,clean,false,35,17,17,18.0,0.0,1.0,
+hiddenStop,1280,229,outsideSearch,false,32,1,0,4.0,-3.0,3.0,Sparse evidence
+hiddenStop,1280,230,clean,false,28,13,13,17.0,0.0,1.0,
+hiddenStop,1280,231,clean,false,31,17,16,17.0,0.0,3.0,
+hiddenStop,1280,232,clean,false,30,20,20,17.5,0.0,1.0,
+hiddenStop,1280,233,missingRight,false,32,0,0,,,,No mutual matches
+hiddenStop,1280,234,clean,false,29,14,13,17.0,0.0,3.0,
+hiddenStop,1280,235,clean,false,30,17,17,17.0,0.0,1.0,
+hiddenStop,1280,236,clean,false,32,17,16,17.0,0.0,3.0,
+hiddenStop,1280,237,flat,false,0,0,0,,,,No textured samples
+hiddenStop,1280,238,clean,false,28,15,15,17.0,0.0,1.0,
+hiddenStop,1280,239,clean,false,33,18,18,17.0,0.0,1.0,
+hiddenStop,1920,0,clean,true,30,13,11,25.0,0.0,2.0,
+hiddenStop,1920,1,clean,false,27,11,10,25.0,0.0,2.0,
+hiddenStop,1920,2,swapped,false,26,12,0,-25.0,0.0,2.0,Negative disparity
+hiddenStop,1920,3,clean,false,28,17,15,25.0,0.0,2.0,
+hiddenStop,1920,4,clean,false,29,18,16,26.0,0.0,2.0,
+hiddenStop,1920,5,clean,false,32,22,20,26.5,0.0,2.0,
+hiddenStop,1920,6,duplicate,false,26,26,0,0.0,0.0,0.0,Near-zero disparity
+hiddenStop,1920,7,clean,false,24,14,12,25.5,0.0,2.0,
+hiddenStop,1920,8,clean,false,25,12,11,25.5,0.0,2.0,
+hiddenStop,1920,9,clean,false,27,14,13,25.0,0.0,2.0,
+hiddenStop,1920,10,verticalUp,false,25,14,2,25.0,2.0,3.0,Vertical shift
+hiddenStop,1920,11,clean,false,26,15,13,25.0,0.0,2.0,
+hiddenStop,1920,12,clean,false,26,14,12,25.0,0.0,2.0,
+hiddenStop,1920,13,clean,false,26,15,13,25.0,0.0,2.0,
+hiddenStop,1920,14,verticalDown,false,24,15,4,25.0,-2.0,3.0,Vertical shift
+hiddenStop,1920,15,clean,true,24,14,12,25.0,0.0,2.0,
+hiddenStop,1920,16,clean,false,27,16,14,25.5,0.0,2.0,
+hiddenStop,1920,17,clean,false,28,18,15,25.0,0.0,2.0,
+hiddenStop,1920,18,clean,false,25,15,13,25.0,0.0,2.0,
+hiddenStop,1920,19,outsideSearch,false,28,3,0,23.0,-3.0,3.0,Sparse evidence
+hiddenStop,1920,20,clean,false,29,21,18,25.0,0.0,2.0,
+hiddenStop,1920,21,clean,false,26,15,14,25.0,0.0,2.0,
+hiddenStop,1920,22,clean,false,27,18,17,25.0,0.0,2.0,
+hiddenStop,1920,23,missingRight,false,26,0,0,,,,No mutual matches
+hiddenStop,1920,24,clean,false,28,19,18,25.0,0.0,2.0,
+hiddenStop,1920,25,clean,false,25,15,14,25.0,0.0,2.0,
+hiddenStop,1920,26,clean,false,26,16,14,25.5,0.0,2.0,
+hiddenStop,1920,27,flat,false,0,0,0,,,,No textured samples
+hiddenStop,1920,28,clean,false,25,14,13,25.0,0.0,2.0,
+hiddenStop,1920,29,clean,false,27,18,17,25.0,0.0,2.0,
+hiddenStop,1920,30,clean,true,25,15,14,25.0,0.0,2.0,
+hiddenStop,1920,31,clean,false,28,25,25,26.0,0.0,1.0,
+hiddenStop,1920,32,swapped,false,27,18,0,-25.0,0.0,2.0,Negative disparity
+hiddenStop,1920,33,clean,false,34,25,24,25.0,0.0,1.0,
+hiddenStop,1920,34,clean,false,37,28,27,25.0,0.0,1.0,
+hiddenStop,1920,35,clean,false,32,22,22,25.0,0.0,1.0,
+hiddenStop,1920,36,duplicate,false,35,35,0,0.0,0.0,0.0,Near-zero disparity
+hiddenStop,1920,37,clean,false,34,22,22,24.0,0.0,1.0,
+hiddenStop,1920,38,clean,false,33,20,20,25.0,0.0,1.0,
+hiddenStop,1920,39,clean,false,34,16,16,24.0,0.0,1.0,
+hiddenStop,1920,40,verticalUp,false,33,23,3,25.0,2.0,3.0,Vertical shift
+hiddenStop,1920,41,clean,false,29,19,19,24.0,0.0,1.0,
+hiddenStop,1920,42,clean,false,34,23,23,25.0,0.0,1.0,
+hiddenStop,1920,43,clean,false,35,14,14,24.0,0.0,1.0,
+hiddenStop,1920,44,verticalDown,false,39,20,7,24.0,-2.0,2.0,Vertical shift
+hiddenStop,1920,45,clean,true,34,18,18,24.0,0.0,1.0,
+hiddenStop,1920,46,clean,false,38,23,23,25.0,0.0,1.0,
+hiddenStop,1920,47,clean,false,43,21,20,25.0,0.0,1.0,
+hiddenStop,1920,48,clean,false,41,23,23,24.0,0.0,1.0,
+hiddenStop,1920,49,outsideSearch,false,38,2,0,24.0,-3.0,3.0,Sparse evidence
+hiddenStop,1920,50,clean,false,41,24,22,24.0,0.0,1.0,
+hiddenStop,1920,51,clean,false,46,30,29,23.0,0.0,1.0,
+hiddenStop,1920,52,clean,false,42,22,22,23.0,0.0,1.0,
+hiddenStop,1920,53,missingRight,false,44,0,0,,,,No mutual matches
+hiddenStop,1920,54,clean,false,40,26,25,23.0,0.0,1.0,
+hiddenStop,1920,55,clean,false,39,25,24,23.0,0.0,1.0,
+hiddenStop,1920,56,clean,false,40,24,22,23.0,0.0,2.0,
+hiddenStop,1920,57,flat,false,0,0,0,,,,No textured samples
+hiddenStop,1920,58,clean,false,42,22,21,22.5,0.0,1.0,
+hiddenStop,1920,59,clean,false,45,20,19,22.0,0.0,1.0,
+hiddenStop,1920,60,clean,true,46,25,23,22.0,0.0,2.0,
+hiddenStop,1920,61,clean,false,51,32,29,22.0,0.0,2.0,
+hiddenStop,1920,62,swapped,false,45,25,0,-22.0,0.0,2.0,Negative disparity
+hiddenStop,1920,63,clean,false,39,22,22,23.0,0.0,1.0,
+hiddenStop,1920,64,clean,false,33,19,19,23.0,0.0,1.0,
+hiddenStop,1920,65,clean,false,25,12,12,23.0,0.0,0.0,
+hiddenStop,1920,66,duplicate,false,18,18,0,0.0,0.0,0.0,Near-zero disparity
+hiddenStop,1920,67,clean,false,10,4,4,23.0,0.0,1.0,Sparse evidence
+hiddenStop,1920,68,clean,false,5,3,3,22.0,0.0,0.0,Sparse evidence
+hiddenStop,1920,69,clean,false,3,2,2,23.0,0.0,0.0,Sparse evidence
+hiddenStop,1920,70,verticalUp,false,2,2,0,23.0,2.0,2.0,Sparse evidence
+hiddenStop,1920,71,clean,false,1,1,1,21.0,0.0,0.0,Sparse evidence
+hiddenStop,1920,72,clean,false,0,0,0,,,,No textured samples
+hiddenStop,1920,73,clean,false,0,0,0,,,,No textured samples
+hiddenStop,1920,74,verticalDown,false,0,0,0,,,,No textured samples
+hiddenStop,1920,75,clean,true,0,0,0,,,,No textured samples
+hiddenStop,1920,76,clean,false,44,27,26,23.0,0.0,1.0,
+hiddenStop,1920,77,clean,false,43,27,25,23.0,0.0,2.0,
+hiddenStop,1920,78,clean,false,42,25,23,23.0,0.0,2.0,
+hiddenStop,1920,79,outsideSearch,false,44,2,0,22.5,-3.0,3.0,Sparse evidence
+hiddenStop,1920,80,clean,false,43,28,26,23.0,0.0,2.0,
+hiddenStop,1920,81,clean,false,42,26,24,22.0,0.0,2.0,
+hiddenStop,1920,82,clean,false,42,24,22,22.0,0.0,2.0,
+hiddenStop,1920,83,missingRight,false,42,0,0,,,,No mutual matches
+hiddenStop,1920,84,clean,false,42,25,23,23.0,0.0,2.0,
+hiddenStop,1920,85,clean,false,45,30,28,22.0,0.0,2.0,
+hiddenStop,1920,86,clean,false,44,28,27,22.5,0.0,1.0,
+hiddenStop,1920,87,flat,false,0,0,0,,,,No textured samples
+hiddenStop,1920,88,clean,false,47,33,32,23.0,0.0,1.0,
+hiddenStop,1920,89,clean,false,50,36,35,23.0,0.0,1.0,
+hiddenStop,1920,90,clean,true,47,29,28,23.0,0.0,1.0,
+hiddenStop,1920,91,clean,false,49,28,27,23.0,0.0,1.0,
+hiddenStop,1920,92,swapped,false,44,27,0,-23.0,0.0,2.0,Negative disparity
+hiddenStop,1920,93,clean,false,49,30,28,22.5,0.0,2.0,
+hiddenStop,1920,94,clean,false,47,27,25,22.0,0.0,2.0,
+hiddenStop,1920,95,clean,false,48,32,30,23.0,0.0,2.0,
+hiddenStop,1920,96,duplicate,false,53,53,0,0.0,0.0,0.0,Near-zero disparity
+hiddenStop,1920,97,clean,false,50,31,31,22.0,0.0,1.0,
+hiddenStop,1920,98,clean,false,47,29,29,22.0,0.0,1.0,
+hiddenStop,1920,99,clean,false,44,25,25,22.0,0.0,1.0,
+hiddenStop,1920,100,verticalUp,false,43,26,1,22.0,2.0,3.0,Vertical shift
+hiddenStop,1920,101,clean,false,45,31,30,22.0,0.0,1.0,
+hiddenStop,1920,102,clean,false,45,33,32,22.0,0.0,1.0,
+hiddenStop,1920,103,clean,false,45,33,32,22.0,0.0,1.0,
+hiddenStop,1920,104,verticalDown,false,45,30,4,22.0,-2.0,3.0,Vertical shift
+hiddenStop,1920,105,clean,true,41,29,27,22.0,0.0,2.0,
+hiddenStop,1920,106,clean,false,36,22,20,22.0,0.0,2.0,
+hiddenStop,1920,107,clean,false,34,18,17,22.5,0.0,2.0,
+hiddenStop,1920,108,clean,false,24,11,11,23.0,0.0,1.0,
+hiddenStop,1920,109,outsideSearch,false,23,3,0,23.0,-3.0,3.0,Sparse evidence
+hiddenStop,1920,110,clean,false,21,12,11,23.0,0.0,2.0,
+hiddenStop,1920,111,clean,false,14,8,8,23.0,0.0,1.0,
+hiddenStop,1920,112,clean,false,7,7,7,23.0,0.0,0.0,Sparse evidence
+hiddenStop,1920,113,missingRight,false,4,0,0,,,,No mutual matches
+hiddenStop,1920,114,clean,false,3,3,3,24.0,0.0,0.0,Sparse evidence
+hiddenStop,1920,115,clean,false,3,3,3,24.0,0.0,0.0,Sparse evidence
+hiddenStop,1920,116,clean,false,1,1,1,25.0,0.0,0.0,Sparse evidence
+hiddenStop,1920,117,flat,false,0,0,0,,,,No textured samples
+hiddenStop,1920,118,clean,false,0,0,0,,,,No textured samples
+hiddenStop,1920,119,clean,false,0,0,0,,,,No textured samples
+hiddenStop,1920,120,clean,true,0,0,0,,,,No textured samples
+hiddenStop,1920,121,clean,false,0,0,0,,,,No textured samples
+hiddenStop,1920,122,swapped,false,0,0,0,,,,No textured samples
+hiddenStop,1920,123,clean,false,0,0,0,,,,No textured samples
+hiddenStop,1920,124,clean,false,0,0,0,,,,No textured samples
+hiddenStop,1920,125,clean,false,0,0,0,,,,No textured samples
+hiddenStop,1920,126,duplicate,false,0,0,0,,,,No textured samples
+hiddenStop,1920,127,clean,false,0,0,0,,,,No textured samples
+hiddenStop,1920,128,clean,false,0,0,0,,,,No textured samples
+hiddenStop,1920,129,clean,false,0,0,0,,,,No textured samples
+hiddenStop,1920,130,verticalUp,false,0,0,0,,,,No textured samples
+hiddenStop,1920,131,clean,false,0,0,0,,,,No textured samples
+hiddenStop,1920,132,clean,false,0,0,0,,,,No textured samples
+hiddenStop,1920,133,clean,false,0,0,0,,,,No textured samples
+hiddenStop,1920,134,verticalDown,false,0,0,0,,,,No textured samples
+hiddenStop,1920,135,clean,true,0,0,0,,,,No textured samples
+hiddenStop,1920,136,clean,false,0,0,0,,,,No textured samples
+hiddenStop,1920,137,clean,false,0,0,0,,,,No textured samples
+hiddenStop,1920,138,clean,false,0,0,0,,,,No textured samples
+hiddenStop,1920,139,outsideSearch,false,0,0,0,,,,No textured samples
+hiddenStop,1920,140,clean,false,0,0,0,,,,No textured samples
+hiddenStop,1920,141,clean,false,47,29,27,21.0,0.0,1.0,
+hiddenStop,1920,142,clean,false,49,28,26,21.5,0.0,1.0,
+hiddenStop,1920,143,missingRight,false,46,0,0,,,,No mutual matches
+hiddenStop,1920,144,clean,false,44,27,25,21.0,0.0,1.0,
+hiddenStop,1920,145,clean,false,45,26,25,21.5,0.0,1.0,
+hiddenStop,1920,146,clean,false,47,27,25,22.0,0.0,1.0,
+hiddenStop,1920,147,flat,false,0,0,0,,,,No textured samples
+hiddenStop,1920,148,clean,false,47,28,26,21.5,0.0,1.0,
+hiddenStop,1920,149,clean,false,49,29,26,22.0,0.0,1.0,
+hiddenStop,1920,150,clean,true,48,29,27,22.0,0.0,1.0,
+hiddenStop,1920,151,clean,false,47,30,28,22.0,0.0,1.0,
+hiddenStop,1920,152,swapped,false,41,28,0,-22.0,0.0,1.0,Negative disparity
+hiddenStop,1920,153,clean,false,47,26,25,22.0,0.0,1.0,
+hiddenStop,1920,154,clean,false,48,29,28,22.0,0.0,1.0,
+hiddenStop,1920,155,clean,false,47,25,24,21.0,0.0,1.0,
+hiddenStop,1920,156,duplicate,false,46,46,0,0.0,0.0,0.0,Near-zero disparity
+hiddenStop,1920,157,clean,false,47,29,28,22.0,0.0,1.0,
+hiddenStop,1920,158,clean,false,50,29,28,21.0,0.0,1.0,
+hiddenStop,1920,159,clean,false,50,27,26,21.0,0.0,1.0,
+hiddenStop,1920,160,verticalUp,false,48,28,3,21.0,2.0,3.0,Vertical shift
+hiddenStop,1920,161,clean,false,48,27,25,21.0,0.0,2.0,
+hiddenStop,1920,162,clean,false,45,25,24,21.0,0.0,1.0,
+hiddenStop,1920,163,clean,false,50,31,30,21.0,0.0,1.0,
+hiddenStop,1920,164,verticalDown,false,47,31,3,22.0,-2.0,3.0,Vertical shift
+hiddenStop,1920,165,clean,true,45,32,31,22.0,0.0,1.0,
+hiddenStop,1920,166,clean,false,45,28,28,22.0,0.0,1.0,
+hiddenStop,1920,167,clean,false,44,28,28,22.0,0.0,1.0,
+hiddenStop,1920,168,clean,false,47,29,28,22.0,0.0,1.0,
+hiddenStop,1920,169,outsideSearch,false,45,0,0,,,,No mutual matches
+hiddenStop,1920,170,clean,false,48,38,37,21.5,0.0,1.0,
+hiddenStop,1920,171,clean,false,46,28,28,22.0,0.0,1.0,
+hiddenStop,1920,172,clean,false,52,37,37,21.0,0.0,1.0,
+hiddenStop,1920,173,missingRight,false,51,0,0,,,,No mutual matches
+hiddenStop,1920,174,clean,false,49,31,30,22.0,0.0,1.0,
+hiddenStop,1920,175,clean,false,50,34,33,22.0,0.0,1.0,
+hiddenStop,1920,176,clean,false,49,28,27,21.0,0.0,1.0,
+hiddenStop,1920,177,flat,false,0,0,0,,,,No textured samples
+hiddenStop,1920,178,clean,false,52,33,31,22.0,0.0,2.0,
+hiddenStop,1920,179,clean,false,52,30,29,22.0,0.0,1.0,
+hiddenStop,1920,180,clean,true,51,39,38,22.0,0.0,1.0,
+hiddenStop,1920,181,clean,false,49,26,25,22.0,0.0,1.0,
+hiddenStop,1920,182,swapped,false,51,33,0,-22.0,0.0,1.0,Negative disparity
+hiddenStop,1920,183,clean,false,56,33,29,22.0,0.0,2.0,
+hiddenStop,1920,184,clean,false,57,44,37,22.5,0.0,2.0,
+hiddenStop,1920,185,clean,false,51,41,38,23.0,0.0,2.0,
+hiddenStop,1920,186,duplicate,false,49,49,0,0.0,0.0,0.0,Near-zero disparity
+hiddenStop,1920,187,clean,false,60,35,33,22.0,0.0,2.0,
+hiddenStop,1920,188,clean,false,58,36,35,22.0,0.0,1.0,
+hiddenStop,1920,189,clean,false,57,35,34,22.0,0.0,1.0,
+hiddenStop,1920,190,verticalUp,false,57,43,3,22.0,2.0,3.0,Vertical shift
+hiddenStop,1920,191,clean,false,52,34,34,22.0,0.0,1.0,
+hiddenStop,1920,192,clean,false,51,36,35,23.0,0.0,1.0,
+hiddenStop,1920,193,clean,false,52,41,39,23.0,0.0,1.0,
+hiddenStop,1920,194,verticalDown,false,51,31,2,23.0,-2.0,2.0,Vertical shift
+hiddenStop,1920,195,clean,true,51,28,28,23.0,0.0,1.0,
+hiddenStop,1920,196,clean,false,56,41,41,23.0,0.0,1.0,
+hiddenStop,1920,197,clean,false,43,29,29,22.0,0.0,0.0,
+hiddenStop,1920,198,clean,false,48,32,31,23.0,0.0,0.0,
+hiddenStop,1920,199,outsideSearch,false,50,0,0,,,,No mutual matches
+hiddenStop,1920,200,clean,false,47,29,27,23.0,0.0,1.0,
+hiddenStop,1920,201,clean,false,49,34,34,23.0,0.0,1.0,
+hiddenStop,1920,202,clean,false,53,34,34,23.5,0.0,1.0,
+hiddenStop,1920,203,missingRight,false,55,0,0,,,,No mutual matches
+hiddenStop,1920,204,clean,false,64,31,30,23.0,0.0,1.0,
+hiddenStop,1920,205,clean,false,61,38,34,23.0,0.0,2.0,
+hiddenStop,1920,206,clean,false,54,36,35,23.0,0.0,1.0,
+hiddenStop,1920,207,flat,false,0,0,0,,,,No textured samples
+hiddenStop,1920,208,clean,false,50,31,29,24.0,0.0,2.0,
+hiddenStop,1920,209,clean,false,51,37,34,24.0,0.0,2.0,
+hiddenStop,1920,210,clean,true,51,36,30,24.0,0.0,2.0,
+hiddenStop,1920,211,clean,false,54,28,24,24.0,0.0,2.0,
+hiddenStop,1920,212,swapped,false,60,34,0,-24.0,0.0,2.0,Negative disparity
+hiddenStop,1920,213,clean,false,55,34,32,24.0,0.0,1.0,
+hiddenStop,1920,214,clean,false,55,36,34,24.0,0.0,2.0,
+hiddenStop,1920,215,clean,false,57,38,32,24.0,0.0,2.0,
+hiddenStop,1920,216,duplicate,false,54,54,0,0.0,0.0,0.0,Near-zero disparity
+hiddenStop,1920,217,clean,false,51,30,28,24.5,0.0,2.0,
+hiddenStop,1920,218,clean,false,54,30,29,25.0,0.0,1.0,
+hiddenStop,1920,219,clean,false,43,29,27,24.0,0.0,2.0,
+hiddenStop,1920,220,verticalUp,false,43,24,2,24.0,2.0,3.0,Vertical shift
+hiddenStop,1920,221,clean,false,43,29,28,25.0,0.0,1.0,
+hiddenStop,1920,222,clean,false,40,24,24,25.0,0.0,1.0,
+hiddenStop,1920,223,clean,false,43,22,22,25.0,0.0,1.0,
+hiddenStop,1920,224,verticalDown,false,34,21,4,25.0,-2.0,3.0,Vertical shift
+hiddenStop,1920,225,clean,true,34,20,19,25.0,0.0,1.0,
+hiddenStop,1920,226,clean,false,36,19,19,25.0,0.0,1.0,
+hiddenStop,1920,227,clean,false,34,28,24,25.5,0.0,2.0,
+hiddenStop,1920,228,clean,false,32,24,24,25.5,0.0,1.0,
+hiddenStop,1920,229,outsideSearch,false,36,2,0,13.5,-2.5,3.0,Sparse evidence
+hiddenStop,1920,230,clean,false,31,21,20,25.0,0.0,1.0,
+hiddenStop,1920,231,clean,false,25,19,19,25.0,0.0,1.0,
+hiddenStop,1920,232,clean,false,27,18,18,26.0,0.0,1.0,
+hiddenStop,1920,233,missingRight,false,26,0,0,,,,No mutual matches
+hiddenStop,1920,234,clean,false,25,16,16,26.0,0.0,1.0,
+hiddenStop,1920,235,clean,false,26,19,19,25.0,0.0,1.0,
+hiddenStop,1920,236,clean,false,27,19,19,26.0,0.0,1.0,
+hiddenStop,1920,237,flat,false,0,0,0,,,,No textured samples
+hiddenStop,1920,238,clean,false,23,13,13,26.0,0.0,0.0,
+hiddenStop,1920,239,clean,false,28,18,17,25.0,0.0,2.0,
+phoneLift,320,0,clean,true,13,13,13,3.0,0.0,0.0,
+phoneLift,320,1,clean,false,14,14,14,3.0,0.0,0.0,
+phoneLift,320,2,swapped,false,16,16,0,-3.0,0.0,0.0,Negative disparity
+phoneLift,320,3,clean,false,16,16,16,3.0,0.0,0.0,
+phoneLift,320,4,clean,false,15,15,15,3.0,0.0,0.0,
+phoneLift,320,5,clean,false,20,20,20,3.0,0.0,0.0,
+phoneLift,320,6,duplicate,false,15,15,0,0.0,0.0,0.0,Near-zero disparity
+phoneLift,320,7,clean,false,15,15,15,3.0,0.0,0.0,
+phoneLift,320,8,clean,false,18,18,18,3.0,0.0,0.0,
+phoneLift,320,9,clean,false,19,19,19,3.0,0.0,0.0,
+phoneLift,320,10,verticalUp,false,18,18,0,3.0,2.0,2.0,Vertical shift
+phoneLift,320,11,clean,false,18,18,18,3.0,0.0,0.0,
+phoneLift,320,12,clean,false,16,16,16,3.0,0.0,0.0,
+phoneLift,320,13,clean,false,22,22,22,3.0,0.0,0.0,
+phoneLift,320,14,verticalDown,false,17,17,0,3.0,-2.0,2.0,Vertical shift
+phoneLift,320,15,clean,true,17,17,17,3.0,0.0,0.0,
+phoneLift,320,16,clean,false,16,16,16,3.0,0.0,0.0,
+phoneLift,320,17,clean,false,17,17,17,3.0,0.0,0.0,
+phoneLift,320,18,clean,false,16,16,16,3.0,0.0,0.0,
+phoneLift,320,19,outsideSearch,false,14,0,0,,,,No mutual matches
+phoneLift,320,20,clean,false,13,13,13,3.0,0.0,0.0,
+phoneLift,320,21,clean,false,14,14,14,3.0,0.0,0.0,
+phoneLift,320,22,clean,false,14,14,14,3.0,0.0,0.0,
+phoneLift,320,23,missingRight,false,11,0,0,,,,No mutual matches
+phoneLift,320,24,clean,false,18,18,18,3.0,0.0,0.0,
+phoneLift,320,25,clean,false,17,17,17,3.0,0.0,0.0,
+phoneLift,320,26,clean,false,15,15,15,3.0,0.0,0.0,
+phoneLift,320,27,flat,false,0,0,0,,,,No textured samples
+phoneLift,320,28,clean,false,17,17,17,3.0,0.0,0.0,
+phoneLift,320,29,clean,false,12,12,12,3.0,0.0,0.0,
+phoneLift,320,30,clean,true,14,14,14,3.0,0.0,0.0,
+phoneLift,320,31,clean,false,17,17,17,3.0,0.0,0.0,
+phoneLift,320,32,swapped,false,14,14,0,-3.0,0.0,0.0,Negative disparity
+phoneLift,320,33,clean,false,13,13,13,3.0,0.0,0.0,
+phoneLift,320,34,clean,false,9,9,9,3.0,0.0,0.0,
+phoneLift,320,35,clean,false,17,17,17,3.0,0.0,0.0,
+phoneLift,320,36,duplicate,false,15,15,0,0.0,0.0,0.0,Near-zero disparity
+phoneLift,320,37,clean,false,12,12,12,3.0,0.0,0.0,
+phoneLift,320,38,clean,false,18,18,18,3.0,0.0,0.0,
+phoneLift,320,39,clean,false,14,14,14,3.0,0.0,0.0,
+phoneLift,320,40,verticalUp,false,17,17,0,3.0,2.0,2.0,Vertical shift
+phoneLift,320,41,clean,false,17,17,17,3.0,0.0,0.0,
+phoneLift,320,42,clean,false,16,16,16,3.0,0.0,0.0,
+phoneLift,320,43,clean,false,17,17,17,3.0,0.0,0.0,
+phoneLift,320,44,verticalDown,false,16,16,0,3.0,-2.0,2.0,Vertical shift
+phoneLift,320,45,clean,true,16,16,16,3.0,0.0,0.0,
+phoneLift,320,46,clean,false,17,17,17,3.0,0.0,0.0,
+phoneLift,320,47,clean,false,14,14,14,3.0,0.0,0.0,
+phoneLift,320,48,clean,false,18,18,18,3.0,0.0,0.0,
+phoneLift,320,49,outsideSearch,false,15,0,0,,,,No mutual matches
+phoneLift,320,50,clean,false,19,19,19,3.0,0.0,0.0,
+phoneLift,320,51,clean,false,18,18,18,3.0,0.0,0.0,
+phoneLift,320,52,clean,false,13,13,13,3.0,0.0,0.0,
+phoneLift,320,53,missingRight,false,21,0,0,,,,No mutual matches
+phoneLift,320,54,clean,false,16,16,16,3.0,0.0,0.0,
+phoneLift,320,55,clean,false,17,16,16,3.0,0.0,0.0,
+phoneLift,320,56,clean,false,21,21,21,3.0,0.0,0.0,
+phoneLift,320,57,flat,false,0,0,0,,,,No textured samples
+phoneLift,320,58,clean,false,20,20,20,3.0,0.0,0.0,
+phoneLift,320,59,clean,false,28,27,27,3.0,0.0,0.0,
+phoneLift,320,60,clean,true,18,18,18,3.0,0.0,0.0,
+phoneLift,320,61,clean,false,16,14,14,3.0,0.0,0.0,
+phoneLift,320,62,swapped,false,21,21,0,-3.0,0.0,0.0,Negative disparity
+phoneLift,320,63,clean,false,18,18,18,3.0,0.0,0.0,
+phoneLift,320,64,clean,false,18,17,17,3.0,0.0,0.0,
+phoneLift,320,65,clean,false,14,13,13,3.0,0.0,0.0,
+phoneLift,320,66,duplicate,false,14,14,0,0.0,0.0,0.0,Near-zero disparity
+phoneLift,320,67,clean,false,16,14,14,3.0,0.0,0.0,
+phoneLift,320,68,clean,false,16,15,15,3.0,0.0,0.0,
+phoneLift,320,69,clean,false,13,11,11,3.0,0.0,0.0,
+phoneLift,320,70,verticalUp,false,18,16,0,3.0,2.0,2.0,Vertical shift
+phoneLift,320,71,clean,false,18,17,17,3.0,0.0,0.0,
+phoneLift,320,72,clean,false,18,16,16,3.0,0.0,0.0,
+phoneLift,320,73,clean,false,20,15,15,3.0,0.0,0.0,
+phoneLift,320,74,verticalDown,false,20,14,0,3.0,-2.0,2.0,Vertical shift
+phoneLift,320,75,clean,true,20,16,16,3.0,0.0,0.0,
+phoneLift,320,76,clean,false,16,10,10,3.0,0.0,0.0,
+phoneLift,320,77,clean,false,14,8,8,3.0,0.0,0.0,
+phoneLift,320,78,clean,false,9,5,5,3.0,0.0,0.0,Sparse evidence
+phoneLift,320,79,outsideSearch,false,8,0,0,,,,No mutual matches
+phoneLift,320,80,clean,false,11,8,8,3.0,0.0,0.0,
+phoneLift,320,81,clean,false,13,4,4,3.0,0.0,0.0,Sparse evidence
+phoneLift,320,82,clean,false,13,4,4,3.0,0.0,0.0,Sparse evidence
+phoneLift,320,83,missingRight,false,17,0,0,,,,No mutual matches
+phoneLift,320,84,clean,false,12,3,3,3.0,0.0,0.0,Sparse evidence
+phoneLift,320,85,clean,false,13,4,4,3.0,0.0,0.0,Sparse evidence
+phoneLift,320,86,clean,false,14,6,6,3.0,0.0,0.0,Sparse evidence
+phoneLift,320,87,flat,false,0,0,0,,,,No textured samples
+phoneLift,320,88,clean,false,13,1,1,3.0,0.0,0.0,Sparse evidence
+phoneLift,320,89,clean,false,11,3,3,3.0,0.0,0.0,Sparse evidence
+phoneLift,320,90,clean,true,17,9,9,3.0,0.0,0.0,
+phoneLift,320,91,clean,false,12,5,5,3.0,0.0,0.0,Sparse evidence
+phoneLift,320,92,swapped,false,13,4,0,-3.0,0.0,0.0,Sparse evidence
+phoneLift,320,93,clean,false,13,5,5,3.0,0.0,0.0,Sparse evidence
+phoneLift,320,94,clean,false,14,6,6,3.0,0.0,0.0,Sparse evidence
+phoneLift,320,95,clean,false,13,6,6,3.0,0.0,0.0,Sparse evidence
+phoneLift,320,96,duplicate,false,15,15,0,0.0,0.0,0.0,Near-zero disparity
+phoneLift,320,97,clean,false,14,3,3,3.0,0.0,0.0,Sparse evidence
+phoneLift,320,98,clean,false,17,6,6,3.0,0.0,0.0,Sparse evidence
+phoneLift,320,99,clean,false,15,5,5,3.0,0.0,0.0,Sparse evidence
+phoneLift,320,100,verticalUp,false,15,5,0,3.0,2.0,2.0,Sparse evidence
+phoneLift,320,101,clean,false,15,5,5,3.0,0.0,0.0,Sparse evidence
+phoneLift,320,102,clean,false,15,5,5,3.0,0.0,0.0,Sparse evidence
+phoneLift,320,103,clean,false,15,5,5,3.0,0.0,0.0,Sparse evidence
+phoneLift,320,104,verticalDown,false,19,6,0,3.0,-2.0,2.0,Sparse evidence
+phoneLift,320,105,clean,true,19,4,4,3.0,0.0,0.0,Sparse evidence
+phoneLift,320,106,clean,false,16,5,5,3.0,0.0,0.0,Sparse evidence
+phoneLift,320,107,clean,false,15,3,3,3.0,0.0,0.0,Sparse evidence
+phoneLift,320,108,clean,false,15,4,4,3.0,0.0,0.0,Sparse evidence
+phoneLift,320,109,outsideSearch,false,15,0,0,,,,No mutual matches
+phoneLift,320,110,clean,false,15,5,5,3.0,0.0,0.0,Sparse evidence
+phoneLift,320,111,clean,false,14,4,4,3.0,0.0,0.0,Sparse evidence
+phoneLift,320,112,clean,false,17,4,4,3.0,0.0,0.0,Sparse evidence
+phoneLift,320,113,missingRight,false,14,0,0,,,,No mutual matches
+phoneLift,320,114,clean,false,16,4,4,3.0,0.0,0.0,Sparse evidence
+phoneLift,320,115,clean,false,16,5,5,3.0,0.0,0.0,Sparse evidence
+phoneLift,320,116,clean,false,14,4,4,3.0,0.0,0.0,Sparse evidence
+phoneLift,320,117,flat,false,0,0,0,,,,No textured samples
+phoneLift,320,118,clean,false,15,5,5,3.0,0.0,0.0,Sparse evidence
+phoneLift,320,119,clean,false,14,5,5,3.0,0.0,0.0,Sparse evidence
+phoneLift,320,120,clean,true,15,4,4,3.0,0.0,0.0,Sparse evidence
+phoneLift,320,121,clean,false,16,4,4,3.0,0.0,0.0,Sparse evidence
+phoneLift,320,122,swapped,false,16,4,0,-3.0,0.0,0.0,Sparse evidence
+phoneLift,320,123,clean,false,14,4,4,3.0,0.0,0.0,Sparse evidence
+phoneLift,320,124,clean,false,17,4,4,3.0,0.0,0.0,Sparse evidence
+phoneLift,320,125,clean,false,17,5,5,3.0,0.0,0.0,Sparse evidence
+phoneLift,320,126,duplicate,false,19,19,0,0.0,0.0,0.0,Near-zero disparity
+phoneLift,320,127,clean,false,18,3,3,3.0,0.0,0.0,Sparse evidence
+phoneLift,320,128,clean,false,16,4,4,3.0,0.0,0.0,Sparse evidence
+phoneLift,320,129,clean,false,15,4,4,3.0,0.0,0.0,Sparse evidence
+phoneLift,320,130,verticalUp,false,16,3,0,3.0,2.0,2.0,Sparse evidence
+phoneLift,320,131,clean,false,17,4,4,3.0,0.0,0.0,Sparse evidence
+phoneLift,320,132,clean,false,17,3,3,3.0,0.0,0.0,Sparse evidence
+phoneLift,320,133,clean,false,19,4,4,3.0,0.0,0.0,Sparse evidence
+phoneLift,320,134,verticalDown,false,16,5,0,3.0,-2.0,2.0,Sparse evidence
+phoneLift,320,135,clean,true,17,5,5,3.0,0.0,0.0,Sparse evidence
+phoneLift,320,136,clean,false,20,7,7,3.0,0.0,0.0,Sparse evidence
+phoneLift,320,137,clean,false,17,5,5,3.0,0.0,0.0,Sparse evidence
+phoneLift,320,138,clean,false,11,3,3,3.0,0.0,0.0,Sparse evidence
+phoneLift,320,139,outsideSearch,false,7,0,0,,,,No mutual matches
+phoneLift,320,140,clean,false,14,3,3,3.0,0.0,0.0,Sparse evidence
+phoneLift,320,141,clean,false,18,0,0,,,,No mutual matches
+phoneLift,320,142,clean,false,14,4,4,3.0,0.0,0.0,Sparse evidence
+phoneLift,320,143,missingRight,false,15,0,0,,,,No mutual matches
+phoneLift,320,144,clean,false,12,6,6,3.0,0.0,0.0,Sparse evidence
+phoneLift,320,145,clean,false,11,4,4,3.0,0.0,0.0,Sparse evidence
+phoneLift,320,146,clean,false,15,8,8,3.0,0.0,0.0,
+phoneLift,320,147,flat,false,0,0,0,,,,No textured samples
+phoneLift,320,148,clean,false,12,10,10,3.0,0.0,0.0,
+phoneLift,320,149,clean,false,15,11,11,3.0,0.0,0.0,
+phoneLift,320,150,clean,true,16,14,14,3.0,0.0,0.0,
+phoneLift,320,151,clean,false,14,11,11,3.0,0.0,0.0,
+phoneLift,320,152,swapped,false,7,6,0,-3.0,0.0,0.0,Sparse evidence
+phoneLift,320,153,clean,false,5,5,5,3.0,0.0,0.0,Sparse evidence
+phoneLift,320,154,clean,false,2,2,2,3.0,0.0,0.0,Sparse evidence
+phoneLift,320,155,clean,false,1,1,1,3.0,0.0,0.0,Sparse evidence
+phoneLift,320,156,duplicate,false,0,0,0,,,,No textured samples
+phoneLift,320,157,clean,false,0,0,0,,,,No textured samples
+phoneLift,320,158,clean,false,0,0,0,,,,No textured samples
+phoneLift,320,159,clean,false,0,0,0,,,,No textured samples
+phoneLift,320,160,verticalUp,false,13,13,0,3.0,2.0,2.0,Vertical shift
+phoneLift,320,161,clean,false,16,15,15,3.0,0.0,0.0,
+phoneLift,320,162,clean,false,16,14,14,3.0,0.0,0.0,
+phoneLift,320,163,clean,false,16,14,14,3.0,0.0,0.0,
+phoneLift,320,164,verticalDown,false,22,19,0,3.0,-2.0,2.0,Vertical shift
+phoneLift,320,165,clean,true,21,19,19,3.0,0.0,0.0,
+phoneLift,320,166,clean,false,17,16,16,3.0,0.0,0.0,
+phoneLift,320,167,clean,false,23,21,21,3.0,0.0,0.0,
+phoneLift,320,168,clean,false,21,21,21,3.0,0.0,0.0,
+phoneLift,320,169,outsideSearch,false,20,0,0,,,,No mutual matches
+phoneLift,320,170,clean,false,22,20,20,3.0,0.0,0.0,
+phoneLift,320,171,clean,false,21,21,21,3.0,0.0,0.0,
+phoneLift,320,172,clean,false,18,17,17,3.0,0.0,0.0,
+phoneLift,320,173,missingRight,false,21,0,0,,,,No mutual matches
+phoneLift,320,174,clean,false,23,23,23,3.0,0.0,0.0,
+phoneLift,320,175,clean,false,23,23,23,3.0,0.0,0.0,
+phoneLift,320,176,clean,false,21,21,21,3.0,0.0,0.0,
+phoneLift,320,177,flat,false,0,0,0,,,,No textured samples
+phoneLift,320,178,clean,false,15,15,15,3.0,0.0,0.0,
+phoneLift,320,179,clean,false,14,14,14,3.0,0.0,0.0,
+phoneLift,320,180,clean,true,18,17,17,3.0,0.0,0.0,
+phoneLift,320,181,clean,false,17,17,17,3.0,0.0,0.0,
+phoneLift,320,182,swapped,false,21,21,0,-3.0,0.0,0.0,Negative disparity
+phoneLift,320,183,clean,false,15,14,14,3.0,0.0,0.0,
+phoneLift,320,184,clean,false,13,13,13,3.0,0.0,0.0,
+phoneLift,320,185,clean,false,16,16,16,3.0,0.0,0.0,
+phoneLift,320,186,duplicate,false,13,13,0,0.0,0.0,0.0,Near-zero disparity
+phoneLift,320,187,clean,false,16,16,16,3.0,0.0,0.0,
+phoneLift,320,188,clean,false,19,19,19,3.0,0.0,0.0,
+phoneLift,320,189,clean,false,22,22,22,3.0,0.0,0.0,
+phoneLift,320,190,verticalUp,false,21,21,0,3.0,2.0,2.0,Vertical shift
+phoneLift,320,191,clean,false,19,19,19,3.0,0.0,0.0,
+phoneLift,320,192,clean,false,23,23,23,3.0,0.0,0.0,
+phoneLift,320,193,clean,false,18,18,18,3.0,0.0,0.0,
+phoneLift,320,194,verticalDown,false,18,18,0,3.0,-2.0,2.0,Vertical shift
+phoneLift,320,195,clean,true,13,13,13,3.0,0.0,0.0,
+phoneLift,320,196,clean,false,17,17,17,3.0,0.0,0.0,
+phoneLift,320,197,clean,false,19,19,19,3.0,0.0,0.0,
+phoneLift,320,198,clean,false,15,15,15,3.0,0.0,0.0,
+phoneLift,320,199,outsideSearch,false,15,0,0,,,,No mutual matches
+phoneLift,320,200,clean,false,15,15,15,3.0,0.0,0.0,
+phoneLift,320,201,clean,false,13,13,13,3.0,0.0,0.0,
+phoneLift,320,202,clean,false,13,13,13,3.0,0.0,0.0,
+phoneLift,320,203,missingRight,false,14,0,0,,,,No mutual matches
+phoneLift,320,204,clean,false,14,14,14,3.0,0.0,0.0,
+phoneLift,320,205,clean,false,12,12,12,3.0,0.0,0.0,
+phoneLift,320,206,clean,false,12,12,12,3.0,0.0,0.0,
+phoneLift,320,207,flat,false,0,0,0,,,,No textured samples
+phoneLift,320,208,clean,false,14,14,14,3.0,0.0,0.0,
+phoneLift,320,209,clean,false,14,14,14,3.0,0.0,0.0,
+phoneLift,320,210,clean,true,8,8,8,3.0,0.0,0.0,
+phoneLift,320,211,clean,false,8,8,8,3.0,0.0,0.0,
+phoneLift,320,212,swapped,false,11,11,0,-3.0,0.0,0.0,Negative disparity
+phoneLift,320,213,clean,false,15,15,15,3.0,0.0,0.0,
+phoneLift,320,214,clean,false,15,15,15,3.0,0.0,0.0,
+phoneLift,320,215,clean,false,16,16,16,3.0,0.0,0.0,
+phoneLift,320,216,duplicate,false,14,14,0,0.0,0.0,0.0,Near-zero disparity
+phoneLift,320,217,clean,false,16,16,16,3.0,0.0,0.0,
+phoneLift,320,218,clean,false,16,16,16,3.0,0.0,0.0,
+phoneLift,320,219,clean,false,15,15,15,3.0,0.0,0.0,
+phoneLift,320,220,verticalUp,false,15,15,0,3.0,2.0,2.0,Vertical shift
+phoneLift,320,221,clean,false,14,14,14,3.0,0.0,0.0,
+phoneLift,320,222,clean,false,17,17,17,3.0,0.0,0.0,
+phoneLift,320,223,clean,false,13,13,13,3.0,0.0,0.0,
+phoneLift,320,224,verticalDown,false,17,17,0,3.0,-2.0,2.0,Vertical shift
+phoneLift,640,0,clean,true,33,30,30,6.0,0.0,0.0,
+phoneLift,640,1,clean,false,34,31,31,6.0,0.0,0.0,
+phoneLift,640,2,swapped,false,35,30,0,-6.0,0.0,0.0,Negative disparity
+phoneLift,640,3,clean,false,34,32,32,6.0,0.0,0.0,
+phoneLift,640,4,clean,false,36,34,34,6.0,0.0,0.0,
+phoneLift,640,5,clean,false,36,33,33,6.0,0.0,0.0,
+phoneLift,640,6,duplicate,false,38,38,0,0.0,0.0,0.0,Near-zero disparity
+phoneLift,640,7,clean,false,34,31,31,6.0,0.0,0.0,
+phoneLift,640,8,clean,false,31,28,28,6.0,0.0,0.0,
+phoneLift,640,9,clean,false,36,32,32,6.0,0.0,0.0,
+phoneLift,640,10,verticalUp,false,28,23,0,6.0,2.0,2.0,Vertical shift
+phoneLift,640,11,clean,false,32,29,29,6.0,0.0,0.0,
+phoneLift,640,12,clean,false,31,27,27,6.0,0.0,0.0,
+phoneLift,640,13,clean,false,30,25,25,6.0,0.0,0.0,
+phoneLift,640,14,verticalDown,false,33,29,0,6.0,-2.0,2.0,Vertical shift
+phoneLift,640,15,clean,true,30,27,27,6.0,0.0,0.0,
+phoneLift,640,16,clean,false,33,31,31,6.0,0.0,0.0,
+phoneLift,640,17,clean,false,31,29,29,6.0,0.0,0.0,
+phoneLift,640,18,clean,false,36,34,34,6.0,0.0,0.0,
+phoneLift,640,19,outsideSearch,false,33,0,0,,,,No mutual matches
+phoneLift,640,20,clean,false,39,36,36,6.0,0.0,0.0,
+phoneLift,640,21,clean,false,38,33,33,6.0,0.0,0.0,
+phoneLift,640,22,clean,false,34,30,30,6.0,0.0,0.0,
+phoneLift,640,23,missingRight,false,35,0,0,,,,No mutual matches
+phoneLift,640,24,clean,false,33,29,29,6.0,0.0,0.0,
+phoneLift,640,25,clean,false,26,23,23,6.0,0.0,0.0,
+phoneLift,640,26,clean,false,29,23,23,6.0,0.0,0.0,
+phoneLift,640,27,flat,false,0,0,0,,,,No textured samples
+phoneLift,640,28,clean,false,31,28,28,6.0,0.0,0.0,
+phoneLift,640,29,clean,false,35,30,30,6.0,0.0,0.0,
+phoneLift,640,30,clean,true,29,27,27,6.0,0.0,0.0,
+phoneLift,640,31,clean,false,37,33,33,6.0,0.0,0.0,
+phoneLift,640,32,swapped,false,30,27,0,-6.0,0.0,0.0,Negative disparity
+phoneLift,640,33,clean,false,32,31,31,6.0,0.0,0.0,
+phoneLift,640,34,clean,false,41,35,35,6.0,0.0,0.0,
+phoneLift,640,35,clean,false,37,30,30,6.0,0.0,0.0,
+phoneLift,640,36,duplicate,false,35,35,0,0.0,0.0,0.0,Near-zero disparity
+phoneLift,640,37,clean,false,30,25,25,6.0,0.0,0.0,
+phoneLift,640,38,clean,false,34,26,26,6.0,0.0,0.0,
+phoneLift,640,39,clean,false,37,27,27,6.0,0.0,0.0,
+phoneLift,640,40,verticalUp,false,43,34,0,6.0,2.0,2.0,Vertical shift
+phoneLift,640,41,clean,false,31,23,23,6.0,0.0,0.0,
+phoneLift,640,42,clean,false,38,28,28,6.0,0.0,0.0,
+phoneLift,640,43,clean,false,41,27,27,6.0,0.0,0.0,
+phoneLift,640,44,verticalDown,false,35,24,0,6.0,-2.0,2.0,Vertical shift
+phoneLift,640,45,clean,true,37,26,26,6.0,0.0,0.0,
+phoneLift,640,46,clean,false,46,33,33,6.0,0.0,0.0,
+phoneLift,640,47,clean,false,38,26,26,6.0,0.0,0.0,
+phoneLift,640,48,clean,false,36,28,28,6.0,0.0,0.0,
+phoneLift,640,49,outsideSearch,false,39,0,0,,,,No mutual matches
+phoneLift,640,50,clean,false,38,27,27,6.0,0.0,0.0,
+phoneLift,640,51,clean,false,39,22,22,6.0,0.0,0.0,
+phoneLift,640,52,clean,false,34,21,21,6.0,0.0,0.0,
+phoneLift,640,53,missingRight,false,39,0,0,,,,No mutual matches
+phoneLift,640,54,clean,false,48,27,27,6.0,0.0,0.0,
+phoneLift,640,55,clean,false,42,24,24,6.0,0.0,0.0,
+phoneLift,640,56,clean,false,48,29,29,6.0,0.0,0.0,
+phoneLift,640,57,flat,false,0,0,0,,,,No textured samples
+phoneLift,640,58,clean,false,45,30,30,6.0,0.0,0.0,
+phoneLift,640,59,clean,false,45,27,27,6.0,0.0,0.0,
+phoneLift,640,60,clean,true,43,26,26,6.0,0.0,0.0,
+phoneLift,640,61,clean,false,43,19,19,7.0,0.0,0.0,
+phoneLift,640,62,swapped,false,34,16,0,-7.0,0.0,0.0,Negative disparity
+phoneLift,640,63,clean,false,44,24,24,7.0,0.0,0.0,
+phoneLift,640,64,clean,false,42,21,21,6.0,0.0,0.0,
+phoneLift,640,65,clean,false,38,19,19,7.0,0.0,0.0,
+phoneLift,640,66,duplicate,false,38,38,0,0.0,0.0,0.0,Near-zero disparity
+phoneLift,640,67,clean,false,42,16,16,7.0,0.0,0.0,
+phoneLift,640,68,clean,false,34,15,15,7.0,0.0,0.0,
+phoneLift,640,69,clean,false,36,13,13,7.0,0.0,0.0,
+phoneLift,640,70,verticalUp,false,37,18,0,7.0,2.0,2.0,Vertical shift
+phoneLift,640,71,clean,false,37,16,16,7.0,0.0,0.0,
+phoneLift,640,72,clean,false,33,14,14,7.0,0.0,0.0,
+phoneLift,640,73,clean,false,28,14,14,7.0,0.0,0.0,
+phoneLift,640,74,verticalDown,false,31,21,0,7.0,-2.0,2.0,Vertical shift
+phoneLift,640,75,clean,true,31,20,20,7.0,0.0,0.0,
+phoneLift,640,76,clean,false,26,11,11,7.0,0.0,0.0,
+phoneLift,640,77,clean,false,25,14,14,7.0,0.0,0.0,
+phoneLift,640,78,clean,false,28,19,19,7.0,0.0,0.0,
+phoneLift,640,79,outsideSearch,false,29,0,0,,,,No mutual matches
+phoneLift,640,80,clean,false,28,20,20,7.0,0.0,0.0,
+phoneLift,640,81,clean,false,29,20,20,7.0,0.0,0.0,
+phoneLift,640,82,clean,false,24,19,19,7.0,0.0,1.0,
+phoneLift,640,83,missingRight,false,29,0,0,,,,No mutual matches
+phoneLift,640,84,clean,false,27,21,21,7.0,0.0,0.0,
+phoneLift,640,85,clean,false,29,21,21,7.0,0.0,0.0,
+phoneLift,640,86,clean,false,28,18,18,7.0,0.0,0.0,
+phoneLift,640,87,flat,false,0,0,0,,,,No textured samples
+phoneLift,640,88,clean,false,23,16,16,7.0,0.0,0.0,
+phoneLift,640,89,clean,false,31,24,24,7.0,0.0,0.0,
+phoneLift,640,90,clean,true,27,20,20,7.0,0.0,0.0,
+phoneLift,640,91,clean,false,28,19,19,7.0,0.0,0.0,
+phoneLift,640,92,swapped,false,32,20,0,-7.0,0.0,0.0,Negative disparity
+phoneLift,640,93,clean,false,25,20,20,7.0,0.0,0.0,
+phoneLift,640,94,clean,false,24,16,16,7.0,0.0,0.0,
+phoneLift,640,95,clean,false,27,20,20,7.0,0.0,0.0,
+phoneLift,640,96,duplicate,false,24,24,0,0.0,0.0,0.0,Near-zero disparity
+phoneLift,640,97,clean,false,23,19,19,7.0,0.0,0.0,
+phoneLift,640,98,clean,false,26,24,24,7.0,0.0,0.0,
+phoneLift,640,99,clean,false,26,22,22,7.0,0.0,0.0,
+phoneLift,640,100,verticalUp,false,30,26,0,7.0,2.0,2.0,Vertical shift
+phoneLift,640,101,clean,false,30,23,23,7.0,0.0,0.0,
+phoneLift,640,102,clean,false,25,19,19,7.0,0.0,0.0,
+phoneLift,640,103,clean,false,25,19,19,7.0,0.0,0.0,
+phoneLift,640,104,verticalDown,false,25,19,0,7.0,-2.0,2.0,Vertical shift
+phoneLift,640,105,clean,true,23,18,18,7.0,0.0,0.0,
+phoneLift,640,106,clean,false,29,22,22,7.0,0.0,0.0,
+phoneLift,640,107,clean,false,25,20,20,7.0,0.0,0.0,
+phoneLift,640,108,clean,false,25,21,21,7.0,0.0,0.0,
+phoneLift,640,109,outsideSearch,false,24,0,0,,,,No mutual matches
+phoneLift,640,110,clean,false,23,19,19,7.0,0.0,0.0,
+phoneLift,640,111,clean,false,24,18,18,7.0,0.0,0.0,
+phoneLift,640,112,clean,false,26,20,20,7.0,0.0,0.0,
+phoneLift,640,113,missingRight,false,25,0,0,,,,No mutual matches
+phoneLift,640,114,clean,false,22,15,15,7.0,0.0,0.0,
+phoneLift,640,115,clean,false,23,16,16,7.0,0.0,0.0,
+phoneLift,640,116,clean,false,22,19,19,7.0,0.0,1.0,
+phoneLift,640,117,flat,false,0,0,0,,,,No textured samples
+phoneLift,640,118,clean,false,23,18,18,7.0,0.0,0.0,
+phoneLift,640,119,clean,false,25,19,19,7.0,0.0,0.0,
+phoneLift,640,120,clean,true,27,21,21,7.0,0.0,0.0,
+phoneLift,640,121,clean,false,27,19,19,7.0,0.0,0.0,
+phoneLift,640,122,swapped,false,27,19,0,-7.0,0.0,0.0,Negative disparity
+phoneLift,640,123,clean,false,24,19,19,7.0,0.0,0.0,
+phoneLift,640,124,clean,false,24,19,19,7.0,0.0,0.0,
+phoneLift,640,125,clean,false,27,18,18,7.0,0.0,0.0,
+phoneLift,640,126,duplicate,false,31,31,0,0.0,0.0,0.0,Near-zero disparity
+phoneLift,640,127,clean,false,27,21,21,7.0,0.0,0.0,
+phoneLift,640,128,clean,false,30,23,23,7.0,0.0,0.0,
+phoneLift,640,129,clean,false,29,21,20,7.0,0.0,0.0,
+phoneLift,640,130,verticalUp,false,28,20,0,7.0,2.0,2.0,Vertical shift
+phoneLift,640,131,clean,false,28,22,22,7.0,0.0,0.0,
+phoneLift,640,132,clean,false,29,23,23,7.0,0.0,0.0,
+phoneLift,640,133,clean,false,30,23,23,7.0,0.0,0.0,
+phoneLift,640,134,verticalDown,false,30,24,0,7.0,-2.0,2.0,Vertical shift
+phoneLift,640,135,clean,true,29,24,24,7.0,0.0,0.0,
+phoneLift,640,136,clean,false,29,24,24,7.0,0.0,0.0,
+phoneLift,640,137,clean,false,31,23,23,7.0,0.0,0.0,
+phoneLift,640,138,clean,false,26,24,24,7.0,0.0,0.0,
+phoneLift,640,139,outsideSearch,false,26,0,0,,,,No mutual matches
+phoneLift,640,140,clean,false,28,22,22,7.0,0.0,0.0,
+phoneLift,640,141,clean,false,29,20,20,7.0,0.0,0.0,
+phoneLift,640,142,clean,false,24,18,18,7.0,0.0,1.0,
+phoneLift,640,143,missingRight,false,27,0,0,,,,No mutual matches
+phoneLift,640,144,clean,false,28,20,20,7.0,0.0,0.0,
+phoneLift,640,145,clean,false,26,17,17,7.0,0.0,0.0,
+phoneLift,640,146,clean,false,28,21,21,7.0,0.0,0.0,
+phoneLift,640,147,flat,false,0,0,0,,,,No textured samples
+phoneLift,640,148,clean,false,31,18,18,7.0,0.0,0.0,
+phoneLift,640,149,clean,false,31,16,16,7.0,0.0,0.0,
+phoneLift,640,150,clean,true,31,16,16,7.0,0.0,0.0,
+phoneLift,640,151,clean,false,24,17,17,7.0,0.0,0.0,
+phoneLift,640,152,swapped,false,23,13,0,-7.0,0.0,0.0,Negative disparity
+phoneLift,640,153,clean,false,23,18,18,7.0,0.0,0.0,
+phoneLift,640,154,clean,false,17,11,11,7.0,0.0,0.0,
+phoneLift,640,155,clean,false,12,8,8,7.0,0.0,0.0,
+phoneLift,640,156,duplicate,false,10,10,0,0.0,0.0,0.0,Near-zero disparity
+phoneLift,640,157,clean,false,5,4,4,7.0,0.0,0.0,Sparse evidence
+phoneLift,640,158,clean,false,3,2,2,7.0,0.0,0.0,Sparse evidence
+phoneLift,640,159,clean,false,1,1,1,7.0,0.0,0.0,Sparse evidence
+phoneLift,640,160,verticalUp,false,38,19,0,7.0,2.0,2.0,Vertical shift
+phoneLift,640,161,clean,false,41,18,18,7.0,0.0,0.0,
+phoneLift,640,162,clean,false,35,13,13,7.0,0.0,0.0,
+phoneLift,640,163,clean,false,35,12,12,7.0,0.0,0.0,
+phoneLift,640,164,verticalDown,false,36,13,0,7.0,-2.0,3.0,Vertical shift
+phoneLift,640,165,clean,true,36,18,18,7.0,0.0,0.0,
+phoneLift,640,166,clean,false,35,19,19,7.0,0.0,0.0,
+phoneLift,640,167,clean,false,39,21,21,7.0,0.0,0.0,
+phoneLift,640,168,clean,false,39,19,19,7.0,0.0,0.0,
+phoneLift,640,169,outsideSearch,false,43,0,0,,,,No mutual matches
+phoneLift,640,170,clean,false,40,25,25,7.0,0.0,0.0,
+phoneLift,640,171,clean,false,43,25,25,7.0,0.0,0.0,
+phoneLift,640,172,clean,false,38,20,20,7.0,0.0,0.0,
+phoneLift,640,173,missingRight,false,44,0,0,,,,No mutual matches
+phoneLift,640,174,clean,false,40,26,26,6.0,0.0,0.0,
+phoneLift,640,175,clean,false,48,28,28,6.0,0.0,0.0,
+phoneLift,640,176,clean,false,47,28,28,6.0,0.0,0.0,
+phoneLift,640,177,flat,false,0,0,0,,,,No textured samples
+phoneLift,640,178,clean,false,45,25,25,6.0,0.0,0.0,
+phoneLift,640,179,clean,false,39,27,27,6.0,0.0,0.0,
+phoneLift,640,180,clean,true,41,19,19,6.0,0.0,0.0,
+phoneLift,640,181,clean,false,34,25,25,6.0,0.0,0.0,
+phoneLift,640,182,swapped,false,38,27,0,-6.0,0.0,0.0,Negative disparity
+phoneLift,640,183,clean,false,40,29,29,6.0,0.0,0.0,
+phoneLift,640,184,clean,false,39,24,24,6.0,0.0,0.0,
+phoneLift,640,185,clean,false,40,28,28,6.0,0.0,0.0,
+phoneLift,640,186,duplicate,false,40,40,0,0.0,0.0,0.0,Near-zero disparity
+phoneLift,640,187,clean,false,34,26,26,6.0,0.0,0.0,
+phoneLift,640,188,clean,false,38,25,25,6.0,0.0,0.0,
+phoneLift,640,189,clean,false,37,27,27,6.0,0.0,0.0,
+phoneLift,640,190,verticalUp,false,38,28,0,6.0,2.0,2.0,Vertical shift
+phoneLift,640,191,clean,false,39,33,33,6.0,0.0,0.0,
+phoneLift,640,192,clean,false,39,27,27,6.0,0.0,0.0,
+phoneLift,640,193,clean,false,31,26,26,6.0,0.0,0.0,
+phoneLift,640,194,verticalDown,false,33,28,0,6.0,-2.0,2.0,Vertical shift
+phoneLift,640,195,clean,true,35,32,32,6.0,0.0,0.0,
+phoneLift,640,196,clean,false,37,32,32,6.0,0.0,0.0,
+phoneLift,640,197,clean,false,34,31,31,6.0,0.0,0.0,
+phoneLift,640,198,clean,false,38,36,36,6.0,0.0,0.0,
+phoneLift,640,199,outsideSearch,false,37,0,0,,,,No mutual matches
+phoneLift,640,200,clean,false,32,28,28,6.0,0.0,0.0,
+phoneLift,640,201,clean,false,33,28,28,6.0,0.0,0.0,
+phoneLift,640,202,clean,false,27,26,26,6.0,0.0,0.0,
+phoneLift,640,203,missingRight,false,36,0,0,,,,No mutual matches
+phoneLift,640,204,clean,false,31,28,28,6.0,0.0,0.0,
+phoneLift,640,205,clean,false,35,33,33,6.0,0.0,0.0,
+phoneLift,640,206,clean,false,34,28,28,6.0,0.0,0.0,
+phoneLift,640,207,flat,false,0,0,0,,,,No textured samples
+phoneLift,640,208,clean,false,32,29,29,6.0,0.0,0.0,
+phoneLift,640,209,clean,false,30,24,24,6.0,0.0,0.0,
+phoneLift,640,210,clean,true,31,27,27,6.0,0.0,0.0,
+phoneLift,640,211,clean,false,28,25,25,6.0,0.0,0.0,
+phoneLift,640,212,swapped,false,37,30,0,-6.0,0.0,0.0,Negative disparity
+phoneLift,640,213,clean,false,31,26,26,6.0,0.0,0.0,
+phoneLift,640,214,clean,false,31,27,27,6.0,0.0,0.0,
+phoneLift,640,215,clean,false,32,28,28,6.0,0.0,0.0,
+phoneLift,640,216,duplicate,false,32,32,0,0.0,0.0,0.0,Near-zero disparity
+phoneLift,640,217,clean,false,32,27,27,6.0,0.0,0.0,
+phoneLift,640,218,clean,false,30,27,27,6.0,0.0,0.0,
+phoneLift,640,219,clean,false,36,32,32,6.0,0.0,0.0,
+phoneLift,640,220,verticalUp,false,34,30,0,6.0,2.0,2.0,Vertical shift
+phoneLift,640,221,clean,false,35,32,32,6.0,0.0,0.0,
+phoneLift,640,222,clean,false,33,30,30,6.0,0.0,0.0,
+phoneLift,640,223,clean,false,36,32,32,6.0,0.0,0.0,
+phoneLift,640,224,verticalDown,false,34,30,0,6.0,-2.0,2.0,Vertical shift
+phoneLift,1280,0,clean,true,37,27,27,12.0,0.0,1.0,
+phoneLift,1280,1,clean,false,37,27,27,12.0,0.0,0.0,
+phoneLift,1280,2,swapped,false,35,21,0,-12.0,0.0,0.0,Negative disparity
+phoneLift,1280,3,clean,false,33,24,24,12.0,0.0,1.0,
+phoneLift,1280,4,clean,false,34,23,22,12.0,0.0,1.0,
+phoneLift,1280,5,clean,false,34,24,24,12.0,0.0,1.0,
+phoneLift,1280,6,duplicate,false,37,37,0,0.0,0.0,0.0,Near-zero disparity
+phoneLift,1280,7,clean,false,37,26,26,12.0,0.0,1.0,
+phoneLift,1280,8,clean,false,35,26,26,12.0,0.0,0.0,
+phoneLift,1280,9,clean,false,34,24,24,12.0,0.0,1.0,
+phoneLift,1280,10,verticalUp,false,33,23,0,12.0,2.0,2.0,Vertical shift
+phoneLift,1280,11,clean,false,34,23,23,12.0,0.0,0.0,
+phoneLift,1280,12,clean,false,32,24,24,12.0,0.0,1.0,
+phoneLift,1280,13,clean,false,32,23,23,12.0,0.0,0.0,
+phoneLift,1280,14,verticalDown,false,33,24,1,12.0,-2.0,2.0,Vertical shift
+phoneLift,1280,15,clean,true,36,28,28,12.0,0.0,1.0,
+phoneLift,1280,16,clean,false,36,29,29,12.0,0.0,1.0,
+phoneLift,1280,17,clean,false,39,25,25,12.0,0.0,1.0,
+phoneLift,1280,18,clean,false,38,27,27,12.0,0.0,1.0,
+phoneLift,1280,19,outsideSearch,false,38,0,0,,,,No mutual matches
+phoneLift,1280,20,clean,false,36,27,27,12.0,0.0,1.0,
+phoneLift,1280,21,clean,false,38,26,26,12.0,0.0,1.0,
+phoneLift,1280,22,clean,false,36,23,23,12.0,0.0,0.0,
+phoneLift,1280,23,missingRight,false,35,0,0,,,,No mutual matches
+phoneLift,1280,24,clean,false,35,23,23,12.0,0.0,0.0,
+phoneLift,1280,25,clean,false,35,23,23,12.0,0.0,1.0,
+phoneLift,1280,26,clean,false,40,25,25,12.0,0.0,0.0,
+phoneLift,1280,27,flat,false,0,0,0,,,,No textured samples
+phoneLift,1280,28,clean,false,34,20,20,12.0,0.0,0.0,
+phoneLift,1280,29,clean,false,38,28,28,12.0,0.0,0.0,
+phoneLift,1280,30,clean,true,37,21,21,12.0,0.0,1.0,
+phoneLift,1280,31,clean,false,35,23,23,12.0,0.0,0.0,
+phoneLift,1280,32,swapped,false,36,26,0,-12.0,0.0,0.0,Negative disparity
+phoneLift,1280,33,clean,false,38,30,30,12.0,0.0,1.0,
+phoneLift,1280,34,clean,false,40,27,27,12.0,0.0,0.0,
+phoneLift,1280,35,clean,false,36,23,23,13.0,0.0,0.0,
+phoneLift,1280,36,duplicate,false,33,33,0,0.0,0.0,0.0,Near-zero disparity
+phoneLift,1280,37,clean,false,32,21,21,12.0,0.0,1.0,
+phoneLift,1280,38,clean,false,29,15,15,13.0,0.0,0.0,
+phoneLift,1280,39,clean,false,32,26,26,13.0,0.0,1.0,
+phoneLift,1280,40,verticalUp,false,36,22,0,12.0,2.0,2.0,Vertical shift
+phoneLift,1280,41,clean,false,40,26,26,12.0,0.0,0.0,
+phoneLift,1280,42,clean,false,40,27,27,12.0,0.0,0.0,
+phoneLift,1280,43,clean,false,44,29,29,13.0,0.0,0.0,
+phoneLift,1280,44,verticalDown,false,41,24,0,12.5,-2.0,2.0,Vertical shift
+phoneLift,1280,45,clean,true,42,25,25,13.0,0.0,0.0,
+phoneLift,1280,46,clean,false,43,24,24,13.0,0.0,0.0,
+phoneLift,1280,47,clean,false,38,24,24,13.0,0.0,0.0,
+phoneLift,1280,48,clean,false,40,26,26,13.0,0.0,0.0,
+phoneLift,1280,49,outsideSearch,false,43,0,0,,,,No mutual matches
+phoneLift,1280,50,clean,false,45,29,29,13.0,0.0,0.0,
+phoneLift,1280,51,clean,false,41,24,24,13.0,0.0,0.0,
+phoneLift,1280,52,clean,false,49,30,30,13.0,0.0,0.0,
+phoneLift,1280,53,missingRight,false,36,0,0,,,,No mutual matches
+phoneLift,1280,54,clean,false,42,21,21,13.0,0.0,0.0,
+phoneLift,1280,55,clean,false,42,26,26,13.0,0.0,0.0,
+phoneLift,1280,56,clean,false,42,22,22,13.0,0.0,0.0,
+phoneLift,1280,57,flat,false,0,0,0,,,,No textured samples
+phoneLift,1280,58,clean,false,41,26,26,13.0,0.0,0.0,
+phoneLift,1280,59,clean,false,45,32,31,13.0,0.0,1.0,
+phoneLift,1280,60,clean,true,46,25,25,13.0,0.0,0.0,
+phoneLift,1280,61,clean,false,46,30,29,13.0,0.0,0.0,
+phoneLift,1280,62,swapped,false,37,20,0,-13.0,0.0,0.0,Negative disparity
+phoneLift,1280,63,clean,false,41,26,26,13.0,0.0,0.0,
+phoneLift,1280,64,clean,false,41,30,30,13.0,0.0,0.0,
+phoneLift,1280,65,clean,false,42,33,33,13.0,0.0,0.0,
+phoneLift,1280,66,duplicate,false,38,38,0,0.0,0.0,0.0,Near-zero disparity
+phoneLift,1280,67,clean,false,44,30,30,13.0,0.0,0.0,
+phoneLift,1280,68,clean,false,40,27,27,13.0,0.0,0.0,
+phoneLift,1280,69,clean,false,39,26,26,13.0,0.0,0.0,
+phoneLift,1280,70,verticalUp,false,36,25,1,13.0,2.0,3.0,Vertical shift
+phoneLift,1280,71,clean,false,37,22,22,13.0,0.0,1.0,
+phoneLift,1280,72,clean,false,37,26,26,13.0,0.0,1.0,
+phoneLift,1280,73,clean,false,38,25,25,13.0,0.0,1.0,
+phoneLift,1280,74,verticalDown,false,35,25,3,13.0,-2.0,3.0,Vertical shift
+phoneLift,1280,75,clean,true,36,23,23,13.0,0.0,0.0,
+phoneLift,1280,76,clean,false,31,24,24,13.0,0.0,1.0,
+phoneLift,1280,77,clean,false,34,20,20,13.0,0.0,1.0,
+phoneLift,1280,78,clean,false,26,15,15,13.0,0.0,1.0,
+phoneLift,1280,79,outsideSearch,false,30,0,0,,,,No mutual matches
+phoneLift,1280,80,clean,false,34,16,15,13.0,0.0,2.0,
+phoneLift,1280,81,clean,false,29,12,12,13.0,0.0,1.0,
+phoneLift,1280,82,clean,false,28,11,11,13.0,0.0,1.0,
+phoneLift,1280,83,missingRight,false,30,0,0,,,,No mutual matches
+phoneLift,1280,84,clean,false,32,12,12,14.0,0.0,1.0,
+phoneLift,1280,85,clean,false,35,12,12,14.0,0.0,1.0,
+phoneLift,1280,86,clean,false,29,9,9,14.0,0.0,1.0,
+phoneLift,1280,87,flat,false,0,0,0,,,,No textured samples
+phoneLift,1280,88,clean,false,30,9,9,14.0,0.0,0.0,
+phoneLift,1280,89,clean,false,35,5,5,14.0,0.0,0.0,Sparse evidence
+phoneLift,1280,90,clean,true,31,10,10,14.0,0.0,0.0,
+phoneLift,1280,91,clean,false,32,13,13,14.0,0.0,0.0,
+phoneLift,1280,92,swapped,false,29,15,0,-14.0,0.0,1.0,Negative disparity
+phoneLift,1280,93,clean,false,33,15,15,14.0,0.0,1.0,
+phoneLift,1280,94,clean,false,32,16,16,14.0,0.0,1.0,
+phoneLift,1280,95,clean,false,32,17,17,14.0,0.0,1.0,
+phoneLift,1280,96,duplicate,false,31,31,0,0.0,0.0,0.0,Near-zero disparity
+phoneLift,1280,97,clean,false,28,12,12,14.0,0.0,1.0,
+phoneLift,1280,98,clean,false,31,15,15,14.0,0.0,1.0,
+phoneLift,1280,99,clean,false,32,18,18,14.0,0.0,1.0,
+phoneLift,1280,100,verticalUp,false,33,15,0,14.0,2.0,3.0,Vertical shift
+phoneLift,1280,101,clean,false,31,14,14,14.0,0.0,1.0,
+phoneLift,1280,102,clean,false,33,17,17,14.0,0.0,1.0,
+phoneLift,1280,103,clean,false,31,13,13,14.0,0.0,1.0,
+phoneLift,1280,104,verticalDown,false,31,13,3,14.0,-2.0,2.0,Vertical shift
+phoneLift,1280,105,clean,true,31,15,15,14.0,0.0,1.0,
+phoneLift,1280,106,clean,false,34,14,14,14.0,0.0,1.0,
+phoneLift,1280,107,clean,false,31,14,14,14.0,0.0,1.0,
+phoneLift,1280,108,clean,false,32,11,11,14.0,0.0,1.0,
+phoneLift,1280,109,outsideSearch,false,32,0,0,,,,No mutual matches
+phoneLift,1280,110,clean,false,27,13,13,14.0,0.0,1.0,
+phoneLift,1280,111,clean,false,28,12,12,14.0,0.0,1.0,
+phoneLift,1280,112,clean,false,32,16,16,14.0,0.0,1.0,
+phoneLift,1280,113,missingRight,false,31,0,0,,,,No mutual matches
+phoneLift,1280,114,clean,false,31,15,13,14.0,0.0,1.0,
+phoneLift,1280,115,clean,false,32,16,16,14.0,0.0,1.0,
+phoneLift,1280,116,clean,false,31,15,15,14.0,0.0,1.0,
+phoneLift,1280,117,flat,false,0,0,0,,,,No textured samples
+phoneLift,1280,118,clean,false,32,15,15,14.0,0.0,1.0,
+phoneLift,1280,119,clean,false,29,14,14,14.0,0.0,1.0,
+phoneLift,1280,120,clean,true,30,15,15,14.0,0.0,1.0,
+phoneLift,1280,121,clean,false,29,13,13,14.0,0.0,1.0,
+phoneLift,1280,122,swapped,false,34,13,0,-14.0,0.0,1.0,Negative disparity
+phoneLift,1280,123,clean,false,32,14,14,14.0,0.0,1.0,
+phoneLift,1280,124,clean,false,36,17,16,14.0,0.0,1.0,
+phoneLift,1280,125,clean,false,32,16,16,14.5,0.0,1.0,
+phoneLift,1280,126,duplicate,false,35,35,0,0.0,0.0,0.0,Near-zero disparity
+phoneLift,1280,127,clean,false,33,19,19,14.0,0.0,1.0,
+phoneLift,1280,128,clean,false,31,15,15,14.0,0.0,1.0,
+phoneLift,1280,129,clean,false,30,15,15,14.0,0.0,1.0,
+phoneLift,1280,130,verticalUp,false,33,16,0,14.0,2.0,3.0,Vertical shift
+phoneLift,1280,131,clean,false,33,17,17,14.0,0.0,1.0,
+phoneLift,1280,132,clean,false,35,20,19,14.0,0.0,1.0,
+phoneLift,1280,133,clean,false,34,20,20,14.0,0.0,1.0,
+phoneLift,1280,134,verticalDown,false,35,17,4,14.0,-2.0,2.0,Vertical shift
+phoneLift,1280,135,clean,true,34,11,11,14.0,0.0,1.0,
+phoneLift,1280,136,clean,false,27,6,6,14.5,0.0,1.0,Sparse evidence
+phoneLift,1280,137,clean,false,29,7,6,14.0,0.0,2.0,Sparse evidence
+phoneLift,1280,138,clean,false,30,9,9,14.0,0.0,0.0,
+phoneLift,1280,139,outsideSearch,false,31,0,0,,,,No mutual matches
+phoneLift,1280,140,clean,false,31,11,11,14.0,0.0,1.0,
+phoneLift,1280,141,clean,false,27,9,9,14.0,0.0,1.0,
+phoneLift,1280,142,clean,false,36,17,17,14.0,0.0,1.0,
+phoneLift,1280,143,missingRight,false,28,0,0,,,,No mutual matches
+phoneLift,1280,144,clean,false,26,15,15,13.0,0.0,1.0,
+phoneLift,1280,145,clean,false,24,14,14,13.0,0.0,1.0,
+phoneLift,1280,146,clean,false,30,16,16,13.5,0.0,1.0,
+phoneLift,1280,147,flat,false,0,0,0,,,,No textured samples
+phoneLift,1280,148,clean,false,31,22,22,13.0,0.0,1.0,
+phoneLift,1280,149,clean,false,33,20,20,13.0,0.0,1.0,
+phoneLift,1280,150,clean,true,29,19,19,13.0,0.0,1.0,
+phoneLift,1280,151,clean,false,29,23,23,13.0,0.0,1.0,
+phoneLift,1280,152,swapped,false,25,22,0,-13.0,0.0,1.0,Negative disparity
+phoneLift,1280,153,clean,false,23,20,20,13.0,0.0,1.0,
+phoneLift,1280,154,clean,false,17,13,13,13.0,0.0,1.0,
+phoneLift,1280,155,clean,false,14,11,11,13.0,0.0,1.0,
+phoneLift,1280,156,duplicate,false,10,10,0,0.0,0.0,0.0,Near-zero disparity
+phoneLift,1280,157,clean,false,6,6,6,13.0,0.0,0.0,Sparse evidence
+phoneLift,1280,158,clean,false,4,4,4,13.0,0.0,1.0,Sparse evidence
+phoneLift,1280,159,clean,false,2,1,1,13.0,0.0,0.0,Sparse evidence
+phoneLift,1280,160,verticalUp,false,41,30,0,13.0,2.0,2.0,Vertical shift
+phoneLift,1280,161,clean,false,42,33,33,13.0,0.0,0.0,
+phoneLift,1280,162,clean,false,40,32,32,13.0,0.0,0.0,
+phoneLift,1280,163,clean,false,44,35,35,13.0,0.0,0.0,
+phoneLift,1280,164,verticalDown,false,43,28,1,13.0,-2.0,2.0,Vertical shift
+phoneLift,1280,165,clean,true,46,28,28,13.0,0.0,0.0,
+phoneLift,1280,166,clean,false,45,32,32,13.0,0.0,0.0,
+phoneLift,1280,167,clean,false,39,23,23,13.0,0.0,0.0,
+phoneLift,1280,168,clean,false,42,32,32,13.0,0.0,0.0,
+phoneLift,1280,169,outsideSearch,false,42,0,0,,,,No mutual matches
+phoneLift,1280,170,clean,false,41,30,30,13.0,0.0,1.0,
+phoneLift,1280,171,clean,false,42,33,33,13.0,0.0,0.0,
+phoneLift,1280,172,clean,false,43,22,22,13.0,0.0,1.0,
+phoneLift,1280,173,missingRight,false,53,0,0,,,,No mutual matches
+phoneLift,1280,174,clean,false,50,35,35,13.0,0.0,1.0,
+phoneLift,1280,175,clean,false,47,27,27,13.0,0.0,0.0,
+phoneLift,1280,176,clean,false,40,26,26,13.0,0.0,0.0,
+phoneLift,1280,177,flat,false,0,0,0,,,,No textured samples
+phoneLift,1280,178,clean,false,45,26,26,13.0,0.0,0.0,
+phoneLift,1280,179,clean,false,44,31,31,13.0,0.0,0.0,
+phoneLift,1280,180,clean,true,45,30,30,13.0,0.0,0.0,
+phoneLift,1280,181,clean,false,40,27,27,13.0,0.0,0.0,
+phoneLift,1280,182,swapped,false,47,36,0,-13.0,0.0,0.0,Negative disparity
+phoneLift,1280,183,clean,false,40,28,28,12.5,0.0,0.0,
+phoneLift,1280,184,clean,false,43,29,29,13.0,0.0,0.0,
+phoneLift,1280,185,clean,false,43,31,31,13.0,0.0,0.0,
+phoneLift,1280,186,duplicate,false,38,38,0,0.0,0.0,0.0,Near-zero disparity
+phoneLift,1280,187,clean,false,39,25,25,13.0,0.0,0.0,
+phoneLift,1280,188,clean,false,43,28,28,13.0,0.0,0.0,
+phoneLift,1280,189,clean,false,39,23,23,12.0,0.0,0.0,
+phoneLift,1280,190,verticalUp,false,40,23,0,12.0,2.0,2.0,Vertical shift
+phoneLift,1280,191,clean,false,37,22,22,12.0,0.0,1.0,
+phoneLift,1280,192,clean,false,38,31,31,13.0,0.0,1.0,
+phoneLift,1280,193,clean,false,36,26,26,12.0,0.0,1.0,
+phoneLift,1280,194,verticalDown,false,35,21,2,12.0,-2.0,2.0,Vertical shift
+phoneLift,1280,195,clean,true,37,25,24,13.0,0.0,0.0,
+phoneLift,1280,196,clean,false,39,27,27,13.0,0.0,0.0,
+phoneLift,1280,197,clean,false,39,24,24,12.0,0.0,0.0,
+phoneLift,1280,198,clean,false,39,24,24,12.0,0.0,0.0,
+phoneLift,1280,199,outsideSearch,false,38,0,0,,,,No mutual matches
+phoneLift,1280,200,clean,false,41,25,25,12.0,0.0,0.0,
+phoneLift,1280,201,clean,false,38,20,20,12.0,0.0,0.0,
+phoneLift,1280,202,clean,false,36,20,20,12.0,0.0,0.0,
+phoneLift,1280,203,missingRight,false,38,0,0,,,,No mutual matches
+phoneLift,1280,204,clean,false,34,17,16,12.0,0.0,0.0,
+phoneLift,1280,205,clean,false,34,17,17,12.0,0.0,1.0,
+phoneLift,1280,206,clean,false,36,22,22,12.0,0.0,1.0,
+phoneLift,1280,207,flat,false,0,0,0,,,,No textured samples
+phoneLift,1280,208,clean,false,36,25,25,12.0,0.0,0.0,
+phoneLift,1280,209,clean,false,40,31,31,12.0,0.0,1.0,
+phoneLift,1280,210,clean,true,38,27,27,12.0,0.0,0.0,
+phoneLift,1280,211,clean,false,36,28,28,12.0,0.0,0.0,
+phoneLift,1280,212,swapped,false,36,25,0,-12.0,0.0,1.0,Negative disparity
+phoneLift,1280,213,clean,false,38,25,25,12.0,0.0,0.0,
+phoneLift,1280,214,clean,false,36,25,25,12.0,0.0,0.0,
+phoneLift,1280,215,clean,false,37,24,24,12.5,0.0,1.0,
+phoneLift,1280,216,duplicate,false,37,37,0,0.0,0.0,0.0,Near-zero disparity
+phoneLift,1280,217,clean,false,37,20,20,12.0,0.0,0.0,
+phoneLift,1280,218,clean,false,37,21,21,12.0,0.0,0.0,
+phoneLift,1280,219,clean,false,41,24,24,12.0,0.0,0.0,
+phoneLift,1280,220,verticalUp,false,42,24,0,12.0,2.0,2.0,Vertical shift
+phoneLift,1280,221,clean,false,39,25,25,12.0,0.0,0.0,
+phoneLift,1280,222,clean,false,36,26,26,12.0,0.0,0.0,
+phoneLift,1280,223,clean,false,37,27,26,12.0,0.0,1.0,
+phoneLift,1280,224,verticalDown,false,36,24,1,12.0,-2.0,2.0,Vertical shift
+phoneLift,1920,0,clean,true,36,22,22,18.0,0.0,1.0,
+phoneLift,1920,1,clean,false,40,23,23,18.0,0.0,1.0,
+phoneLift,1920,2,swapped,false,38,25,0,-19.0,0.0,1.0,Negative disparity
+phoneLift,1920,3,clean,false,37,23,23,19.0,0.0,1.0,
+phoneLift,1920,4,clean,false,37,30,30,19.0,0.0,1.0,
+phoneLift,1920,5,clean,false,39,26,26,18.0,0.0,1.0,
+phoneLift,1920,6,duplicate,false,38,38,0,0.0,0.0,0.0,Near-zero disparity
+phoneLift,1920,7,clean,false,39,24,24,19.0,0.0,1.0,
+phoneLift,1920,8,clean,false,37,22,22,18.0,0.0,1.0,
+phoneLift,1920,9,clean,false,42,23,23,18.0,0.0,1.0,
+phoneLift,1920,10,verticalUp,false,38,21,1,18.0,2.0,3.0,Vertical shift
+phoneLift,1920,11,clean,false,39,24,23,18.0,0.0,1.0,
+phoneLift,1920,12,clean,false,40,25,25,18.0,0.0,1.0,
+phoneLift,1920,13,clean,false,41,22,22,18.5,0.0,1.0,
+phoneLift,1920,14,verticalDown,false,40,20,3,18.0,-2.0,3.0,Vertical shift
+phoneLift,1920,15,clean,true,39,23,23,18.0,0.0,1.0,
+phoneLift,1920,16,clean,false,42,26,26,18.0,0.0,1.0,
+phoneLift,1920,17,clean,false,40,25,25,19.0,0.0,1.0,
+phoneLift,1920,18,clean,false,40,22,22,19.0,0.0,1.0,
+phoneLift,1920,19,outsideSearch,false,40,1,0,18.0,-3.0,3.0,Sparse evidence
+phoneLift,1920,20,clean,false,42,27,27,19.0,0.0,1.0,
+phoneLift,1920,21,clean,false,41,26,26,19.0,0.0,1.0,
+phoneLift,1920,22,clean,false,40,23,23,19.0,0.0,1.0,
+phoneLift,1920,23,missingRight,false,39,0,0,,,,No mutual matches
+phoneLift,1920,24,clean,false,40,28,28,18.5,0.0,1.0,
+phoneLift,1920,25,clean,false,45,25,25,18.0,0.0,1.0,
+phoneLift,1920,26,clean,false,41,25,25,19.0,0.0,1.0,
+phoneLift,1920,27,flat,false,0,0,0,,,,No textured samples
+phoneLift,1920,28,clean,false,42,33,33,18.0,0.0,1.0,
+phoneLift,1920,29,clean,false,41,29,29,18.0,0.0,1.0,
+phoneLift,1920,30,clean,true,40,26,26,19.0,0.0,1.0,
+phoneLift,1920,31,clean,false,37,22,22,18.5,0.0,1.0,
+phoneLift,1920,32,swapped,false,36,29,0,-19.0,0.0,1.0,Negative disparity
+phoneLift,1920,33,clean,false,43,26,25,19.0,0.0,0.0,
+phoneLift,1920,34,clean,false,39,21,21,19.0,0.0,0.0,
+phoneLift,1920,35,clean,false,35,21,21,19.0,0.0,1.0,
+phoneLift,1920,36,duplicate,false,38,38,0,0.0,0.0,0.0,Near-zero disparity
+phoneLift,1920,37,clean,false,37,28,27,19.0,0.0,1.0,
+phoneLift,1920,38,clean,false,39,32,32,19.0,0.0,1.0,
+phoneLift,1920,39,clean,false,29,20,20,19.0,0.0,1.0,
+phoneLift,1920,40,verticalUp,false,37,20,0,19.0,2.0,3.0,Vertical shift
+phoneLift,1920,41,clean,false,45,28,28,19.0,0.0,1.0,
+phoneLift,1920,42,clean,false,42,27,27,19.0,0.0,1.0,
+phoneLift,1920,43,clean,false,44,28,28,19.0,0.0,1.0,
+phoneLift,1920,44,verticalDown,false,36,27,2,19.0,-2.0,3.0,Vertical shift
+phoneLift,1920,45,clean,true,35,23,23,19.0,0.0,1.0,
+phoneLift,1920,46,clean,false,41,20,20,19.0,0.0,0.0,
+phoneLift,1920,47,clean,false,40,22,22,19.0,0.0,0.0,
+phoneLift,1920,48,clean,false,44,30,30,19.0,0.0,1.0,
+phoneLift,1920,49,outsideSearch,false,44,2,0,12.5,-3.0,3.0,Sparse evidence
+phoneLift,1920,50,clean,false,42,28,28,19.0,0.0,1.0,
+phoneLift,1920,51,clean,false,46,25,25,19.0,0.0,1.0,
+phoneLift,1920,52,clean,false,47,37,37,19.0,0.0,1.0,
+phoneLift,1920,53,missingRight,false,44,0,0,,,,No mutual matches
+phoneLift,1920,54,clean,false,49,38,38,19.0,0.0,1.0,
+phoneLift,1920,55,clean,false,48,33,33,19.0,0.0,1.0,
+phoneLift,1920,56,clean,false,44,31,31,19.0,0.0,1.0,
+phoneLift,1920,57,flat,false,0,0,0,,,,No textured samples
+phoneLift,1920,58,clean,false,45,30,30,19.0,0.0,1.0,
+phoneLift,1920,59,clean,false,45,29,28,19.0,0.0,1.0,
+phoneLift,1920,60,clean,true,42,25,25,19.0,0.0,1.0,
+phoneLift,1920,61,clean,false,45,30,29,19.0,0.0,1.0,
+phoneLift,1920,62,swapped,false,41,33,0,-20.0,0.0,1.0,Negative disparity
+phoneLift,1920,63,clean,false,41,27,27,20.0,0.0,0.0,
+phoneLift,1920,64,clean,false,42,28,28,20.0,0.0,1.0,
+phoneLift,1920,65,clean,false,46,30,30,20.0,0.0,0.0,
+phoneLift,1920,66,duplicate,false,46,46,0,0.0,0.0,0.0,Near-zero disparity
+phoneLift,1920,67,clean,false,37,21,20,19.0,0.0,1.0,
+phoneLift,1920,68,clean,false,38,22,22,20.0,0.0,1.0,
+phoneLift,1920,69,clean,false,39,18,18,20.0,0.0,1.0,
+phoneLift,1920,70,verticalUp,false,43,26,3,20.0,2.0,3.0,Vertical shift
+phoneLift,1920,71,clean,false,40,25,25,20.0,0.0,1.0,
+phoneLift,1920,72,clean,false,39,29,29,20.0,0.0,1.0,
+phoneLift,1920,73,clean,false,44,27,27,20.0,0.0,1.0,
+phoneLift,1920,74,verticalDown,false,41,29,3,20.0,-2.0,2.0,Vertical shift
+phoneLift,1920,75,clean,true,35,26,25,20.0,0.0,1.0,
+phoneLift,1920,76,clean,false,36,30,29,20.0,0.0,1.0,
+phoneLift,1920,77,clean,false,37,29,27,20.0,0.0,2.0,
+phoneLift,1920,78,clean,false,36,20,19,20.0,0.0,1.0,
+phoneLift,1920,79,outsideSearch,false,33,1,0,20.0,-3.0,3.0,Sparse evidence
+phoneLift,1920,80,clean,false,34,20,18,20.0,0.0,2.0,
+phoneLift,1920,81,clean,false,34,22,21,20.0,0.0,1.0,
+phoneLift,1920,82,clean,false,32,22,21,20.0,0.0,1.0,
+phoneLift,1920,83,missingRight,false,33,0,0,,,,No mutual matches
+phoneLift,1920,84,clean,false,34,23,23,20.0,0.0,1.0,
+phoneLift,1920,85,clean,false,36,23,23,20.0,0.0,1.0,
+phoneLift,1920,86,clean,false,32,20,20,20.0,0.0,1.0,
+phoneLift,1920,87,flat,false,0,0,0,,,,No textured samples
+phoneLift,1920,88,clean,false,31,21,20,21.0,0.0,1.0,
+phoneLift,1920,89,clean,false,32,17,16,20.0,0.0,1.0,
+phoneLift,1920,90,clean,true,32,17,17,20.0,0.0,0.0,
+phoneLift,1920,91,clean,false,34,20,20,20.5,0.0,1.0,
+phoneLift,1920,92,swapped,false,33,17,0,-21.0,0.0,2.0,Negative disparity
+phoneLift,1920,93,clean,false,29,16,16,20.0,0.0,1.0,
+phoneLift,1920,94,clean,false,34,19,18,21.0,0.0,2.0,
+phoneLift,1920,95,clean,false,29,18,17,21.0,0.0,2.0,
+phoneLift,1920,96,duplicate,false,28,28,0,0.0,0.0,0.0,Near-zero disparity
+phoneLift,1920,97,clean,false,28,15,15,21.0,0.0,1.0,
+phoneLift,1920,98,clean,false,31,21,20,21.0,0.0,1.0,
+phoneLift,1920,99,clean,false,29,17,17,21.0,0.0,1.0,
+phoneLift,1920,100,verticalUp,false,29,16,0,21.0,2.0,3.0,Vertical shift
+phoneLift,1920,101,clean,false,29,17,16,21.0,0.0,1.0,
+phoneLift,1920,102,clean,false,28,12,12,20.0,0.0,1.0,
+phoneLift,1920,103,clean,false,29,16,16,21.0,0.0,1.0,
+phoneLift,1920,104,verticalDown,false,32,16,2,21.0,-2.0,3.0,Vertical shift
+phoneLift,1920,105,clean,true,31,14,13,20.5,0.0,2.0,
+phoneLift,1920,106,clean,false,30,16,15,20.5,0.0,2.0,
+phoneLift,1920,107,clean,false,33,16,15,21.0,0.0,2.0,
+phoneLift,1920,108,clean,false,31,14,13,21.0,0.0,2.0,
+phoneLift,1920,109,outsideSearch,false,28,2,0,21.0,-3.0,3.0,Sparse evidence
+phoneLift,1920,110,clean,false,29,13,12,21.0,0.0,2.0,
+phoneLift,1920,111,clean,false,31,17,15,21.0,0.0,2.0,
+phoneLift,1920,112,clean,false,32,18,15,20.5,0.0,2.0,
+phoneLift,1920,113,missingRight,false,31,0,0,,,,No mutual matches
+phoneLift,1920,114,clean,false,29,14,13,20.5,0.0,2.0,
+phoneLift,1920,115,clean,false,30,16,15,20.5,0.0,2.0,
+phoneLift,1920,116,clean,false,32,13,12,20.0,0.0,2.0,
+phoneLift,1920,117,flat,false,0,0,0,,,,No textured samples
+phoneLift,1920,118,clean,false,34,18,18,20.5,0.0,1.0,
+phoneLift,1920,119,clean,false,31,17,17,20.0,0.0,1.0,
+phoneLift,1920,120,clean,true,29,15,14,21.0,0.0,1.0,
+phoneLift,1920,121,clean,false,30,17,16,21.0,0.0,2.0,
+phoneLift,1920,122,swapped,false,37,23,0,-21.0,0.0,1.0,Negative disparity
+phoneLift,1920,123,clean,false,30,16,14,20.0,0.0,2.0,
+phoneLift,1920,124,clean,false,32,15,15,20.0,0.0,1.0,
+phoneLift,1920,125,clean,false,31,15,13,20.0,0.0,2.0,
+phoneLift,1920,126,duplicate,false,29,29,0,0.0,0.0,0.0,Near-zero disparity
+phoneLift,1920,127,clean,false,32,17,16,21.0,0.0,2.0,
+phoneLift,1920,128,clean,false,34,19,18,21.0,0.0,2.0,
+phoneLift,1920,129,clean,false,32,19,18,21.0,0.0,2.0,
+phoneLift,1920,130,verticalUp,false,31,20,2,21.0,2.0,3.0,Vertical shift
+phoneLift,1920,131,clean,false,34,20,19,20.5,0.0,1.0,
+phoneLift,1920,132,clean,false,30,20,19,21.0,0.0,1.0,
+phoneLift,1920,133,clean,false,33,17,16,21.0,0.0,2.0,
+phoneLift,1920,134,verticalDown,false,31,17,1,21.0,-2.0,3.0,Vertical shift
+phoneLift,1920,135,clean,true,31,20,19,21.0,0.0,1.0,
+phoneLift,1920,136,clean,false,30,18,16,21.0,0.0,3.0,
+phoneLift,1920,137,clean,false,31,16,15,21.0,0.0,1.0,
+phoneLift,1920,138,clean,false,30,16,16,21.0,0.0,1.0,
+phoneLift,1920,139,outsideSearch,false,31,0,0,,,,No mutual matches
+phoneLift,1920,140,clean,false,34,21,21,21.0,0.0,1.0,
+phoneLift,1920,141,clean,false,34,22,22,20.0,0.0,1.0,
+phoneLift,1920,142,clean,false,36,20,20,20.0,0.0,0.0,
+phoneLift,1920,143,missingRight,false,34,0,0,,,,No mutual matches
+phoneLift,1920,144,clean,false,33,23,22,20.0,0.0,1.0,
+phoneLift,1920,145,clean,false,37,23,23,20.0,0.0,0.0,
+phoneLift,1920,146,clean,false,34,21,20,20.0,0.0,1.0,
+phoneLift,1920,147,flat,false,0,0,0,,,,No textured samples
+phoneLift,1920,148,clean,false,32,23,23,20.0,0.0,1.0,
+phoneLift,1920,149,clean,false,32,21,19,20.0,0.0,2.0,
+phoneLift,1920,150,clean,true,32,24,24,20.0,0.0,1.0,
+phoneLift,1920,151,clean,false,32,21,21,20.0,0.0,1.0,
+phoneLift,1920,152,swapped,false,30,19,0,-20.0,0.0,1.0,Negative disparity
+phoneLift,1920,153,clean,false,21,13,13,20.0,0.0,1.0,
+phoneLift,1920,154,clean,false,20,11,11,20.0,0.0,1.0,
+phoneLift,1920,155,clean,false,18,10,10,20.0,0.0,0.0,
+phoneLift,1920,156,duplicate,false,12,12,0,0.0,0.0,0.0,Near-zero disparity
+phoneLift,1920,157,clean,false,8,5,5,20.0,0.0,0.0,Sparse evidence
+phoneLift,1920,158,clean,false,7,3,3,20.0,0.0,0.0,Sparse evidence
+phoneLift,1920,159,clean,false,3,3,3,20.0,0.0,0.0,Sparse evidence
+phoneLift,1920,160,verticalUp,false,45,34,1,19.0,2.0,3.0,Vertical shift
+phoneLift,1920,161,clean,false,43,34,34,19.5,0.0,1.0,
+phoneLift,1920,162,clean,false,42,31,31,20.0,0.0,1.0,
+phoneLift,1920,163,clean,false,41,28,28,20.0,0.0,0.0,
+phoneLift,1920,164,verticalDown,false,37,23,1,19.0,-2.0,2.0,Vertical shift
+phoneLift,1920,165,clean,true,37,28,28,20.0,0.0,1.0,
+phoneLift,1920,166,clean,false,36,29,29,20.0,0.0,1.0,
+phoneLift,1920,167,clean,false,46,33,33,20.0,0.0,1.0,
+phoneLift,1920,168,clean,false,42,29,28,20.0,0.0,1.0,
+phoneLift,1920,169,outsideSearch,false,49,0,0,,,,No mutual matches
+phoneLift,1920,170,clean,false,50,31,31,19.0,0.0,1.0,
+phoneLift,1920,171,clean,false,48,31,31,19.0,0.0,1.0,
+phoneLift,1920,172,clean,false,48,35,35,19.0,0.0,1.0,
+phoneLift,1920,173,missingRight,false,48,0,0,,,,No mutual matches
+phoneLift,1920,174,clean,false,49,35,35,19.0,0.0,1.0,
+phoneLift,1920,175,clean,false,50,33,33,19.0,0.0,1.0,
+phoneLift,1920,176,clean,false,45,32,32,19.0,0.0,1.0,
+phoneLift,1920,177,flat,false,0,0,0,,,,No textured samples
+phoneLift,1920,178,clean,false,48,31,31,19.0,0.0,1.0,
+phoneLift,1920,179,clean,false,44,29,29,19.0,0.0,1.0,
+phoneLift,1920,180,clean,true,47,36,36,19.0,0.0,1.0,
+phoneLift,1920,181,clean,false,43,28,28,19.0,0.0,1.0,
+phoneLift,1920,182,swapped,false,42,31,0,-19.0,0.0,1.0,Negative disparity
+phoneLift,1920,183,clean,false,42,28,28,19.0,0.0,1.0,
+phoneLift,1920,184,clean,false,45,36,36,19.0,0.0,1.0,
+phoneLift,1920,185,clean,false,42,30,29,19.0,0.0,1.0,
+phoneLift,1920,186,duplicate,false,49,49,0,0.0,0.0,0.0,Near-zero disparity
+phoneLift,1920,187,clean,false,44,31,31,19.0,0.0,1.0,
+phoneLift,1920,188,clean,false,39,30,30,19.0,0.0,1.0,
+phoneLift,1920,189,clean,false,43,28,28,19.0,0.0,1.0,
+phoneLift,1920,190,verticalUp,false,39,23,1,18.0,2.0,2.0,Vertical shift
+phoneLift,1920,191,clean,false,41,22,22,19.0,0.0,1.0,
+phoneLift,1920,192,clean,false,34,22,22,18.5,0.0,1.0,
+phoneLift,1920,193,clean,false,35,22,22,18.0,0.0,1.0,
+phoneLift,1920,194,verticalDown,false,36,25,1,18.0,-2.0,2.0,Vertical shift
+phoneLift,1920,195,clean,true,43,30,30,19.0,0.0,1.0,
+phoneLift,1920,196,clean,false,40,30,30,19.0,0.0,1.0,
+phoneLift,1920,197,clean,false,37,21,21,19.0,0.0,1.0,
+phoneLift,1920,198,clean,false,42,28,28,19.0,0.0,0.0,
+phoneLift,1920,199,outsideSearch,false,37,0,0,,,,No mutual matches
+phoneLift,1920,200,clean,false,38,32,32,19.0,0.0,1.0,
+phoneLift,1920,201,clean,false,39,31,31,19.0,0.0,1.0,
+phoneLift,1920,202,clean,false,41,29,28,19.0,0.0,1.0,
+phoneLift,1920,203,missingRight,false,45,0,0,,,,No mutual matches
+phoneLift,1920,204,clean,false,38,30,30,18.5,0.0,1.0,
+phoneLift,1920,205,clean,false,43,34,34,18.0,0.0,1.0,
+phoneLift,1920,206,clean,false,48,35,35,18.0,0.0,1.0,
+phoneLift,1920,207,flat,false,0,0,0,,,,No textured samples
+phoneLift,1920,208,clean,false,44,30,30,18.0,0.0,1.0,
+phoneLift,1920,209,clean,false,42,34,34,18.0,0.0,1.0,
+phoneLift,1920,210,clean,true,44,33,33,19.0,0.0,1.0,
+phoneLift,1920,211,clean,false,42,32,32,19.0,0.0,1.0,
+phoneLift,1920,212,swapped,false,43,33,0,-18.0,0.0,1.0,Negative disparity
+phoneLift,1920,213,clean,false,40,27,27,19.0,0.0,1.0,
+phoneLift,1920,214,clean,false,40,29,29,19.0,0.0,1.0,
+phoneLift,1920,215,clean,false,41,32,31,18.5,0.0,1.0,
+phoneLift,1920,216,duplicate,false,41,41,0,0.0,0.0,0.0,Near-zero disparity
+phoneLift,1920,217,clean,false,38,27,27,19.0,0.0,1.0,
+phoneLift,1920,218,clean,false,42,27,27,18.0,0.0,1.0,
+phoneLift,1920,219,clean,false,42,31,31,18.0,0.0,1.0,
+phoneLift,1920,220,verticalUp,false,40,29,0,18.0,2.0,3.0,Vertical shift
+phoneLift,1920,221,clean,false,40,30,30,18.0,0.0,1.0,
+phoneLift,1920,222,clean,false,40,28,28,19.0,0.0,1.0,
+phoneLift,1920,223,clean,false,44,29,29,18.0,0.0,1.0,
+phoneLift,1920,224,verticalDown,false,40,25,4,18.0,-2.0,2.0,Vertical shift
+delayedSlide,320,0,clean,true,11,9,9,4.0,0.0,0.0,
+delayedSlide,320,1,clean,false,11,9,9,4.0,0.0,0.0,
+delayedSlide,320,2,swapped,false,14,11,0,-4.0,0.0,0.0,Negative disparity
+delayedSlide,320,3,clean,false,14,12,12,4.0,0.0,0.0,
+delayedSlide,320,4,clean,false,14,12,12,4.0,0.0,0.0,
+delayedSlide,320,5,clean,false,14,12,12,4.0,0.0,0.0,
+delayedSlide,320,6,duplicate,false,14,14,0,0.0,0.0,0.0,Near-zero disparity
+delayedSlide,320,7,clean,false,18,16,16,4.0,0.0,0.0,
+delayedSlide,320,8,clean,false,15,13,13,4.0,0.0,0.0,
+delayedSlide,320,9,clean,false,15,13,13,4.0,0.0,0.0,
+delayedSlide,320,10,verticalUp,false,13,11,0,4.0,2.0,2.0,Vertical shift
+delayedSlide,320,11,clean,false,16,14,14,4.0,0.0,0.0,
+delayedSlide,320,12,clean,false,16,14,14,4.0,0.0,0.0,
+delayedSlide,320,13,clean,false,16,14,14,4.0,0.0,0.0,
+delayedSlide,320,14,verticalDown,false,13,11,0,4.0,-2.0,2.0,Vertical shift
+delayedSlide,320,15,clean,true,15,13,13,4.0,0.0,0.0,
+delayedSlide,320,16,clean,false,15,13,13,4.0,0.0,0.0,
+delayedSlide,320,17,clean,false,12,10,10,4.0,0.0,0.0,
+delayedSlide,320,18,clean,false,14,12,12,4.0,0.0,0.0,
+delayedSlide,320,19,outsideSearch,false,14,0,0,,,,No mutual matches
+delayedSlide,320,20,clean,false,13,11,11,4.0,0.0,0.0,
+delayedSlide,320,21,clean,false,12,10,10,4.0,0.0,0.0,
+delayedSlide,320,22,clean,false,13,11,11,4.0,0.0,0.0,
+delayedSlide,320,23,missingRight,false,12,0,0,,,,No mutual matches
+delayedSlide,320,24,clean,false,13,11,11,4.0,0.0,0.0,
+delayedSlide,320,25,clean,false,10,8,8,4.0,0.0,0.0,
+delayedSlide,320,26,clean,false,11,9,9,4.0,0.0,0.0,
+delayedSlide,320,27,flat,false,0,0,0,,,,No textured samples
+delayedSlide,320,28,clean,false,12,10,10,4.0,0.0,0.0,
+delayedSlide,320,29,clean,false,9,9,9,4.0,0.0,0.0,
+delayedSlide,320,30,clean,true,12,12,12,4.0,0.0,0.0,
+delayedSlide,320,31,clean,false,13,12,12,4.0,0.0,0.0,
+delayedSlide,320,32,swapped,false,9,9,0,-4.0,0.0,0.0,Negative disparity
+delayedSlide,320,33,clean,false,11,11,11,4.0,0.0,0.0,
+delayedSlide,320,34,clean,false,12,12,12,4.0,0.0,0.0,
+delayedSlide,320,35,clean,false,10,10,10,4.0,0.0,0.0,
+delayedSlide,320,36,duplicate,false,9,9,0,0.0,0.0,0.0,Near-zero disparity
+delayedSlide,320,37,clean,false,18,17,17,4.0,0.0,0.0,
+delayedSlide,320,38,clean,false,11,11,11,4.0,0.0,0.0,
+delayedSlide,320,39,clean,false,14,14,14,4.0,0.0,0.0,
+delayedSlide,320,40,verticalUp,false,10,9,0,4.0,2.0,2.0,Vertical shift
+delayedSlide,320,41,clean,false,11,11,11,4.0,0.0,0.0,
+delayedSlide,320,42,clean,false,12,12,12,4.0,0.0,0.0,
+delayedSlide,320,43,clean,false,13,13,13,4.0,0.0,0.0,
+delayedSlide,320,44,verticalDown,false,15,15,0,4.0,-2.0,2.0,Vertical shift
+delayedSlide,320,45,clean,true,11,11,11,4.0,0.0,0.0,
+delayedSlide,320,46,clean,false,15,13,13,4.0,0.0,0.0,
+delayedSlide,320,47,clean,false,14,12,12,4.0,0.0,0.0,
+delayedSlide,320,48,clean,false,15,13,13,4.0,0.0,0.0,
+delayedSlide,320,49,outsideSearch,false,12,0,0,,,,No mutual matches
+delayedSlide,320,50,clean,false,14,10,10,4.0,0.0,0.0,
+delayedSlide,320,51,clean,false,14,11,11,4.0,0.0,0.0,
+delayedSlide,320,52,clean,false,14,10,10,4.0,0.0,0.0,
+delayedSlide,320,53,missingRight,false,16,0,0,,,,No mutual matches
+delayedSlide,320,54,clean,false,20,15,15,4.0,0.0,0.0,
+delayedSlide,320,55,clean,false,19,16,16,4.0,0.0,0.0,
+delayedSlide,320,56,clean,false,18,17,17,4.0,0.0,0.0,
+delayedSlide,320,57,flat,false,0,0,0,,,,No textured samples
+delayedSlide,320,58,clean,false,14,11,11,4.0,0.0,0.0,
+delayedSlide,320,59,clean,false,15,11,11,4.0,0.0,0.0,
+delayedSlide,320,60,clean,true,18,12,12,4.0,0.0,0.0,
+delayedSlide,320,61,clean,false,17,14,14,4.0,0.0,0.0,
+delayedSlide,320,62,swapped,false,18,12,0,-4.0,0.0,0.0,Negative disparity
+delayedSlide,320,63,clean,false,17,11,11,4.0,0.0,0.0,
+delayedSlide,320,64,clean,false,15,10,10,4.0,0.0,0.0,
+delayedSlide,320,65,clean,false,19,10,10,4.0,0.0,0.0,
+delayedSlide,320,66,duplicate,false,18,18,0,0.0,0.0,0.0,Near-zero disparity
+delayedSlide,320,67,clean,false,17,14,14,4.0,0.0,0.0,
+delayedSlide,320,68,clean,false,18,14,14,4.0,0.0,0.0,
+delayedSlide,320,69,clean,false,19,17,17,4.0,0.0,0.0,
+delayedSlide,320,70,verticalUp,false,17,14,0,4.0,2.0,2.0,Vertical shift
+delayedSlide,320,71,clean,false,18,15,15,4.0,0.0,0.0,
+delayedSlide,320,72,clean,false,15,13,13,4.0,0.0,0.0,
+delayedSlide,320,73,clean,false,17,14,14,4.0,0.0,0.0,
+delayedSlide,320,74,verticalDown,false,16,12,0,4.0,-2.0,2.0,Vertical shift
+delayedSlide,320,75,clean,true,19,15,15,4.0,0.0,0.0,
+delayedSlide,320,76,clean,false,17,14,14,4.0,0.0,0.0,
+delayedSlide,320,77,clean,false,16,12,12,4.0,0.0,0.0,
+delayedSlide,320,78,clean,false,20,14,14,4.0,0.0,0.0,
+delayedSlide,320,79,outsideSearch,false,18,0,0,,,,No mutual matches
+delayedSlide,320,80,clean,false,15,13,13,4.0,0.0,0.0,
+delayedSlide,320,81,clean,false,18,13,13,4.0,0.0,0.0,
+delayedSlide,320,82,clean,false,17,15,15,4.0,0.0,0.0,
+delayedSlide,320,83,missingRight,false,15,0,0,,,,No mutual matches
+delayedSlide,320,84,clean,false,17,12,12,4.0,0.0,0.0,
+delayedSlide,320,85,clean,false,17,15,15,4.0,0.0,0.0,
+delayedSlide,320,86,clean,false,18,13,13,4.0,0.0,0.0,
+delayedSlide,320,87,flat,false,0,0,0,,,,No textured samples
+delayedSlide,320,88,clean,false,14,11,11,4.0,0.0,0.0,
+delayedSlide,320,89,clean,false,18,13,13,4.0,0.0,0.0,
+delayedSlide,320,90,clean,true,20,14,14,4.0,0.0,0.0,
+delayedSlide,320,91,clean,false,16,13,13,4.0,0.0,0.0,
+delayedSlide,320,92,swapped,false,21,13,0,-4.0,0.0,0.0,Negative disparity
+delayedSlide,320,93,clean,false,15,13,13,4.0,0.0,0.0,
+delayedSlide,320,94,clean,false,19,17,17,4.0,0.0,0.0,
+delayedSlide,320,95,clean,false,19,16,16,4.0,0.0,0.0,
+delayedSlide,320,96,duplicate,false,17,17,0,0.0,0.0,0.0,Near-zero disparity
+delayedSlide,320,97,clean,false,21,19,19,4.0,0.0,0.0,
+delayedSlide,320,98,clean,false,17,15,15,4.0,0.0,0.0,
+delayedSlide,320,99,clean,false,19,16,16,4.0,0.0,0.0,
+delayedSlide,320,100,verticalUp,false,17,15,0,4.0,2.0,2.0,Vertical shift
+delayedSlide,320,101,clean,false,20,16,16,4.0,0.0,0.0,
+delayedSlide,320,102,clean,false,19,16,16,4.0,0.0,0.0,
+delayedSlide,320,103,clean,false,19,14,14,4.0,0.0,0.0,
+delayedSlide,320,104,verticalDown,false,18,15,0,4.0,-2.0,2.0,Vertical shift
+delayedSlide,320,105,clean,true,16,14,14,4.0,0.0,0.0,
+delayedSlide,320,106,clean,false,16,13,13,4.0,0.0,0.0,
+delayedSlide,320,107,clean,false,16,13,13,4.0,0.0,0.0,
+delayedSlide,320,108,clean,false,16,12,12,4.0,0.0,0.0,
+delayedSlide,320,109,outsideSearch,false,14,0,0,,,,No mutual matches
+delayedSlide,320,110,clean,false,16,13,13,4.0,0.0,0.0,
+delayedSlide,320,111,clean,false,14,12,12,4.0,0.0,0.0,
+delayedSlide,320,112,clean,false,17,13,13,4.0,0.0,0.0,
+delayedSlide,320,113,missingRight,false,16,0,0,,,,No mutual matches
+delayedSlide,320,114,clean,false,17,13,13,4.0,0.0,0.0,
+delayedSlide,320,115,clean,false,16,13,13,4.0,0.0,0.0,
+delayedSlide,320,116,clean,false,17,11,11,4.0,0.0,0.0,
+delayedSlide,320,117,flat,false,0,0,0,,,,No textured samples
+delayedSlide,320,118,clean,false,19,14,14,4.0,0.0,0.0,
+delayedSlide,320,119,clean,false,15,11,11,4.0,0.0,0.0,
+delayedSlide,320,120,clean,true,16,14,14,4.0,0.0,0.0,
+delayedSlide,320,121,clean,false,15,12,12,4.0,0.0,0.0,
+delayedSlide,320,122,swapped,false,14,13,0,-4.0,0.0,0.0,Negative disparity
+delayedSlide,320,123,clean,false,10,5,5,4.0,0.0,0.0,Sparse evidence
+delayedSlide,320,124,clean,false,12,9,9,4.0,0.0,0.0,
+delayedSlide,320,125,clean,false,11,8,8,4.0,0.0,0.0,
+delayedSlide,320,126,duplicate,false,21,21,0,0.0,0.0,0.0,Near-zero disparity
+delayedSlide,320,127,clean,false,10,10,10,4.0,0.0,0.0,
+delayedSlide,320,128,clean,false,14,14,14,4.0,0.0,0.0,
+delayedSlide,320,129,clean,false,15,14,14,4.0,0.0,0.0,
+delayedSlide,320,130,verticalUp,false,12,11,0,4.0,2.0,2.0,Vertical shift
+delayedSlide,320,131,clean,false,14,14,14,4.0,0.0,0.0,
+delayedSlide,320,132,clean,false,12,12,12,4.0,0.0,0.0,
+delayedSlide,320,133,clean,false,8,8,8,4.0,0.0,0.0,
+delayedSlide,320,134,verticalDown,false,13,12,0,4.0,-2.0,2.0,Vertical shift
+delayedSlide,320,135,clean,true,14,13,13,4.0,0.0,0.0,
+delayedSlide,320,136,clean,false,12,12,12,4.0,0.0,0.0,
+delayedSlide,320,137,clean,false,13,13,13,4.0,0.0,0.0,
+delayedSlide,320,138,clean,false,13,13,13,4.0,0.0,0.0,
+delayedSlide,320,139,outsideSearch,false,11,0,0,,,,No mutual matches
+delayedSlide,320,140,clean,false,15,15,15,4.0,0.0,0.0,
+delayedSlide,320,141,clean,false,11,11,11,4.0,0.0,0.0,
+delayedSlide,320,142,clean,false,6,6,6,4.0,0.0,0.0,Sparse evidence
+delayedSlide,320,143,missingRight,false,12,0,0,,,,No mutual matches
+delayedSlide,320,144,clean,false,11,11,11,4.0,0.0,0.0,
+delayedSlide,320,145,clean,false,13,11,11,4.0,0.0,0.0,
+delayedSlide,320,146,clean,false,11,11,11,4.0,0.0,0.0,
+delayedSlide,320,147,flat,false,0,0,0,,,,No textured samples
+delayedSlide,320,148,clean,false,8,7,7,4.0,0.0,0.0,Sparse evidence
+delayedSlide,320,149,clean,false,6,5,5,4.0,0.0,0.0,Sparse evidence
+delayedSlide,320,150,clean,true,7,6,6,4.0,0.0,0.0,Sparse evidence
+delayedSlide,320,151,clean,false,13,11,11,4.0,0.0,0.0,
+delayedSlide,320,152,swapped,false,15,12,0,-4.0,0.0,0.0,Negative disparity
+delayedSlide,320,153,clean,false,14,12,12,4.0,0.0,0.0,
+delayedSlide,320,154,clean,false,13,11,11,4.0,0.0,0.0,
+delayedSlide,320,155,clean,false,16,14,14,4.0,0.0,0.0,
+delayedSlide,320,156,duplicate,false,13,13,0,0.0,0.0,0.0,Near-zero disparity
+delayedSlide,320,157,clean,false,11,9,9,4.0,0.0,0.0,
+delayedSlide,320,158,clean,false,13,11,11,4.0,0.0,0.0,
+delayedSlide,320,159,clean,false,13,11,11,4.0,0.0,0.0,
+delayedSlide,320,160,verticalUp,false,15,13,0,4.0,2.0,2.0,Vertical shift
+delayedSlide,320,161,clean,false,12,10,10,4.0,0.0,0.0,
+delayedSlide,320,162,clean,false,14,12,12,4.0,0.0,0.0,
+delayedSlide,320,163,clean,false,15,13,13,4.0,0.0,0.0,
+delayedSlide,320,164,verticalDown,false,16,14,0,4.0,-2.0,2.0,Vertical shift
+delayedSlide,320,165,clean,true,12,10,10,4.0,0.0,0.0,
+delayedSlide,320,166,clean,false,12,10,10,4.0,0.0,0.0,
+delayedSlide,320,167,clean,false,13,11,11,4.0,0.0,0.0,
+delayedSlide,320,168,clean,false,13,11,11,4.0,0.0,0.0,
+delayedSlide,320,169,outsideSearch,false,14,0,0,,,,No mutual matches
+delayedSlide,320,170,clean,false,12,10,10,4.0,0.0,0.0,
+delayedSlide,320,171,clean,false,14,12,12,4.0,0.0,0.0,
+delayedSlide,320,172,clean,false,15,13,13,4.0,0.0,0.0,
+delayedSlide,320,173,missingRight,false,13,0,0,,,,No mutual matches
+delayedSlide,320,174,clean,false,15,13,13,4.0,0.0,0.0,
+delayedSlide,320,175,clean,false,11,9,9,4.0,0.0,0.0,
+delayedSlide,320,176,clean,false,12,10,10,4.0,0.0,0.0,
+delayedSlide,320,177,flat,false,0,0,0,,,,No textured samples
+delayedSlide,320,178,clean,false,12,10,10,4.0,0.0,0.0,
+delayedSlide,320,179,clean,false,12,10,10,4.0,0.0,0.0,
+delayedSlide,640,0,clean,true,25,15,15,8.0,0.0,0.0,
+delayedSlide,640,1,clean,false,27,16,16,8.0,0.0,0.0,
+delayedSlide,640,2,swapped,false,26,14,0,-8.0,0.0,0.0,Negative disparity
+delayedSlide,640,3,clean,false,28,17,17,8.0,0.0,0.0,
+delayedSlide,640,4,clean,false,26,16,16,8.0,0.0,0.0,
+delayedSlide,640,5,clean,false,24,14,14,8.0,0.0,0.0,
+delayedSlide,640,6,duplicate,false,23,23,0,0.0,0.0,0.0,Near-zero disparity
+delayedSlide,640,7,clean,false,26,15,15,8.0,0.0,0.0,
+delayedSlide,640,8,clean,false,25,15,15,8.0,0.0,0.0,
+delayedSlide,640,9,clean,false,25,17,17,8.0,0.0,0.0,
+delayedSlide,640,10,verticalUp,false,23,14,0,8.0,2.0,2.0,Vertical shift
+delayedSlide,640,11,clean,false,27,18,18,8.0,0.0,0.0,
+delayedSlide,640,12,clean,false,26,18,18,8.0,0.0,0.0,
+delayedSlide,640,13,clean,false,26,17,17,8.0,0.0,0.0,
+delayedSlide,640,14,verticalDown,false,27,16,0,8.0,-2.0,2.0,Vertical shift
+delayedSlide,640,15,clean,true,28,18,18,8.0,0.0,0.0,
+delayedSlide,640,16,clean,false,25,18,18,8.0,0.0,0.0,
+delayedSlide,640,17,clean,false,23,15,15,8.0,0.0,0.0,
+delayedSlide,640,18,clean,false,27,20,20,8.0,0.0,0.0,
+delayedSlide,640,19,outsideSearch,false,25,1,0,-3.0,-3.0,3.0,Sparse evidence
+delayedSlide,640,20,clean,false,24,16,16,8.0,0.0,0.0,
+delayedSlide,640,21,clean,false,25,17,17,8.0,0.0,0.0,
+delayedSlide,640,22,clean,false,24,16,16,8.0,0.0,0.0,
+delayedSlide,640,23,missingRight,false,27,0,0,,,,No mutual matches
+delayedSlide,640,24,clean,false,31,21,21,8.0,0.0,0.0,
+delayedSlide,640,25,clean,false,26,17,17,8.0,0.0,0.0,
+delayedSlide,640,26,clean,false,31,20,20,8.0,0.0,0.0,
+delayedSlide,640,27,flat,false,0,0,0,,,,No textured samples
+delayedSlide,640,28,clean,false,24,21,21,8.0,0.0,0.0,
+delayedSlide,640,29,clean,false,23,16,15,8.0,0.0,0.0,
+delayedSlide,640,30,clean,true,28,18,18,8.0,0.0,0.0,
+delayedSlide,640,31,clean,false,18,14,14,8.0,0.0,0.0,
+delayedSlide,640,32,swapped,false,27,18,0,-8.0,0.0,0.0,Negative disparity
+delayedSlide,640,33,clean,false,29,20,20,8.0,0.0,0.0,
+delayedSlide,640,34,clean,false,32,28,28,8.0,0.0,0.0,
+delayedSlide,640,35,clean,false,21,20,20,8.0,0.0,0.0,
+delayedSlide,640,36,duplicate,false,28,28,0,0.0,0.0,0.0,Near-zero disparity
+delayedSlide,640,37,clean,false,26,20,20,8.0,0.0,0.0,
+delayedSlide,640,38,clean,false,28,19,19,8.0,0.0,0.0,
+delayedSlide,640,39,clean,false,32,25,25,8.0,0.0,0.0,
+delayedSlide,640,40,verticalUp,false,29,23,0,8.0,2.0,2.0,Vertical shift
+delayedSlide,640,41,clean,false,30,23,23,8.0,0.0,0.0,
+delayedSlide,640,42,clean,false,37,30,30,8.0,0.0,0.0,
+delayedSlide,640,43,clean,false,30,21,21,8.0,0.0,0.0,
+delayedSlide,640,44,verticalDown,false,40,29,0,8.0,-2.0,2.0,Vertical shift
+delayedSlide,640,45,clean,true,38,25,25,7.0,0.0,0.0,
+delayedSlide,640,46,clean,false,30,18,18,7.0,0.0,0.0,
+delayedSlide,640,47,clean,false,38,22,22,7.0,0.0,0.0,
+delayedSlide,640,48,clean,false,38,28,28,7.0,0.0,0.0,
+delayedSlide,640,49,outsideSearch,false,31,0,0,,,,No mutual matches
+delayedSlide,640,50,clean,false,34,25,25,7.0,0.0,0.0,
+delayedSlide,640,51,clean,false,42,35,35,7.0,0.0,0.0,
+delayedSlide,640,52,clean,false,45,32,31,7.0,0.0,0.0,
+delayedSlide,640,53,missingRight,false,43,0,0,,,,No mutual matches
+delayedSlide,640,54,clean,false,51,33,33,7.0,0.0,0.0,
+delayedSlide,640,55,clean,false,42,33,33,7.0,0.0,0.0,
+delayedSlide,640,56,clean,false,42,34,34,7.0,0.0,0.0,
+delayedSlide,640,57,flat,false,0,0,0,,,,No textured samples
+delayedSlide,640,58,clean,false,42,36,36,7.0,0.0,0.0,
+delayedSlide,640,59,clean,false,40,37,37,7.0,0.0,0.0,
+delayedSlide,640,60,clean,true,40,35,35,7.0,0.0,0.0,
+delayedSlide,640,61,clean,false,41,36,36,7.0,0.0,0.0,
+delayedSlide,640,62,swapped,false,42,37,0,-7.0,0.0,0.0,Negative disparity
+delayedSlide,640,63,clean,false,42,36,36,7.0,0.0,0.0,
+delayedSlide,640,64,clean,false,43,37,37,7.0,0.0,0.0,
+delayedSlide,640,65,clean,false,47,40,40,7.0,0.0,0.0,
+delayedSlide,640,66,duplicate,false,42,42,0,0.0,0.0,0.0,Near-zero disparity
+delayedSlide,640,67,clean,false,46,42,42,7.0,0.0,0.0,
+delayedSlide,640,68,clean,false,46,40,40,7.0,0.0,0.0,
+delayedSlide,640,69,clean,false,46,39,39,7.0,0.0,0.0,
+delayedSlide,640,70,verticalUp,false,46,41,0,7.0,2.0,2.0,Vertical shift
+delayedSlide,640,71,clean,false,43,36,36,7.0,0.0,0.0,
+delayedSlide,640,72,clean,false,43,35,35,7.0,0.0,0.0,
+delayedSlide,640,73,clean,false,44,37,37,7.0,0.0,0.0,
+delayedSlide,640,74,verticalDown,false,44,37,0,7.0,-2.0,2.0,Vertical shift
+delayedSlide,640,75,clean,true,44,39,39,7.0,0.0,0.0,
+delayedSlide,640,76,clean,false,44,36,36,7.0,0.0,0.0,
+delayedSlide,640,77,clean,false,44,35,35,7.0,0.0,0.0,
+delayedSlide,640,78,clean,false,46,38,38,7.0,0.0,0.0,
+delayedSlide,640,79,outsideSearch,false,43,0,0,,,,No mutual matches
+delayedSlide,640,80,clean,false,42,38,38,7.0,0.0,0.0,
+delayedSlide,640,81,clean,false,47,42,42,7.0,0.0,0.0,
+delayedSlide,640,82,clean,false,46,40,40,7.0,0.0,0.0,
+delayedSlide,640,83,missingRight,false,45,0,0,,,,No mutual matches
+delayedSlide,640,84,clean,false,42,38,38,7.0,0.0,0.0,
+delayedSlide,640,85,clean,false,43,39,39,7.0,0.0,0.0,
+delayedSlide,640,86,clean,false,41,37,37,7.0,0.0,0.0,
+delayedSlide,640,87,flat,false,0,0,0,,,,No textured samples
+delayedSlide,640,88,clean,false,42,38,38,7.0,0.0,0.0,
+delayedSlide,640,89,clean,false,42,36,36,7.0,0.0,0.0,
+delayedSlide,640,90,clean,true,42,37,37,7.0,0.0,0.0,
+delayedSlide,640,91,clean,false,42,34,34,7.0,0.0,0.0,
+delayedSlide,640,92,swapped,false,47,41,0,-7.0,0.0,0.0,Negative disparity
+delayedSlide,640,93,clean,false,43,36,36,7.0,0.0,0.0,
+delayedSlide,640,94,clean,false,44,37,37,7.0,0.0,0.0,
+delayedSlide,640,95,clean,false,44,38,38,7.0,0.0,0.0,
+delayedSlide,640,96,duplicate,false,40,40,0,0.0,0.0,0.0,Near-zero disparity
+delayedSlide,640,97,clean,false,42,37,37,7.0,0.0,0.0,
+delayedSlide,640,98,clean,false,42,35,35,7.0,0.0,0.0,
+delayedSlide,640,99,clean,false,43,37,37,7.0,0.0,0.0,
+delayedSlide,640,100,verticalUp,false,41,34,0,7.0,2.0,2.0,Vertical shift
+delayedSlide,640,101,clean,false,41,34,34,7.0,0.0,0.0,
+delayedSlide,640,102,clean,false,43,35,35,7.0,0.0,0.0,
+delayedSlide,640,103,clean,false,44,36,36,7.0,0.0,0.0,
+delayedSlide,640,104,verticalDown,false,43,38,0,7.0,-2.0,2.0,Vertical shift
+delayedSlide,640,105,clean,true,45,38,38,7.0,0.0,0.0,
+delayedSlide,640,106,clean,false,44,38,38,7.0,0.0,0.0,
+delayedSlide,640,107,clean,false,44,39,39,7.0,0.0,0.0,
+delayedSlide,640,108,clean,false,41,38,38,7.0,0.0,0.0,
+delayedSlide,640,109,outsideSearch,false,43,0,0,,,,No mutual matches
+delayedSlide,640,110,clean,false,41,34,34,7.0,0.0,0.0,
+delayedSlide,640,111,clean,false,40,36,36,7.0,0.0,0.0,
+delayedSlide,640,112,clean,false,41,36,36,7.0,0.0,0.0,
+delayedSlide,640,113,missingRight,false,41,0,0,,,,No mutual matches
+delayedSlide,640,114,clean,false,43,38,38,7.0,0.0,0.0,
+delayedSlide,640,115,clean,false,42,36,36,7.0,0.0,0.0,
+delayedSlide,640,116,clean,false,44,39,39,7.0,0.0,0.0,
+delayedSlide,640,117,flat,false,0,0,0,,,,No textured samples
+delayedSlide,640,118,clean,false,40,36,36,7.0,0.0,0.0,
+delayedSlide,640,119,clean,false,38,28,28,7.0,0.0,0.0,
+delayedSlide,640,120,clean,true,47,29,29,7.0,0.0,0.0,
+delayedSlide,640,121,clean,false,48,36,36,7.0,0.0,0.0,
+delayedSlide,640,122,swapped,false,42,27,0,-7.0,0.0,0.0,Negative disparity
+delayedSlide,640,123,clean,false,38,28,28,7.0,0.0,0.0,
+delayedSlide,640,124,clean,false,30,21,21,7.0,0.0,0.0,
+delayedSlide,640,125,clean,false,35,21,21,7.0,0.0,0.0,
+delayedSlide,640,126,duplicate,false,30,30,0,0.0,0.0,0.0,Near-zero disparity
+delayedSlide,640,127,clean,false,35,31,31,7.0,0.0,0.0,
+delayedSlide,640,128,clean,false,37,26,26,7.0,0.0,0.0,
+delayedSlide,640,129,clean,false,33,21,21,7.0,0.0,0.0,
+delayedSlide,640,130,verticalUp,false,35,24,0,7.5,2.0,2.0,Vertical shift
+delayedSlide,640,131,clean,false,36,28,28,8.0,0.0,0.0,
+delayedSlide,640,132,clean,false,27,19,18,7.0,0.0,0.0,
+delayedSlide,640,133,clean,false,34,24,24,8.0,0.0,0.0,
+delayedSlide,640,134,verticalDown,false,29,19,0,8.0,-2.0,2.0,Vertical shift
+delayedSlide,640,135,clean,true,33,22,21,8.0,0.0,0.0,
+delayedSlide,640,136,clean,false,32,25,25,8.0,0.0,0.0,
+delayedSlide,640,137,clean,false,28,21,21,8.0,0.0,0.0,
+delayedSlide,640,138,clean,false,30,22,22,8.0,0.0,0.0,
+delayedSlide,640,139,outsideSearch,false,26,0,0,,,,No mutual matches
+delayedSlide,640,140,clean,false,28,22,22,8.0,0.0,0.0,
+delayedSlide,640,141,clean,false,28,20,20,8.0,0.0,0.0,
+delayedSlide,640,142,clean,false,27,18,18,8.0,0.0,0.0,
+delayedSlide,640,143,missingRight,false,26,0,0,,,,No mutual matches
+delayedSlide,640,144,clean,false,23,16,16,8.0,0.0,0.0,
+delayedSlide,640,145,clean,false,29,23,23,8.0,0.0,0.0,
+delayedSlide,640,146,clean,false,22,16,16,8.0,0.0,0.0,
+delayedSlide,640,147,flat,false,0,0,0,,,,No textured samples
+delayedSlide,640,148,clean,false,23,20,19,8.0,0.0,0.0,
+delayedSlide,640,149,clean,false,25,15,15,8.0,0.0,0.0,
+delayedSlide,640,150,clean,true,30,20,20,8.0,0.0,0.0,
+delayedSlide,640,151,clean,false,26,19,19,8.0,0.0,0.0,
+delayedSlide,640,152,swapped,false,27,19,0,-8.0,0.0,0.0,Negative disparity
+delayedSlide,640,153,clean,false,25,15,15,8.0,0.0,0.0,
+delayedSlide,640,154,clean,false,29,18,18,8.0,0.0,1.0,
+delayedSlide,640,155,clean,false,23,14,14,8.0,0.0,1.0,
+delayedSlide,640,156,duplicate,false,24,24,0,0.0,0.0,0.0,Near-zero disparity
+delayedSlide,640,157,clean,false,24,14,14,8.0,0.0,0.0,
+delayedSlide,640,158,clean,false,27,18,18,8.0,0.0,0.0,
+delayedSlide,640,159,clean,false,28,17,17,8.0,0.0,0.0,
+delayedSlide,640,160,verticalUp,false,25,14,0,8.0,2.0,2.0,Vertical shift
+delayedSlide,640,161,clean,false,27,17,17,8.0,0.0,0.0,
+delayedSlide,640,162,clean,false,28,21,21,8.0,0.0,0.0,
+delayedSlide,640,163,clean,false,27,18,18,8.0,0.0,0.0,
+delayedSlide,640,164,verticalDown,false,29,20,0,8.0,-2.0,2.0,Vertical shift
+delayedSlide,640,165,clean,true,29,21,21,8.0,0.0,0.0,
+delayedSlide,640,166,clean,false,30,21,21,8.0,0.0,0.0,
+delayedSlide,640,167,clean,false,28,19,19,8.0,0.0,0.0,
+delayedSlide,640,168,clean,false,31,22,22,8.0,0.0,0.0,
+delayedSlide,640,169,outsideSearch,false,30,1,0,-3.0,-3.0,3.0,Sparse evidence
+delayedSlide,640,170,clean,false,26,16,16,8.0,0.0,0.0,
+delayedSlide,640,171,clean,false,27,18,18,8.0,0.0,0.0,
+delayedSlide,640,172,clean,false,28,18,18,8.0,0.0,0.0,
+delayedSlide,640,173,missingRight,false,29,0,0,,,,No mutual matches
+delayedSlide,640,174,clean,false,24,16,16,8.0,0.0,0.0,
+delayedSlide,640,175,clean,false,25,17,17,8.0,0.0,0.0,
+delayedSlide,640,176,clean,false,25,16,16,8.0,0.0,0.0,
+delayedSlide,640,177,flat,false,0,0,0,,,,No textured samples
+delayedSlide,640,178,clean,false,27,18,18,8.0,0.0,0.0,
+delayedSlide,640,179,clean,false,24,16,16,8.0,0.0,0.0,
+delayedSlide,1280,0,clean,true,28,19,19,16.0,0.0,1.0,
+delayedSlide,1280,1,clean,false,26,20,20,16.0,0.0,1.0,
+delayedSlide,1280,2,swapped,false,26,16,0,-17.0,0.0,1.0,Negative disparity
+delayedSlide,1280,3,clean,false,30,23,23,16.0,0.0,1.0,
+delayedSlide,1280,4,clean,false,25,19,19,16.0,0.0,1.0,
+delayedSlide,1280,5,clean,false,27,20,20,16.0,0.0,1.0,
+delayedSlide,1280,6,duplicate,false,30,30,0,0.0,0.0,0.0,Near-zero disparity
+delayedSlide,1280,7,clean,false,27,21,21,17.0,0.0,0.0,
+delayedSlide,1280,8,clean,false,26,19,19,16.0,0.0,1.0,
+delayedSlide,1280,9,clean,false,26,19,19,17.0,0.0,1.0,
+delayedSlide,1280,10,verticalUp,false,28,19,0,16.0,2.0,3.0,Vertical shift
+delayedSlide,1280,11,clean,false,28,20,20,16.0,0.0,1.0,
+delayedSlide,1280,12,clean,false,27,19,19,16.0,0.0,1.0,
+delayedSlide,1280,13,clean,false,27,17,17,16.0,0.0,1.0,
+delayedSlide,1280,14,verticalDown,false,30,20,2,16.5,-2.0,2.0,Vertical shift
+delayedSlide,1280,15,clean,true,27,21,21,16.0,0.0,1.0,
+delayedSlide,1280,16,clean,false,26,21,21,16.0,0.0,1.0,
+delayedSlide,1280,17,clean,false,27,22,22,16.0,0.0,1.0,
+delayedSlide,1280,18,clean,false,29,23,23,16.0,0.0,1.0,
+delayedSlide,1280,19,outsideSearch,false,26,1,0,3.0,-2.0,2.0,Sparse evidence
+delayedSlide,1280,20,clean,false,28,21,21,16.0,0.0,1.0,
+delayedSlide,1280,21,clean,false,29,24,23,16.0,0.0,1.0,
+delayedSlide,1280,22,clean,false,28,23,23,16.0,0.0,1.0,
+delayedSlide,1280,23,missingRight,false,29,0,0,,,,No mutual matches
+delayedSlide,1280,24,clean,false,30,21,21,17.0,0.0,1.0,
+delayedSlide,1280,25,clean,false,27,20,20,16.0,0.0,1.0,
+delayedSlide,1280,26,clean,false,26,19,19,17.0,0.0,1.0,
+delayedSlide,1280,27,flat,false,0,0,0,,,,No textured samples
+delayedSlide,1280,28,clean,false,30,15,15,16.0,0.0,0.0,
+delayedSlide,1280,29,clean,false,30,11,11,16.0,0.0,0.0,
+delayedSlide,1280,30,clean,true,28,13,13,15.0,0.0,1.0,
+delayedSlide,1280,31,clean,false,25,15,15,15.0,0.0,1.0,
+delayedSlide,1280,32,swapped,false,31,13,0,-16.0,0.0,1.0,Negative disparity
+delayedSlide,1280,33,clean,false,25,12,12,15.0,0.0,1.0,
+delayedSlide,1280,34,clean,false,32,18,18,16.0,0.0,1.0,
+delayedSlide,1280,35,clean,false,31,16,16,15.5,0.0,1.0,
+delayedSlide,1280,36,duplicate,false,33,33,0,0.0,0.0,0.0,Near-zero disparity
+delayedSlide,1280,37,clean,false,32,18,18,16.0,0.0,1.0,
+delayedSlide,1280,38,clean,false,36,24,24,16.0,0.0,0.0,
+delayedSlide,1280,39,clean,false,38,22,22,16.0,0.0,1.0,
+delayedSlide,1280,40,verticalUp,false,35,23,1,15.0,2.0,3.0,Vertical shift
+delayedSlide,1280,41,clean,false,34,18,18,15.0,0.0,1.0,
+delayedSlide,1280,42,clean,false,33,18,18,16.0,0.0,0.0,
+delayedSlide,1280,43,clean,false,37,24,24,15.0,0.0,1.0,
+delayedSlide,1280,44,verticalDown,false,40,27,1,15.0,-2.0,3.0,Vertical shift
+delayedSlide,1280,45,clean,true,40,28,28,15.0,0.0,1.0,
+delayedSlide,1280,46,clean,false,41,24,24,15.0,0.0,1.0,
+delayedSlide,1280,47,clean,false,43,26,26,15.0,0.0,1.0,
+delayedSlide,1280,48,clean,false,38,31,31,15.0,0.0,1.0,
+delayedSlide,1280,49,outsideSearch,false,43,0,0,,,,No mutual matches
+delayedSlide,1280,50,clean,false,43,32,31,15.0,0.0,1.0,
+delayedSlide,1280,51,clean,false,47,37,37,15.0,0.0,1.0,
+delayedSlide,1280,52,clean,false,45,34,34,15.0,0.0,1.0,
+delayedSlide,1280,53,missingRight,false,47,0,0,,,,No mutual matches
+delayedSlide,1280,54,clean,false,48,32,32,14.5,0.0,1.0,
+delayedSlide,1280,55,clean,false,38,21,21,14.0,0.0,1.0,
+delayedSlide,1280,56,clean,false,45,29,29,14.0,0.0,1.0,
+delayedSlide,1280,57,flat,false,0,0,0,,,,No textured samples
+delayedSlide,1280,58,clean,false,45,32,32,14.0,0.0,1.0,
+delayedSlide,1280,59,clean,false,46,33,32,14.0,0.0,1.0,
+delayedSlide,1280,60,clean,true,53,36,36,14.0,0.0,1.0,
+delayedSlide,1280,61,clean,false,44,31,31,14.0,0.0,1.0,
+delayedSlide,1280,62,swapped,false,48,36,0,-14.0,0.0,1.0,Negative disparity
+delayedSlide,1280,63,clean,false,47,35,35,14.0,0.0,1.0,
+delayedSlide,1280,64,clean,false,46,29,29,14.0,0.0,1.0,
+delayedSlide,1280,65,clean,false,46,33,33,14.0,0.0,1.0,
+delayedSlide,1280,66,duplicate,false,47,47,0,0.0,0.0,0.0,Near-zero disparity
+delayedSlide,1280,67,clean,false,47,36,36,14.0,0.0,1.0,
+delayedSlide,1280,68,clean,false,43,31,31,14.0,0.0,1.0,
+delayedSlide,1280,69,clean,false,47,34,34,14.0,0.0,1.0,
+delayedSlide,1280,70,verticalUp,false,44,31,1,14.0,2.0,3.0,Vertical shift
+delayedSlide,1280,71,clean,false,49,35,35,14.0,0.0,1.0,
+delayedSlide,1280,72,clean,false,49,37,37,14.0,0.0,1.0,
+delayedSlide,1280,73,clean,false,47,36,36,14.0,0.0,1.0,
+delayedSlide,1280,74,verticalDown,false,47,36,2,14.0,-2.0,3.0,Vertical shift
+delayedSlide,1280,75,clean,true,43,31,31,14.0,0.0,1.0,
+delayedSlide,1280,76,clean,false,44,32,32,14.0,0.0,1.0,
+delayedSlide,1280,77,clean,false,47,37,37,14.0,0.0,1.0,
+delayedSlide,1280,78,clean,false,43,32,32,14.0,0.0,1.0,
+delayedSlide,1280,79,outsideSearch,false,44,0,0,,,,No mutual matches
+delayedSlide,1280,80,clean,false,44,32,32,14.0,0.0,0.0,
+delayedSlide,1280,81,clean,false,45,31,31,14.0,0.0,1.0,
+delayedSlide,1280,82,clean,false,45,31,31,14.0,0.0,1.0,
+delayedSlide,1280,83,missingRight,false,43,0,0,,,,No mutual matches
+delayedSlide,1280,84,clean,false,43,31,30,14.0,0.0,1.0,
+delayedSlide,1280,85,clean,false,45,32,32,14.0,0.0,1.0,
+delayedSlide,1280,86,clean,false,45,32,32,14.0,0.0,1.0,
+delayedSlide,1280,87,flat,false,0,0,0,,,,No textured samples
+delayedSlide,1280,88,clean,false,45,31,31,14.0,0.0,1.0,
+delayedSlide,1280,89,clean,false,47,33,33,14.0,0.0,1.0,
+delayedSlide,1280,90,clean,true,48,32,32,14.0,0.0,1.0,
+delayedSlide,1280,91,clean,false,47,35,35,14.0,0.0,1.0,
+delayedSlide,1280,92,swapped,false,50,35,0,-14.0,0.0,1.0,Negative disparity
+delayedSlide,1280,93,clean,false,48,34,34,14.0,0.0,1.0,
+delayedSlide,1280,94,clean,false,47,35,35,14.0,0.0,1.0,
+delayedSlide,1280,95,clean,false,46,34,34,14.0,0.0,1.0,
+delayedSlide,1280,96,duplicate,false,44,44,0,0.0,0.0,0.0,Near-zero disparity
+delayedSlide,1280,97,clean,false,46,35,35,14.0,0.0,1.0,
+delayedSlide,1280,98,clean,false,45,33,33,14.0,0.0,1.0,
+delayedSlide,1280,99,clean,false,46,34,34,14.0,0.0,1.0,
+delayedSlide,1280,100,verticalUp,false,43,32,2,14.0,2.0,3.0,Vertical shift
+delayedSlide,1280,101,clean,false,46,36,36,14.0,0.0,1.0,
+delayedSlide,1280,102,clean,false,43,32,32,14.0,0.0,1.0,
+delayedSlide,1280,103,clean,false,44,33,33,14.0,0.0,1.0,
+delayedSlide,1280,104,verticalDown,false,45,34,2,14.0,-2.0,3.0,Vertical shift
+delayedSlide,1280,105,clean,true,43,33,33,14.0,0.0,1.0,
+delayedSlide,1280,106,clean,false,44,33,33,14.0,0.0,1.0,
+delayedSlide,1280,107,clean,false,44,33,33,14.0,0.0,1.0,
+delayedSlide,1280,108,clean,false,44,30,30,14.0,0.0,1.0,
+delayedSlide,1280,109,outsideSearch,false,48,0,0,,,,No mutual matches
+delayedSlide,1280,110,clean,false,47,31,31,14.0,0.0,1.0,
+delayedSlide,1280,111,clean,false,49,33,33,14.0,0.0,1.0,
+delayedSlide,1280,112,clean,false,45,32,32,14.0,0.0,1.0,
+delayedSlide,1280,113,missingRight,false,45,0,0,,,,No mutual matches
+delayedSlide,1280,114,clean,false,45,32,32,14.0,0.0,1.0,
+delayedSlide,1280,115,clean,false,43,33,33,14.0,0.0,1.0,
+delayedSlide,1280,116,clean,false,43,28,28,14.0,0.0,1.0,
+delayedSlide,1280,117,flat,false,0,0,0,,,,No textured samples
+delayedSlide,1280,118,clean,false,49,35,35,14.0,0.0,1.0,
+delayedSlide,1280,119,clean,false,50,29,29,14.0,0.0,1.0,
+delayedSlide,1280,120,clean,true,44,31,30,14.0,0.0,1.0,
+delayedSlide,1280,121,clean,false,40,22,22,14.0,0.0,1.0,
+delayedSlide,1280,122,swapped,false,42,29,0,-14.0,0.0,1.0,Negative disparity
+delayedSlide,1280,123,clean,false,41,26,26,14.5,0.0,1.0,
+delayedSlide,1280,124,clean,false,44,29,29,15.0,0.0,1.0,
+delayedSlide,1280,125,clean,false,41,27,26,15.0,0.0,1.0,
+delayedSlide,1280,126,duplicate,false,42,42,0,0.0,0.0,0.0,Near-zero disparity
+delayedSlide,1280,127,clean,false,46,31,31,15.0,0.0,1.0,
+delayedSlide,1280,128,clean,false,37,28,28,15.0,0.0,1.0,
+delayedSlide,1280,129,clean,false,40,28,28,15.0,0.0,1.0,
+delayedSlide,1280,130,verticalUp,false,37,27,1,15.0,2.0,3.0,Vertical shift
+delayedSlide,1280,131,clean,false,31,20,20,15.0,0.0,0.0,
+delayedSlide,1280,132,clean,false,35,25,25,15.0,0.0,1.0,
+delayedSlide,1280,133,clean,false,34,19,19,15.0,0.0,0.0,
+delayedSlide,1280,134,verticalDown,false,35,18,1,15.0,-2.0,2.0,Vertical shift
+delayedSlide,1280,135,clean,true,33,20,20,16.0,0.0,1.0,
+delayedSlide,1280,136,clean,false,34,22,22,16.0,0.0,1.0,
+delayedSlide,1280,137,clean,false,34,25,25,16.0,0.0,1.0,
+delayedSlide,1280,138,clean,false,34,16,16,16.0,0.0,0.0,
+delayedSlide,1280,139,outsideSearch,false,29,0,0,,,,No mutual matches
+delayedSlide,1280,140,clean,false,33,17,17,16.0,0.0,1.0,
+delayedSlide,1280,141,clean,false,31,18,17,15.5,0.0,2.0,
+delayedSlide,1280,142,clean,false,29,10,9,16.0,0.0,0.0,
+delayedSlide,1280,143,missingRight,false,28,0,0,,,,No mutual matches
+delayedSlide,1280,144,clean,false,29,17,17,16.0,0.0,1.0,
+delayedSlide,1280,145,clean,false,29,16,16,16.0,0.0,1.0,
+delayedSlide,1280,146,clean,false,30,20,20,16.0,0.0,0.0,
+delayedSlide,1280,147,flat,false,0,0,0,,,,No textured samples
+delayedSlide,1280,148,clean,false,32,25,25,16.0,0.0,1.0,
+delayedSlide,1280,149,clean,false,27,18,18,16.0,0.0,1.0,
+delayedSlide,1280,150,clean,true,31,26,26,16.0,0.0,1.0,
+delayedSlide,1280,151,clean,false,31,22,22,16.0,0.0,1.0,
+delayedSlide,1280,152,swapped,false,26,20,0,-16.5,0.0,1.0,Negative disparity
+delayedSlide,1280,153,clean,false,25,19,19,16.0,0.0,1.0,
+delayedSlide,1280,154,clean,false,27,20,20,16.0,0.0,1.0,
+delayedSlide,1280,155,clean,false,29,23,22,16.0,0.0,1.0,
+delayedSlide,1280,156,duplicate,false,28,28,0,0.0,0.0,0.0,Near-zero disparity
+delayedSlide,1280,157,clean,false,26,15,15,16.0,0.0,1.0,
+delayedSlide,1280,158,clean,false,23,15,15,16.0,0.0,1.0,
+delayedSlide,1280,159,clean,false,28,20,20,16.0,0.0,1.0,
+delayedSlide,1280,160,verticalUp,false,28,19,0,16.0,2.0,3.0,Vertical shift
+delayedSlide,1280,161,clean,false,30,21,21,16.0,0.0,1.0,
+delayedSlide,1280,162,clean,false,26,19,19,16.0,0.0,1.0,
+delayedSlide,1280,163,clean,false,26,21,21,16.0,0.0,1.0,
+delayedSlide,1280,164,verticalDown,false,29,22,2,16.0,-2.0,2.0,Vertical shift
+delayedSlide,1280,165,clean,true,27,21,21,16.0,0.0,1.0,
+delayedSlide,1280,166,clean,false,28,20,20,16.0,0.0,1.0,
+delayedSlide,1280,167,clean,false,26,17,17,16.0,0.0,1.0,
+delayedSlide,1280,168,clean,false,27,19,19,16.0,0.0,1.0,
+delayedSlide,1280,169,outsideSearch,false,27,1,0,3.0,-2.0,2.0,Sparse evidence
+delayedSlide,1280,170,clean,false,25,17,17,16.0,0.0,1.0,
+delayedSlide,1280,171,clean,false,26,16,16,16.0,0.0,1.0,
+delayedSlide,1280,172,clean,false,24,17,17,16.0,0.0,1.0,
+delayedSlide,1280,173,missingRight,false,23,0,0,,,,No mutual matches
+delayedSlide,1280,174,clean,false,26,18,18,16.0,0.0,1.0,
+delayedSlide,1280,175,clean,false,29,21,21,16.0,0.0,1.0,
+delayedSlide,1280,176,clean,false,30,21,21,17.0,0.0,1.0,
+delayedSlide,1280,177,flat,false,0,0,0,,,,No textured samples
+delayedSlide,1280,178,clean,false,25,17,17,16.0,0.0,1.0,
+delayedSlide,1280,179,clean,false,28,20,20,16.5,0.0,1.0,
+delayedSlide,1920,0,clean,true,31,20,19,24.5,0.0,1.0,
+delayedSlide,1920,1,clean,false,31,23,23,25.0,0.0,1.0,
+delayedSlide,1920,2,swapped,false,30,21,0,-25.0,0.0,0.0,Negative disparity
+delayedSlide,1920,3,clean,false,32,20,20,25.0,0.0,1.0,
+delayedSlide,1920,4,clean,false,32,22,22,25.0,0.0,1.0,
+delayedSlide,1920,5,clean,false,32,22,22,25.0,0.0,1.0,
+delayedSlide,1920,6,duplicate,false,33,33,0,0.0,0.0,0.0,Near-zero disparity
+delayedSlide,1920,7,clean,false,33,18,18,25.0,0.0,1.0,
+delayedSlide,1920,8,clean,false,32,18,18,24.5,0.0,1.0,
+delayedSlide,1920,9,clean,false,30,22,21,24.0,0.0,1.0,
+delayedSlide,1920,10,verticalUp,false,31,20,2,24.0,2.0,3.0,Vertical shift
+delayedSlide,1920,11,clean,false,30,19,19,24.0,0.0,1.0,
+delayedSlide,1920,12,clean,false,29,17,16,24.0,0.0,2.0,
+delayedSlide,1920,13,clean,false,30,20,19,24.0,0.0,1.0,
+delayedSlide,1920,14,verticalDown,false,31,20,4,24.0,-2.0,3.0,Vertical shift
+delayedSlide,1920,15,clean,true,34,20,19,24.0,0.0,1.0,
+delayedSlide,1920,16,clean,false,34,22,20,24.0,0.0,1.0,
+delayedSlide,1920,17,clean,false,34,22,22,24.0,0.0,1.0,
+delayedSlide,1920,18,clean,false,34,24,23,24.0,0.0,1.0,
+delayedSlide,1920,19,outsideSearch,false,34,2,0,24.5,-3.0,3.0,Sparse evidence
+delayedSlide,1920,20,clean,false,36,28,26,24.0,0.0,1.0,
+delayedSlide,1920,21,clean,false,32,24,24,25.0,0.0,1.0,
+delayedSlide,1920,22,clean,false,31,19,19,24.0,0.0,1.0,
+delayedSlide,1920,23,missingRight,false,34,0,0,,,,No mutual matches
+delayedSlide,1920,24,clean,false,34,27,25,24.0,0.0,1.0,
+delayedSlide,1920,25,clean,false,32,21,21,24.0,0.0,0.0,
+delayedSlide,1920,26,clean,false,28,23,21,24.0,0.0,2.0,
+delayedSlide,1920,27,flat,false,0,0,0,,,,No textured samples
+delayedSlide,1920,28,clean,false,26,16,16,24.0,0.0,1.0,
+delayedSlide,1920,29,clean,false,30,22,22,24.0,0.0,1.0,
+delayedSlide,1920,30,clean,true,35,26,25,23.5,0.0,1.0,
+delayedSlide,1920,31,clean,false,33,23,23,23.0,0.0,1.0,
+delayedSlide,1920,32,swapped,false,33,20,0,-23.5,0.0,1.0,Negative disparity
+delayedSlide,1920,33,clean,false,33,17,17,24.0,0.0,1.0,
+delayedSlide,1920,34,clean,false,36,20,19,24.0,0.0,1.0,
+delayedSlide,1920,35,clean,false,36,21,20,24.0,0.0,1.0,
+delayedSlide,1920,36,duplicate,false,29,29,0,0.0,0.0,0.0,Near-zero disparity
+delayedSlide,1920,37,clean,false,31,19,18,23.0,0.0,1.0,
+delayedSlide,1920,38,clean,false,33,26,26,23.0,0.0,1.0,
+delayedSlide,1920,39,clean,false,29,19,19,23.0,0.0,1.0,
+delayedSlide,1920,40,verticalUp,false,31,20,0,23.0,2.0,3.0,Vertical shift
+delayedSlide,1920,41,clean,false,34,19,19,23.0,0.0,1.0,
+delayedSlide,1920,42,clean,false,36,21,20,22.0,0.0,0.0,
+delayedSlide,1920,43,clean,false,31,16,16,23.0,0.0,1.0,
+delayedSlide,1920,44,verticalDown,false,34,13,2,22.0,-2.0,3.0,Vertical shift
+delayedSlide,1920,45,clean,true,39,26,25,23.0,0.0,1.0,
+delayedSlide,1920,46,clean,false,38,27,25,22.0,0.0,2.0,
+delayedSlide,1920,47,clean,false,40,22,20,22.0,0.0,2.0,
+delayedSlide,1920,48,clean,false,41,24,23,22.0,0.0,1.0,
+delayedSlide,1920,49,outsideSearch,false,43,2,0,6.5,-2.0,3.0,Sparse evidence
+delayedSlide,1920,50,clean,false,41,26,26,22.0,0.0,1.0,
+delayedSlide,1920,51,clean,false,39,29,29,22.0,0.0,1.0,
+delayedSlide,1920,52,clean,false,46,30,30,22.0,0.0,1.0,
+delayedSlide,1920,53,missingRight,false,47,0,0,,,,No mutual matches
+delayedSlide,1920,54,clean,false,42,28,28,22.0,0.0,1.0,
+delayedSlide,1920,55,clean,false,43,30,29,22.0,0.0,1.0,
+delayedSlide,1920,56,clean,false,47,33,32,22.0,0.0,1.0,
+delayedSlide,1920,57,flat,false,0,0,0,,,,No textured samples
+delayedSlide,1920,58,clean,false,47,24,23,21.0,0.0,1.0,
+delayedSlide,1920,59,clean,false,48,35,33,21.0,0.0,1.0,
+delayedSlide,1920,60,clean,true,47,32,29,21.0,0.0,2.0,
+delayedSlide,1920,61,clean,false,53,37,37,21.0,0.0,1.0,
+delayedSlide,1920,62,swapped,false,51,28,0,-21.0,0.0,0.0,Negative disparity
+delayedSlide,1920,63,clean,false,51,32,31,21.0,0.0,1.0,
+delayedSlide,1920,64,clean,false,44,30,28,21.0,0.0,1.0,
+delayedSlide,1920,65,clean,false,50,29,28,21.0,0.0,1.0,
+delayedSlide,1920,66,duplicate,false,46,46,0,0.0,0.0,0.0,Near-zero disparity
+delayedSlide,1920,67,clean,false,48,26,26,21.0,0.0,1.0,
+delayedSlide,1920,68,clean,false,46,29,28,21.0,0.0,1.0,
+delayedSlide,1920,69,clean,false,49,30,30,21.0,0.0,1.0,
+delayedSlide,1920,70,verticalUp,false,48,28,2,21.0,2.0,3.0,Vertical shift
+delayedSlide,1920,71,clean,false,46,26,26,21.0,0.0,1.0,
+delayedSlide,1920,72,clean,false,46,30,29,21.0,0.0,1.0,
+delayedSlide,1920,73,clean,false,45,24,23,21.0,0.0,1.0,
+delayedSlide,1920,74,verticalDown,false,48,29,3,21.0,-2.0,3.0,Vertical shift
+delayedSlide,1920,75,clean,true,46,26,25,21.0,0.0,1.0,
+delayedSlide,1920,76,clean,false,45,24,23,21.0,0.0,1.0,
+delayedSlide,1920,77,clean,false,44,23,22,21.0,0.0,1.0,
+delayedSlide,1920,78,clean,false,44,23,21,21.0,0.0,1.0,
+delayedSlide,1920,79,outsideSearch,false,42,1,0,-17.0,0.0,0.0,Sparse evidence
+delayedSlide,1920,80,clean,false,42,24,23,21.0,0.0,1.0,
+delayedSlide,1920,81,clean,false,45,28,27,21.0,0.0,1.0,
+delayedSlide,1920,82,clean,false,45,23,22,21.0,0.0,1.0,
+delayedSlide,1920,83,missingRight,false,46,0,0,,,,No mutual matches
+delayedSlide,1920,84,clean,false,47,28,27,21.0,0.0,1.0,
+delayedSlide,1920,85,clean,false,48,29,28,21.0,0.0,1.0,
+delayedSlide,1920,86,clean,false,45,26,25,21.0,0.0,1.0,
+delayedSlide,1920,87,flat,false,0,0,0,,,,No textured samples
+delayedSlide,1920,88,clean,false,47,29,28,21.0,0.0,1.0,
+delayedSlide,1920,89,clean,false,50,28,27,21.0,0.0,1.0,
+delayedSlide,1920,90,clean,true,48,24,24,21.0,0.0,1.0,
+delayedSlide,1920,91,clean,false,47,22,22,21.0,0.0,1.0,
+delayedSlide,1920,92,swapped,false,54,29,0,-21.0,0.0,1.0,Negative disparity
+delayedSlide,1920,93,clean,false,47,24,23,21.0,0.0,1.0,
+delayedSlide,1920,94,clean,false,46,26,25,21.0,0.0,1.0,
+delayedSlide,1920,95,clean,false,48,28,27,21.0,0.0,1.0,
+delayedSlide,1920,96,duplicate,false,48,48,0,0.0,0.0,0.0,Near-zero disparity
+delayedSlide,1920,97,clean,false,48,27,27,21.0,0.0,1.0,
+delayedSlide,1920,98,clean,false,47,24,24,21.0,0.0,1.0,
+delayedSlide,1920,99,clean,false,48,23,23,21.0,0.0,1.0,
+delayedSlide,1920,100,verticalUp,false,45,20,2,21.0,2.0,3.0,Vertical shift
+delayedSlide,1920,101,clean,false,46,24,24,21.0,0.0,1.0,
+delayedSlide,1920,102,clean,false,48,24,24,21.0,0.0,1.0,
+delayedSlide,1920,103,clean,false,48,25,25,21.0,0.0,1.0,
+delayedSlide,1920,104,verticalDown,false,46,23,4,21.0,-2.0,3.0,Vertical shift
+delayedSlide,1920,105,clean,true,48,26,25,21.0,0.0,1.0,
+delayedSlide,1920,106,clean,false,47,25,24,21.0,0.0,1.0,
+delayedSlide,1920,107,clean,false,45,25,25,21.0,0.0,1.0,
+delayedSlide,1920,108,clean,false,44,23,23,21.0,0.0,1.0,
+delayedSlide,1920,109,outsideSearch,false,45,2,0,2.5,-1.5,3.0,Sparse evidence
+delayedSlide,1920,110,clean,false,44,25,24,21.0,0.0,1.0,
+delayedSlide,1920,111,clean,false,46,28,26,21.0,0.0,1.0,
+delayedSlide,1920,112,clean,false,45,26,25,21.0,0.0,1.0,
+delayedSlide,1920,113,missingRight,false,43,0,0,,,,No mutual matches
+delayedSlide,1920,114,clean,false,43,23,22,21.0,0.0,1.0,
+delayedSlide,1920,115,clean,false,44,25,24,21.0,0.0,1.0,
+delayedSlide,1920,116,clean,false,47,23,22,21.0,0.0,1.0,
+delayedSlide,1920,117,flat,false,0,0,0,,,,No textured samples
+delayedSlide,1920,118,clean,false,43,27,23,21.0,0.0,2.0,
+delayedSlide,1920,119,clean,false,50,29,27,21.0,0.0,2.0,
+delayedSlide,1920,120,clean,true,42,25,23,22.0,0.0,1.0,
+delayedSlide,1920,121,clean,false,37,26,26,22.0,0.0,1.0,
+delayedSlide,1920,122,swapped,false,44,25,0,-22.0,0.0,1.0,Negative disparity
+delayedSlide,1920,123,clean,false,48,34,34,22.0,0.0,1.0,
+delayedSlide,1920,124,clean,false,36,26,26,22.0,0.0,1.0,
+delayedSlide,1920,125,clean,false,42,27,27,22.0,0.0,1.0,
+delayedSlide,1920,126,duplicate,false,42,42,0,0.0,0.0,0.0,Near-zero disparity
+delayedSlide,1920,127,clean,false,40,26,23,22.0,0.0,2.0,
+delayedSlide,1920,128,clean,false,38,27,26,22.0,0.0,1.0,
+delayedSlide,1920,129,clean,false,37,27,26,22.0,0.0,1.0,
+delayedSlide,1920,130,verticalUp,false,37,20,2,22.5,2.0,3.0,Vertical shift
+delayedSlide,1920,131,clean,false,38,27,27,22.0,0.0,1.0,
+delayedSlide,1920,132,clean,false,32,21,21,22.0,0.0,1.0,
+delayedSlide,1920,133,clean,false,36,21,21,23.0,0.0,1.0,
+delayedSlide,1920,134,verticalDown,false,38,23,3,23.0,-2.0,3.0,Vertical shift
+delayedSlide,1920,135,clean,true,40,27,27,23.0,0.0,1.0,
+delayedSlide,1920,136,clean,false,34,18,18,23.0,0.0,1.0,
+delayedSlide,1920,137,clean,false,32,20,20,23.0,0.0,1.0,
+delayedSlide,1920,138,clean,false,32,22,21,23.0,0.0,1.0,
+delayedSlide,1920,139,outsideSearch,false,31,1,0,1.0,-2.0,2.0,Sparse evidence
+delayedSlide,1920,140,clean,false,28,18,17,23.0,0.0,3.0,
+delayedSlide,1920,141,clean,false,35,25,23,23.0,0.0,2.0,
+delayedSlide,1920,142,clean,false,35,20,20,24.0,0.0,1.0,
+delayedSlide,1920,143,missingRight,false,36,0,0,,,,No mutual matches
+delayedSlide,1920,144,clean,false,39,26,24,24.0,0.0,2.0,
+delayedSlide,1920,145,clean,false,37,26,26,24.0,0.0,1.0,
+delayedSlide,1920,146,clean,false,35,27,27,24.0,0.0,1.0,
+delayedSlide,1920,147,flat,false,0,0,0,,,,No textured samples
+delayedSlide,1920,148,clean,false,28,19,19,24.0,0.0,1.0,
+delayedSlide,1920,149,clean,false,28,22,21,24.0,0.0,1.0,
+delayedSlide,1920,150,clean,true,26,19,19,24.0,0.0,1.0,
+delayedSlide,1920,151,clean,false,33,24,24,24.0,0.0,1.0,
+delayedSlide,1920,152,swapped,false,27,19,0,-25.0,0.0,1.0,Negative disparity
+delayedSlide,1920,153,clean,false,34,23,23,24.0,0.0,1.0,
+delayedSlide,1920,154,clean,false,33,20,20,24.0,0.0,1.0,
+delayedSlide,1920,155,clean,false,31,18,17,24.0,0.0,2.0,
+delayedSlide,1920,156,duplicate,false,31,31,0,0.0,0.0,0.0,Near-zero disparity
+delayedSlide,1920,157,clean,false,31,17,17,24.0,0.0,1.0,
+delayedSlide,1920,158,clean,false,32,20,20,24.0,0.0,1.0,
+delayedSlide,1920,159,clean,false,31,20,20,24.0,0.0,1.0,
+delayedSlide,1920,160,verticalUp,false,31,18,1,24.0,2.0,3.0,Vertical shift
+delayedSlide,1920,161,clean,false,35,19,18,24.0,0.0,2.0,
+delayedSlide,1920,162,clean,false,33,20,19,24.0,0.0,1.0,
+delayedSlide,1920,163,clean,false,32,18,17,24.0,0.0,2.0,
+delayedSlide,1920,164,verticalDown,false,32,20,4,25.0,-2.0,2.0,Vertical shift
+delayedSlide,1920,165,clean,true,34,23,22,24.0,0.0,1.0,
+delayedSlide,1920,166,clean,false,35,21,20,25.0,0.0,1.0,
+delayedSlide,1920,167,clean,false,33,22,21,24.5,0.0,1.0,
+delayedSlide,1920,168,clean,false,36,24,23,24.5,0.0,1.0,
+delayedSlide,1920,169,outsideSearch,false,33,3,0,24.0,-3.0,3.0,Sparse evidence
+delayedSlide,1920,170,clean,false,31,23,22,24.0,0.0,1.0,
+delayedSlide,1920,171,clean,false,32,24,23,24.5,0.0,1.0,
+delayedSlide,1920,172,clean,false,34,25,24,24.0,0.0,1.0,
+delayedSlide,1920,173,missingRight,false,33,0,0,,,,No mutual matches
+delayedSlide,1920,174,clean,false,33,24,23,24.0,0.0,1.0,
+delayedSlide,1920,175,clean,false,34,25,24,24.0,0.0,1.0,
+delayedSlide,1920,176,clean,false,33,24,23,24.5,0.0,1.0,
+delayedSlide,1920,177,flat,false,0,0,0,,,,No textured samples
+delayedSlide,1920,178,clean,false,36,28,27,25.0,0.0,1.0,
+delayedSlide,1920,179,clean,false,33,24,23,24.5,0.0,1.0,
