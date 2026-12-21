@@ -57,7 +57,10 @@ private enum WatchCheck {
         host.orderBack(nil)
         defer { host.close() }
         let page = media.appendingPathComponent("Watch.html")
-        guard try page.checkResourceIsReachable() else { throw CocoaError(.fileNoSuchFile) }
+        for url in [page, media.appendingPathComponent("Frame-43.html"),
+                    media.appendingPathComponent("Trace-Inspector.html")] {
+            guard try url.checkResourceIsReachable() else { throw CocoaError(.fileNoSuchFile) }
+        }
         web.loadFileURL(page, allowingReadAccessTo: media)
         while web.url == nil || web.isLoading { try await Task.sleep(for: .milliseconds(25)) }
         let result = try await web.callAsyncJavaScript(exercise, arguments: ["mode": mode], contentWorld: .page)
@@ -213,6 +216,8 @@ private enum WatchCheck {
     await jump(byID('previous'), 0);
     const tickLink = document.querySelector('a[href="Frame-43.html"]');
     assert(tickLink && tickLink.textContent.includes('One tick'), 'offline comparison link');
+    const traceLink = document.querySelector('a[href="Trace-Inspector.html"]');
+    assert(traceLink && traceLink.textContent.includes('Trace inspector'), 'offline replay link');
     // Each short film has a one-frame poster followed by 30 frames per second.
     for (const [name, correct, seconds] of [['challenge', 0, 24], ['motion', 1, 60]]) {
         const end = 1 + seconds * 30;

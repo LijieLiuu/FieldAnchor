@@ -1,0 +1,330 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>FieldAnchor · Trace inspector</title>
+<style>
+:root{color-scheme:dark;--ink:#f1f6f8;--dim:#abc0cf;--sub:#92a8bc;--edge:#304250;--card:#121d28;--mint:#71edce;--amber:#ffd08e;--blue:#b5bcff;font:16px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;background:#0a111b;color:var(--ink);font-variant-numeric:tabular-nums}
+*{box-sizing:border-box}
+body,h1,h2,p{margin:0}
+body{min-height:100vh;background:radial-gradient(ellipse at 16% 0%,#15343d60,transparent 58%)}
+main{max-width:1176px;margin:auto;padding:clamp(16px,3.4vh,38px) 28px 15px}
+button{cursor:pointer;color:inherit;background:none;border:none;font:inherit;padding:0;border-radius:9px;min-height:40px;font-weight:550}
+button:hover:not([aria-disabled=true]){background:#273b4b}
+button[aria-disabled=true]{opacity:.5;cursor:default}
+:focus-visible{outline:3px solid #fff;outline-offset:3px}
+.row,.brand,.groups,.nav,.transport{display:flex;align-items:center;gap:12px}
+.row,.nav{justify-content:space-between}
+.brand{gap:10px;font-size:18px;letter-spacing:-.025em}
+.brand svg{width:30px;color:var(--mint)}
+.brand span{color:var(--dim);border-left:1px solid var(--edge);padding-left:12px}
+.small,footer,.tag,.precision{font-size:14px;color:var(--dim)}
+.nav{margin-top:20px}
+.groups{gap:4px;background:#0a131e;border:1px solid var(--edge);border-radius:13px;padding:4px}
+.groups button{white-space:nowrap;padding:0 15px}
+.groups button[aria-pressed=true]{color:var(--mint);background:#19413f;box-shadow:inset 0 0 0 1px #29605d}
+.room{font-size:14px;color:var(--dim);margin-right:.6em;font-weight:450}
+[aria-pressed=true] .room{color:inherit}
+#inputs button{padding:0 14px;font-size:15px}
+#inputs button[aria-pressed=true]{color:var(--ink);background:#2b3f53;box-shadow:none}
+.intro{margin:23px 0 20px}
+h1{font-size:clamp(27px,3vw,38px);line-height:1.14;letter-spacing:-.038em;font-weight:670;text-wrap:balance}
+h1 span{color:var(--mint)}
+.intro p{margin-top:7px;color:#c1d2de;font-size:17px;text-wrap:pretty}
+.panels{display:grid;grid-template-columns:minmax(0,1.55fr) minmax(355px,1fr);gap:14px}
+section{background:linear-gradient(130deg,#172633,#101923 95%);border:1px solid var(--edge);border-radius:18px;padding:18px 20px;min-width:0}
+h2{font-size:18px;font-weight:620;letter-spacing:-.015em}
+#value{font-size:26px;letter-spacing:-.035em;font-weight:630;color:var(--mint)}
+#value span{font-size:16px;letter-spacing:0}
+#scale{display:grid;grid-template-columns:auto minmax(0,1fr);margin:16px 0 8px;gap:10px}
+#axis{display:flex;flex-direction:column;justify-content:space-between;height:100%;text-align:right;font-size:13px;line-height:1;color:var(--dim)}
+#axis span:first-child{transform:translateY(-50%)}
+#axis span:last-child{transform:translateY(50%)}
+#plot{display:flex;gap:1px;position:relative;height:clamp(95px,15vh,160px);cursor:pointer;border-radius:4px;touch-action:pan-y;background:linear-gradient(to bottom,var(--edge) 1px,transparent 1px,transparent 49.5%,var(--edge) 49.5%,var(--edge) 50%,transparent 50%,transparent calc(100% - 1px),#496170 calc(100% - 1px))}
+.mark,.gap{display:flex;position:relative;align-items:flex-end;justify-content:center;flex:1 1 0;min-width:0;border-radius:5px 5px 0 0}
+.mark:hover{background:#c2f3ff18}
+.mark.selected{background:#6ee5d51b;box-shadow:0 0 0 1px var(--mint)}
+.stick{width:53%;max-width:24px;min-height:1px;background:#688d9f;border-radius:4px 4px 0 0;pointer-events:none}
+.selected .stick{background:var(--mint)}
+.mark.tie .stick{width:37%;border-radius:3px 3px 0 0;background:#61baa8}
+.mark.tie.selected .stick{background:var(--mint)}
+.mark.tie .decimal{background:#868ecc}
+.mark.tie.selected .decimal{background:var(--blue)}
+.mark.fallback .stick{background:var(--amber)}
+.mark.missing{font-size:20px;font-weight:600;line-height:1.2;color:var(--amber);align-items:center}
+.mark.missing.selected{box-shadow:0 0 0 1px var(--amber)}
+.mark.target:after{content:"";position:absolute;bottom:-9px;border-right:5px solid transparent;border-left:5px solid transparent;border-bottom:5px solid var(--mint)}
+.gap{flex:1.35 1 0;cursor:default;align-items:center;color:var(--dim);background:repeating-linear-gradient(124deg,#101b26,#101b26 6px,#3d5061 6px,#3d5061 8px);border-radius:0}
+.gap b{background:#101b26;padding:4px 1px;font-size:12px}
+.key{font-size:14px;color:var(--dim);text-align:center;margin-top:13px;line-height:1.3}
+.key span,.tag[data-kind=temporary],.tag[data-kind=fallback],.tag[data-kind=missing],.warning{color:var(--amber)}
+.key i,.accent{color:var(--mint);font-style:normal}
+.key em,.other{font-style:normal;color:var(--blue)}
+.transport{justify-content:space-between;border-top:1px solid var(--edge);margin-top:14px;padding-top:12px;gap:8px}
+.transport button{padding:0 10px;font-size:15px;color:#d3e4f0}
+.transport button.navkey{width:42px;height:42px;padding:0;border:1px solid #425e71;background:#1d3040}
+.transport button.navkey:hover{background:#294358}
+.navkey svg{width:21px;display:block;margin:auto}
+.transport .row{gap:8px}
+#clock{font-size:18px;font-weight:580;letter-spacing:-.01em;min-width:130px;text-align:center}
+#step{font-size:14px;color:var(--dim)}
+#return{background:#203343;color:var(--mint);min-width:80px}
+.tag{white-space:nowrap;font-weight:550;font-size:14px}
+table{border-collapse:collapse;width:100%;line-height:1.35}
+th,td{text-align:right;font-size:16px;font-weight:480}
+th:first-child,td:first-child{text-align:left}
+tr:not(:first-child)>*,tbody tr:first-child>*{border-top:1px solid #324553}
+#errors{margin-top:13px}
+#errors td,#errors th{padding:9px 0}
+thead th,#errors thead th{color:var(--dim);font-size:14px;font-weight:450;vertical-align:bottom}
+#errors thead th{padding:0 0 7px}
+#errors tbody tr:first-child>*{font-weight:630;color:var(--mint)}
+#errors tbody tr:first-child td:nth-child(3){color:var(--blue)}
+#errors td{font-weight:540}
+#note{margin-top:10px;font-size:15px;color:var(--dim);text-wrap:pretty}
+#sources{margin-top:14px;padding-top:15px;padding-bottom:12px}
+#sources .row{margin-bottom:7px}
+#sources td,#sources tbody th{padding:7px 0}
+#sources thead th{padding:0 0 5px}
+#sources td:last-child{color:var(--mint);font-weight:570}
+#sources td{width:23.5%}
+.mobileUnit{display:none}
+.mark.fallback:before{content:"◆";position:absolute;font-size:13px;color:var(--amber);top:-17px}
+footer{display:flex;justify-content:space-between;gap:12px;padding:13px 3px 0;line-height:1.35}
+#precision{max-width:75%}
+#precision summary{cursor:pointer}
+#precision p{max-width:82ch;margin-top:9px;line-height:1.5}
+#precision summary:hover .accent{text-decoration:underline}
+.sr{position:absolute;clip:rect(0 0 0 0);clip-path:inset(50%);width:1px;height:1px;overflow:hidden;white-space:nowrap}
+@media(min-width:950px) and (max-height:790px){
+ main{padding-top:14px}.nav{margin-top:12px}.intro{margin:15px 0}.intro p{margin-top:5px;font-size:16px}h1{font-size:32px}
+ section{padding:14px 17px}.panels{gap:12px}#sources{margin-top:12px;padding-top:12px;padding-bottom:8px}
+ #plot{height:96px}#scale{margin-top:12px}#errors td,#errors th{padding:7px 0}#errors{margin-top:11px}
+ #sources td,#sources tbody th{padding:5px 0}#sources .row{margin-bottom:5px}.transport{margin-top:11px;padding-top:10px}
+ footer{padding-top:10px}
+}
+@media(max-width:990px){
+ main{padding-inline:18px}.groups button{padding:0 9px}.nav{gap:8px}.room{font-size:13px}
+ .panels{grid-template-columns:minmax(0,1.3fr) minmax(324px,1fr)}
+ section{padding:15px 14px}.opticalLabel,#step{display:none}
+ .nav{flex-wrap:wrap}.transport button{min-width:0}
+}
+@media(max-width:800px){
+ .panels{grid-template-columns:1fr}.nav{justify-content:center;gap:10px;margin-top:14px}
+ #cases{width:100%}#cases button{flex:1 1 0;white-space:normal}
+ .opticalLabel,#step{display:block}
+ .room{display:block;margin:2px 0 0}.groups button{font-size:15px;padding:3px 7px}
+ .brand{font-size:16px}.intro{margin:16px 0}.intro p{font-size:16px}
+ .tag{white-space:normal;text-align:right}footer{display:block}#precision{max-width:none}
+ #keys{display:none}.precision{font-size:14px}h2{font-size:17px}
+ #sources .row{align-items:flex-start;flex-direction:column;gap:2px}#sources td{width:auto}
+}
+@media(max-width:600px){
+ .mobileUnit{display:inline}
+ main{padding:14px 12px}header.row{display:block}header .small{margin-top:4px}
+ #step{display:none}#inputs button{min-height:36px}#inputs{padding:2px}
+ #cases button{padding:5px 0;font-size:14px;letter-spacing:-.02em}
+ .transport .row{gap:5px}#clock{font-size:16px;min-width:116px}#return{min-width:0}
+ #value{font-size:23px}.chart h2{max-width:58%}#plot{height:108px}#scale{gap:7px}
+ #sources thead{position:absolute;clip:rect(0 0 0 0);clip-path:inset(50%);width:1px;height:1px;overflow:hidden;white-space:nowrap}#sources table,#sources tbody{display:block}
+ #sources tbody tr{display:grid;grid-template-columns:1fr 1.2fr;align-items:baseline;padding:9px 0;gap:4px 9px;border-top:1px solid var(--edge)}
+ #sources tbody tr>*{border:0;padding:0}
+ #sources tbody th{font-size:15px;font-weight:600}
+ #sources td{font-size:15px}
+ #sources td:nth-child(2){grid-area:2/1;text-align:left}
+ #sources td:nth-child(3){grid-area:2/2}
+ #sources td::before{content:attr(data-label);display:block;color:var(--dim);font-size:14px}
+ #sources td:last-child::before{display:inline}
+ #sources td:last-child{grid-area:1/2}
+ #errors th,#errors td{font-size:15px}.gap b{display:none}.tag{font-size:13px}
+}
+@media(max-width:370px){
+ main{padding-inline:8px}.brand{gap:7px}.transport .row{gap:3px}#clock{min-width:107px;font-size:15px}
+ .transport button.navkey{width:37px}#return{font-size:14px;padding-inline:7px}#cases button{font-size:13px}
+ section{padding-inline:11px}.tag{max-width:42%}#errors th{width:45%}
+}
+</style>
+</head>
+<body><main>
+<header class="row">
+ <div class="brand"><svg viewBox="0 0 32 32" fill="none" aria-hidden="true"><path d="M3 12V6a3 3 0 0 1 3-3h6m8 0h6a3 3 0 0 1 3 3v6m0 8v6a3 3 0 0 1-3 3h-6m-8 0H6a3 3 0 0 1-3-3v-6" stroke="currentColor" stroke-width="2.3"/><path d="M9 18h3l3-8 3 12 3-7h3" stroke="currentColor" stroke-width="2.1" stroke-linejoin="round"/></svg><b>FieldAnchor</b><span>Trace inspector</span></div>
+ <p class="small">TUM VI &nbsp;·&nbsp; Offline replay with simulated delays</p>
+</header>
+<div class="nav">
+ <div id="cases" class="groups" role="group" aria-label="Recorded cases">
+  <button id="room4" aria-pressed="true"><span class="room">Room 4</span>Peak error</button>
+  <button id="room6" aria-pressed="false"><span class="room">Room 6</span>Reacquisition</button>
+  <button id="room5" aria-pressed="false"><span class="room">Room 5</span>Clock tie</button>
+ </div>
+ <div class="row"><span class="small opticalLabel">Optical input</span><div id="inputs" class="groups" role="group" aria-label="Optical input">
+  <button id="clean" aria-pressed="true">Clean</button><button id="noisy" aria-pressed="false">Noisy</button>
+ </div></div>
+</div>
+<div class="intro"><h1 id="title"></h1><p id="story"></p></div>
+<div class="panels">
+ <section class="chart" aria-labelledby="metric">
+  <div class="row"><h2 id="metric">Kalman error with specific force</h2><div id="value"></div></div>
+  <div id="scale"><div id="axis" aria-hidden="true"></div><div id="plot" role="slider" tabindex="0" aria-label="Recorded query" aria-describedby="key" aria-valuemin="1"></div></div>
+  <p id="key" class="key"></p>
+  <div class="transport">
+   <div class="row">
+    <button id="prev" class="navkey" aria-label="Previous query" title="Previous query (left arrow)"><svg aria-hidden="true" viewBox="0 0 20 20"><path d="m13 4-6 6 6 6" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+    <span id="clock"></span>
+    <button id="next" class="navkey" aria-label="Next query" title="Next query (right arrow)"><svg aria-hidden="true" viewBox="0 0 20 20"><path d="m7 4 6 6-6 6" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+   </div>
+   <span id="step"></span><button id="return" title="Return to the marked query">Focus</button>
+  </div>
+ </section>
+ <section aria-labelledby="compare"><div class="row"><h2 id="compare">Point error</h2><span class="tag" id="tag"></span></div>
+  <table id="errors" aria-label="Point error by estimator in millimeters"></table>
+  <p id="note"></p>
+ </section>
+</div>
+<section id="sources" aria-labelledby="arrivals">
+ <div class="row"><h2 id="arrivals">Latest available samples</h2><div id="delays" class="precision"></div></div>
+ <table aria-label="Last eligible samples, relative times in seconds and ages in milliseconds">
+  <thead><tr><th scope="col">Input</th><th scope="col">Sample time · s</th><th scope="col">Arrival · s</th><th scope="col">Age at query · ms</th></tr></thead>
+  <tbody id="samples"></tbody>
+ </table>
+</section>
+<footer>
+ <details id="precision">
+  <summary><span id="context"></span> &nbsp; <span class="accent">Method</span></summary>
+  <p>Each error is the distance between the estimated and reference locations of a virtual point 81 mm along local +Y. A tall bar means greater error. Bar spacing follows sample order, including across uneven intervals.</p>
+  <p>The TUM VI rig provides optical poses and a body IMU. This replay simulates delivery. The noisy version adds seeded optical noise, 2 mm per axis and 0.25° per rotation-vector component. Both inputs use the same timing. Both Kalman models use the gyroscope. Only the first uses specific force. The chart follows that model. Each step selects one recorded query, regardless of elapsed time.</p>
+  <p>A striped interval separates distant queries. A cross marks a recorded query where the visibility mask was zero and no error could be scored. A temporary estimate still has a score. A diamond marks a switch to the adaptive estimate.</p>
+  <p>All times are relative. Sample age is the query time minus the capture time. The table shows whole microseconds. At the clock tie, the decimal timestamp resolves the fraction lost on the grid. Under decimal eligibility, the table still reports ages on the microsecond integration clock.</p>
+  <p>Data from Schubert et al., The TUM VI Benchmark for Evaluating Visual-Inertial Odometry, IROS 2018. Three selected windows from rooms 4–6. See FUSION_TRACE.md for the protocol and full counts.</p>
+ </details>
+ <p id="keys">← → Step &nbsp; · &nbsp; Home / End on chart</p>
+</footer>
+<p class="sr" id="announce" role="status" aria-atomic="true"></p>
+<noscript>Enable JavaScript to inspect the stored observations. No network access is required.</noscript>
+</main>
+<script type="application/json" id="evidence">{"poseDelay":40000,"imuDelay":5000,"lateNS":200,"cases":[{"room":4,"focus":8,"rows":[{"t":45133333,"p":45091666,"a":45131666,"i":45126254,"s":"scored","e":[[10.719870945911289,9.211049440107894,15.493908705389526,12.609126541655199],[11.458333879291226,10.335445868564982,20.877568300544066,28.465468970460105]]},{"t":45141666,"p":45100000,"a":45140000,"i":45136284,"s":"scored","e":[[2.714520408916529,2.8215416394472546,5.860500752035099,56.87767661302262],[2.3163204561092674,2.685788777837214,8.121100477650124,59.49045163236695]]},{"t":45150000,"p":45108333,"a":45148333,"i":45141301,"s":"scored","e":[[10.53653526321337,8.12721026664457,12.032524274669319,42.69846944230623],[10.227875618366836,8.75204451201922,12.307296837996358,41.22487737021116]]},{"t":45158333,"p":45116666,"a":45156666,"i":45151332,"s":"scored","e":[[10.80837480071317,8.583971920857836,10.698506604225324,7.11970946113632],[11.23584488287512,9.63719517554211,10.92726134333812,27.373067850855577]]},{"t":45166667,"p":45125000,"a":45165000,"i":45161364,"s":"scored","e":[[10.42145929538882,7.545386443505567,6.631241935487361,55.45601200846529],[10.542644282207132,8.34972343874944,6.318874225105455,70.23907953111029]]},{"t":45175000,"p":45133333,"a":45173333,"i":45166379,"s":"scored","e":[[8.526050571654249,5.356032295511491,2.0970768223456506,13.198861437687588],[8.295678477050702,6.6063673871653705,1.8582273383904142,34.724339773289024]]},{"t":45183333,"p":45141666,"a":45181666,"i":45176410,"s":"scored","e":[[7.889762837421668,5.456719331964146,1.9027217945090962,43.04058036833211],[8.056199267093804,7.329248971686504,2.813784722669019,42.282812249082966]]},{"t":45666667,"p":45183333,"a":45223333,"i":45657909,"s":"temporary","e":[[41.72822770524924,76.34498311803304,187.17365524744073,102.86568200046653],[54.35820046177863,79.04274836175448,184.27665421489974,242.4958814130123]]},{"t":45700000,"p":45183333,"a":45223333,"i":45693018,"s":"temporary","e":[[42.970675487782295,83.94134852138525,202.41266816256095,110.96115085537669],[56.32592948130801,86.76073495129253,199.4830653649511,261.6535090263317]]},{"t":45733333,"p":45666667,"a":45706667,"i":45728128,"s":"scored","e":[[2.9084756596176873,6.047045738535163,29.495118856721767,6.560078309441166],[1.9253382129017398,7.9901833570677345,28.6188904119195,7.859313750802899]]},{"t":45741666,"p":45700000,"a":45740000,"i":45733143,"s":"scored","e":[[0.8874046345411143,6.332486111809715,29.101135807481707,4.161681607598877],[2.740999416000328,7.809178666842777,29.07921740616754,5.769158583718473]]},{"t":45775000,"p":45733333,"a":45773333,"i":45768251,"s":"scored","e":[[0.5957368383218473,5.070522668110384,9.469201867120935,1.8073189481195695],[2.5124234410428774,4.665064887357048,12.478269883015324,8.980000955739234]]},{"t":45833333,"p":45775000,"a":45815000,"i":45823424,"s":"scored","e":[[0.5260086859726476,4.4540881304350375,3.6562676740914077,3.0261742467384862],[4.371716369254673,3.927354004420691,5.609216264443593,12.79721361802268]]},{"t":45841666,"p":45775000,"a":45815000,"i":45833455,"s":"scored","e":[[10.205852822632679,7.262141297136337,7.9095413405797546,7.199983643162685],[14.346237030724478,11.210045335600366,13.676804050010354,13.535439757454416]]},{"t":45850000,"p":45775000,"a":45815000,"i":45843486,"s":"scored","e":[[1.3395974605833285,6.173681777278657,2.4012744650457734,4.765396385266411],[4.654039924416595,4.960360458306282,8.664173121909656,16.513581915506816]]}]},{"room":6,"focus":8,"rows":[{"t":39450000,"p":39408333,"a":39448333,"i":39443501,"s":"scored","e":[[0.37879112812932525,3.8363663853071794,2.5367774099383538,0.6512642098741005],[1.917245517635374,5.138390856363746,3.4802723959122637,37.75810082810298]]},{"t":39458333,"p":39416667,"a":39456667,"i":39448516,"s":"scored","e":[[0.4361897034997263,4.091656088171464,2.5794418411402016,1.0990561032436506],[2.604228206664257,5.4853804945379645,3.613499405856297,35.18892074887082]]},{"t":39466666,"p":39425000,"a":39465000,"i":39458546,"s":"scored","e":[[0.43900754770956946,4.326344468647922,2.61109189480497,0.6704371944498062],[1.9782903264884548,5.066981229023551,3.142385027079606,38.27919863169883]]},{"t":42616667,"p":39466666,"a":39506666,"i":42608311,"s":"missing","e":[[null,null,null,null],[null,null,null,null]]},{"t":42625000,"p":39466666,"a":39506666,"i":42618343,"s":"missing","e":[[null,null,null,null],[null,null,null,null]]},{"t":42633333,"p":39466666,"a":39506666,"i":42623359,"s":"missing","e":[[null,null,null,null],[null,null,null,null]]},{"t":42641666,"p":39466666,"a":39506666,"i":42633390,"s":"missing","e":[[null,null,null,null],[null,null,null,null]]},{"t":42650000,"p":39466666,"a":39506666,"i":42643421,"s":"missing","e":[[null,null,null,null],[null,null,null,null]]},{"t":42658333,"p":42616667,"a":42656667,"i":42648436,"s":"fallback","e":[[25.99070844531722,25.99070844531722,25.99070844531722,24.081727165654467],[26.264078258164446,26.264078258164446,26.264078258164446,28.133252591254674]]},{"t":42666667,"p":42625000,"a":42665000,"i":42658466,"s":"scored","e":[[2.98162748327625,3.5629511652103627,31.084712523692467,0.8058558999896567],[42.43028150798611,41.63124603338606,31.28257920008517,49.565501108709995]]},{"t":42675000,"p":42633333,"a":42673333,"i":42668498,"s":"scored","e":[[0.6708076867982958,1.4374655258093332,36.36643140320069,1.024173264022308],[15.457425147320803,15.32365630674633,36.53051792905944,40.31787077386752]]},{"t":42683333,"p":42641666,"a":42681666,"i":42673514,"s":"scored","e":[[0.4290520913606015,1.4260011806687565,41.49674182595845,1.4876837771849454],[7.130402704611197,7.322382929895138,41.67968098215167,20.988288198799168]]},{"t":42691667,"p":42650000,"a":42690000,"i":42683545,"s":"scored","e":[[0.33935291865687517,1.6835826620625314,46.157358350053975,1.2499622374405803],[8.128561168933482,8.024394763888925,46.61911322635926,23.7432849621904]]},{"t":42700000,"p":42658333,"a":42698333,"i":42693577,"s":"scored","e":[[0.31067626672100884,1.5296680045839819,27.39089494356283,1.0086486930766685],[7.701660440449849,7.900556660453197,34.09193771527537,39.134720014618786]]},{"t":42708333,"p":42666667,"a":42706667,"i":42698592,"s":"scored","e":[[0.12412359627332836,1.6818911065226438,10.819665974262545,1.678827221164816],[7.163701468750701,7.365044906476341,9.091644936540217,9.585430615184906]]}]},{"room":5,"focus":7,"rows":[{"t":132341666,"p":132299999,"a":132339999,"i":132334814,"s":"scored","e":[[0.4282259549704248,3.95527672969284,1.7160325875251505,1.1107852545037236],[0.4514989820715183,4.714954608938303,5.664615415411445,35.4556122206771]]},{"t":132349999,"p":132308333,"a":132348333,"i":132344844,"s":"scored","e":[[0.29188304165111806,4.181757686633306,1.5722820673264968,0.661021016098655],[0.9593235160492777,5.202881279035731,5.8276157106554765,20.202119602940545]]},{"t":132358333,"p":132316666,"a":132356666,"i":132349861,"s":"scored","e":[[0.43816248191032675,4.128834639167952,1.380341985751319,0.5932932479118345],[1.9016005468527086,4.4422015058673985,6.516761024123716,19.58424992848629]]},{"t":132366666,"p":132324999,"a":132364999,"i":132359892,"s":"scored","e":[[0.24947408438262234,4.200451177164536,1.3329008654864234,1.355025377039724],[2.1876230107652237,3.781555158198738,5.776472723540644,16.176971394657887]]},{"t":132375000,"p":132333333,"a":132373333,"i":132369923,"s":"scored","e":[[0.4570788126954109,4.165458195911259,1.1957637877499119,1.914731971338741],[2.2689736177330584,3.321169352606819,6.288385957520984,30.128473511501145]]},{"t":132383333,"p":132341666,"a":132381666,"i":132374937,"s":"scored","e":[[0.20154683597697073,4.315095877005473,1.1146304529085331,1.27814880821614],[2.6813054241602905,2.3134926908715867,5.60029406311358,30.161593571572173]]},{"t":132391666,"p":132349999,"a":132389999,"i":132384969,"s":"scored","e":[[0.34584431986076797,4.36110858251457,1.243896517938273,0.825871606527697],[1.1482236176374176,3.98065313813003,2.527313506518546,41.43669783033189]]},{"t":132400000,"p":132358333,"a":132398333,"i":132395000,"s":"scored","e":[[0.16998394712352574,4.673347700060466,0.953227926102382,1.0949438763151202],[1.4659150531232301,3.8230646782353968,1.0645598733783357,32.0753112429753]],"di":132389986,"de":[[0.18624658552687354,4.640742513377216,0.953227926102382,1.0949438763151202],[1.5075492610746215,3.7988777588441676,1.0645598733783357,32.0753112429753]]},{"t":132408333,"p":132366666,"a":132406666,"i":132400017,"s":"scored","e":[[0.3277600834385727,4.979063608757931,0.9055265381049707,1.6913583732926387],[1.8359267327543487,4.140536246043209,1.0468494910075306,8.105107214107873]]},{"t":132416666,"p":132375000,"a":132415000,"i":132410047,"s":"scored","e":[[0.44912179664753943,5.318182844999097,0.7853869789128233,1.0785312638308258],[2.6801544646362654,5.81019545670493,4.718000212724298,30.725328725594032]]},{"t":132424999,"p":132383333,"a":132423333,"i":132415064,"s":"scored","e":[[0.47538097031312776,5.839539624279219,0.8960357223789505,1.8553436470291533],[3.8745739034845617,5.866454784736678,6.339872138702996,23.252039830413924]]},{"t":132433333,"p":132391666,"a":132431666,"i":132425093,"s":"scored","e":[[0.6000586057474783,6.2385986911640545,0.7830482957911088,1.3875494706898779],[3.0617329671437865,7.291986579935956,6.240190029389268,35.250527069239915]]},{"t":132441666,"p":132400000,"a":132440000,"i":132435125,"s":"scored","e":[[0.6876454472029927,6.666289426724274,0.951789309606746,1.0747678480223655],[1.9296847322244421,6.584553529830675,3.099941571163091,32.43256119211823]]},{"t":132449999,"p":132408333,"a":132448333,"i":132440141,"s":"scored","e":[[0.7112816785121769,7.130056383140992,0.9856049107721709,0.5178096229268627],[1.8476442249839562,7.7280222147671775,3.63480947609131,29.143127772798625]]},{"t":132458333,"p":132416666,"a":132456666,"i":132450172,"s":"scored","e":[[0.6035127665678918,7.5858418562868755,0.921451305955457,1.007660015926968],[0.5994800793165407,7.684026399714883,2.3440783810696475,27.55425092167343]]}]}]}</script>
+<script>
+'use strict';
+const el=id=>document.getElementById(id);
+const {poseDelay,imuDelay,lateNS,cases}=JSON.parse(el('evidence').textContent);
+const labels=['Kalman + force','Kalman without force','Adaptive','Velocity'];
+const statuses={temporary:'Temporary estimate',scored:'Scored',missing:'No score',fallback:'Adaptive fallback'};
+const sec=t=>(t/1e6).toFixed(6), ms=t=>(t/1e3).toFixed(3), score=x=>x===null?'—':x.toFixed(3);
+let experiment=cases[0], index=experiment.focus, mode=0;
+
+function intro(){
+  const {room,rows,focus}=experiment, x=rows[focus];
+  const jumps=rows.map((r,n)=>n?r.t-rows[n-1].t:0);
+  const gap=room===5?0:Math.max(...jumps);
+  const missing=rows.filter(r=>r.s==='missing').length;
+  if(room===4){
+    el('title').innerHTML='Peak error follows a <span>'+ms(gap)+' ms</span> gap';
+    el('story').textContent='At '+sec(x.t)+' s the Kalman model with specific force still relies on an optical pose from '+ms(x.t-x.p)+' ms earlier.';
+    el('key').innerHTML='Stripes mark the gap between reference queries. Steps are uneven.';
+  }else if(room===6){
+    el('title').innerHTML='<span>'+missing+' unscored queries</span> before reacquisition';
+    el('story').textContent='At '+sec(x.t)+' s both Kalman models use the adaptive estimate for one query. Step back to see the missing scores.';
+    el('key').innerHTML='Stripes mark a '+sec(gap)+' s gap &nbsp;·&nbsp; <span>× No score &nbsp; ◆ Fallback</span>';
+  }else{
+    const precise=((x.i+imuDelay)*1000+lateNS)/1e9;
+    el('title').innerHTML='The apparent tie was <span>'+(lateNS/1000)+' µs late</span>';
+    el('story').textContent='The IMU sample arrived at '+precise.toFixed(7)+' s. The whole-µs grid admits it at '+sec(x.t)+' s. Decimal timing excludes it.';
+    el('key').innerHTML='<i>Left · µs grid</i> &nbsp; <em>Right · decimal</em> &nbsp; · &nbsp; One pair per query';
+  }
+  const timing='Optical +'+(poseDelay/1e3)+' ms  ·  IMU +'+(imuDelay/1e3)+' ms';
+  el('delays').textContent='Simulated delay  ·  '+timing;
+  el('context').textContent=room===5?'Table times use whole µs. The tie uses an independently checked decimal timestamp.':
+    'Each bar shows point error at a recorded query. Time is relative. Age starts at capture.';
+  cases.forEach(c=>el('room'+c.room).setAttribute('aria-pressed',String(room===c.room)));
+  el('plot').setAttribute('aria-valuemax',rows.length);
+  experiment.split=gap?jumps.indexOf(gap):-1;
+}
+
+function graph(){
+  const {room,rows,focus,split}=experiment;
+  const max=Math.max(...rows.flatMap(r=>[(r.e[mode][0]??0),(r.de?.[mode][0]??0)]));
+  const ceiling=[0.5,1,2,4,5,10,20,30,40,50,60,80,100].find(n=>n>=max)||Math.ceil(max);
+  el('axis').innerHTML=[ceiling,ceiling/2,0].map(v=>'<span>'+v+'</span>').join('');
+  const stick=(v,kind='')=>'<span class="stick '+kind+'" style="height:'+(100*v/ceiling)+'%"></span>';
+  el('plot').innerHTML=rows.map((r,n)=>{
+    const a=r.e[mode][0], b=(r.de||r.e)[mode][0];
+    const timing=room===5;
+    const hint=sec(r.t)+' s · '+(a===null?'No score':score(a)+(timing?' / '+score(b):'')+' mm');
+    const bars=a===null?'×':stick(a)+(timing?stick(b,'decimal'):'');
+    const seam=n===split?'<span class="gap" title="No queries between these marks"><b>Gap</b></span>':'';
+    return seam+'<span class="mark '+r.s+(timing?' tie':'')+(n===index?' selected':'')+
+      (n===focus?' target':'')+'" data-n="'+n+'" title="'+hint+'" aria-hidden="true">'+bars+'</span>';
+  }).join('');
+}
+
+function comparison(r){
+  const timing=experiment.room===5;
+  const a=r.e[mode], b=(r.de||r.e)[mode];
+  el('tag').textContent=timing?(r.de?'Different samples':'Same samples'):statuses[r.s];
+  el('tag').dataset.kind=r.s;
+  el('errors').innerHTML='<thead><tr><th scope="col">Estimator</th>'+
+    (timing?'<th scope="col">Grid · mm</th><th scope="col">Decimal · mm</th>':'<th scope="col">Error · mm</th>')+
+    '</tr></thead><tbody>'+labels.map((name,n)=>'<tr><th scope="row">'+name+'</th><td>'+score(a[n])+
+    '</td>'+(timing?'<td>'+score(b[n])+'</td>':'')+'</tr>').join('')+'</tbody>';
+  let note='Both Kalman models use the gyroscope. Only the first uses specific force.';
+  if(r.s==='missing')note='The query exists, but no estimator is visible. There is no error to score.';
+  if(r.s==='fallback')note='The identical errors reflect one adaptive fallback. The Kalman models resume on the next query.';
+  if(r.s==='temporary'){
+    const next=experiment.rows.slice(index+1).find(y=>y.a>r.a);
+    if(next)note='The next optical correction arrives '+ms(next.a-r.t)+' ms after this query. The current estimate is provisional.';
+  }
+  if(timing)note=r.de?'The decimal replay uses the prior IMU sample. The force model’s error changes by '+Math.abs(b[0]-a[0]).toFixed(4)+' mm.':
+    'Both timing rules admit the same samples here. Select Focus to inspect the tie.';
+  el('note').textContent=note;
+}
+
+function samples(r){
+  const row=(name,s,a)=>'<tr><th scope="row">'+name+'</th><td data-label="Sample · s">'+sec(s)+
+    '</td><td data-label="Arrival · s">'+sec(a)+'</td><td data-label="Age · ">'+ms(r.t-s)+
+    '<span class="mobileUnit"> ms</span></td></tr>';
+  el('samples').innerHTML=row('Optical',r.p,r.a)+
+    (experiment.room===5?row('IMU · grid',r.i,r.i+imuDelay)+row('IMU · decimal',r.di??r.i,(r.di??r.i)+imuDelay):
+      row('IMU',r.i,r.i+imuDelay));
+}
+
+function show(){
+  const {rows,room,focus}=experiment;
+  const r=rows[index], v=r.e[mode][0];
+  el('clean').setAttribute('aria-pressed',String(mode===0));
+  el('noisy').setAttribute('aria-pressed',String(mode===1));
+  el('value').innerHTML=v===null?'<span class="warning">No score</span>':score(v)+' <span>mm</span>';
+  el('metric').textContent=room===5?'Kalman + force · grid error':'Kalman error with specific force';
+  el('clock').textContent=sec(r.t)+' s';
+  el('step').textContent='Query '+(index+1)+' of '+rows.length;
+  el('prev').setAttribute('aria-disabled',String(!index));
+  el('next').setAttribute('aria-disabled',String(index===rows.length-1));
+  el('return').setAttribute('aria-disabled',String(index===focus));
+  el('return').setAttribute('aria-label','Focus on query at '+sec(rows[focus].t)+' seconds');
+  graph(); comparison(r); samples(r);
+  const text=sec(r.t)+' seconds. '+el('tag').textContent+
+    (v===null?'':'. Kalman with specific force '+score(v)+' mm'+(room===5?', decimal '+score((r.de||r.e)[mode][0])+' mm':''));
+  el('plot').setAttribute('aria-valuenow',index+1);
+  el('plot').setAttribute('aria-valuetext',text);
+  el('announce').textContent='Room '+room+', '+(mode?'noisy':'clean')+'. '+text;
+}
+function move(n){
+  const next=Math.max(0,Math.min(n,experiment.rows.length-1));
+  if(next!==index){index=next;show()}
+}
+cases.forEach(c=>el('room'+c.room).onclick=()=>{experiment=c;index=c.focus;intro();show()});
+['clean','noisy'].forEach((id,i)=>el(id).onclick=()=>{mode=i;show()});
+el('prev').onclick=()=>move(index-1);
+el('next').onclick=()=>move(index+1);
+el('return').onclick=()=>move(experiment.focus);
+el('plot').onclick=e=>{
+  const n=e.target.closest('[data-n]')?.dataset.n;
+  if(n!==undefined)move(Number(n));
+};
+document.addEventListener('keydown',e=>{
+  if(e.metaKey||e.altKey||e.ctrlKey||e.shiftKey)return;
+  const steps={ArrowLeft:index-1,ArrowRight:index+1};
+  if(e.target===el('plot'))Object.assign(steps,{ArrowUp:index+1,ArrowDown:index-1,Home:0,End:experiment.rows.length-1});
+  if(Object.hasOwn(steps,e.key)){e.preventDefault();move(steps[e.key])}
+});
+intro();show();
+</script>
+</body></html>

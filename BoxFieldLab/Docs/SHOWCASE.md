@@ -121,7 +121,7 @@ Use an isolated Simulator with a test installation. In Xcode, edit the **Run** a
 | `--demo-lab` | The bundled movie and its peak timing deviation, over the rotation example. Requires visionOS 26 or later. |
 | `--demo-lab --read-pins` | Pair 121 and the ambiguity in the other picture. Substitute `--read-rays` to show the compass check. |
 | `--demo-lab-photo` | The separate saved HEIC of pair 121, without opening the video. |
-| `--demo-windows` | The same inspector beside the shared probe replay when multiple windows are available. |
+| `--demo-windows` | The bundled Solar & Lunar movie timing inspector beside the shared probe replay. Requires multiple windows and visionOS 26 or later. |
 | `--demo-adaptive` | Rotation close-up with two pins, hold comparison and center error. |
 | `--demo-probes` | The synthetic equal-radius pair in mixed immersion. |
 | `--demo-recovery --play-replay --restore-controls` | Start at 1.50 s, request playback, enter the immersive space, dismiss the studio windows and request controls again after two seconds. Playback should remain paused. Reduce Motion suppresses the play request. Omit `--restore-controls` to try **Open controls** yourself. |
