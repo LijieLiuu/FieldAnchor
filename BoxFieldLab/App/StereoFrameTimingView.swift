@@ -5,7 +5,13 @@ import SwiftUI
 struct StereoFrameTimingView: View {
     let interval: AuthoredInterval
     let close: () -> Void
-    var phase: Binding<FrameInputExample.Phase>? = nil
+    var motion: (example: FrameInputExample, phase: Binding<FrameInputExample.Phase>)? = nil
+    private var phase: Binding<FrameInputExample.Phase>? { motion?.phase }
+    #if os(visionOS) && targetEnvironment(simulator)
+    @State private var showingRequests = CommandLine.arguments.contains("--demo-requests")
+    #else
+    @State private var showingRequests = false
+    #endif
     @State private var cursor: Int64?
     @State private var images: (active: CGImage, following: CGImage?)?
     @State private var failure: Error?
@@ -20,6 +26,29 @@ struct StereoFrameTimingView: View {
     private var remaining: Int64 { interval.boundary - position }
 
     var body: some View {
+        Group {
+            if showingRequests, let motion {
+                PictureRequestsView(example: motion.example) { showingRequests = false }
+            } else { inspection }
+        }
+        .font(StudioTheme.body)
+        .buttonStyle(StudioButton())
+        .padding(.horizontal, 24).padding(.vertical, 20)
+        #if os(visionOS)
+        .frame(width: 688, height: 650, alignment: .top)
+        #else
+        .frame(width: 688, height: 605, alignment: .top)
+        #endif
+        .foregroundStyle(.white).tint(StudioTheme.cyan)
+        .background(StudioTheme.dark).preferredColorScheme(.dark)
+        #if os(visionOS) && targetEnvironment(simulator)
+        .onAppear {
+            if CommandLine.arguments.contains("--frame-inputs") { showInputs = true }
+        }
+        #endif
+    }
+
+    private var inspection: some View {
         VStack(alignment: .leading, spacing: 15) {
             HStack(spacing: 14) {
                 if let phase {
@@ -36,6 +65,12 @@ struct StereoFrameTimingView: View {
                         .font(StudioTheme.small).foregroundStyle(StudioTheme.muted)
                 }
                 Spacer()
+                if phase != nil {
+                    Button("Requests") { showingRequests = true }
+                        .buttonStyle(StudioButton(compact: true))
+                        .accessibilityHint("Compare default and zero tolerance thumbnail requests for both pictures.")
+                        .help("Ask AVFoundation for the two picture starts and check the returned times.")
+                }
                 if images != nil, phase == nil {
                     Button("Inputs") { showInputs.toggle() }
                         .buttonStyle(StudioButton(selected: showInputs, compact: true))
@@ -94,21 +129,6 @@ struct StereoFrameTimingView: View {
                 ProgressView("Reading original pictures…").frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
-        .font(StudioTheme.body)
-        .buttonStyle(StudioButton())
-        .padding(.horizontal, 24).padding(.vertical, 20)
-        #if os(visionOS)
-        .frame(width: 688, height: 650, alignment: .top)
-        #else
-        .frame(width: 688, height: 605, alignment: .top)
-        #endif
-        .foregroundStyle(.white).tint(StudioTheme.cyan)
-        .background(StudioTheme.dark).preferredColorScheme(.dark)
-        #if os(visionOS) && targetEnvironment(simulator)
-        .onAppear {
-            if CommandLine.arguments.contains("--frame-inputs") { showInputs = true }
-        }
-        #endif
         .task(id: attempt) { [attempt] in
             guard images == nil, failure == nil else { return }
             do {

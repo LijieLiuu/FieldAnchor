@@ -60,7 +60,7 @@ struct StudioSheetView: View {
                     .id(timeline.id)
             } else if case let .motionInputs(example) = section {
                 let held = example.interval(for: inputPhase)
-                StereoFrameTimingView(interval: held, close: { dismiss() }, phase: $inputPhase)
+                StereoFrameTimingView(interval: held, close: { dismiss() }, motion: (example, $inputPhase))
                     .id(held.id)
             } else if case let .frameTiming(interval) = section {
                 StereoFrameTimingView(interval: interval, close: { dismiss() })

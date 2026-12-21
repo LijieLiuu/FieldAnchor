@@ -9,6 +9,7 @@
 /* Begin PBXBuildFile section */
 		CE9468A15BA78A3C326CB766 /* MovieFrameTime.swift in Sources */ = {isa = PBXBuildFile; fileRef = 765126A8E955ECDD73267488 /* MovieFrameTime.swift */; };
 		6BD28849DBDB84F13388E63C /* AuthoredInterval.swift in Sources */ = {isa = PBXBuildFile; fileRef = B71C566F73CC5ADFB3858D10 /* AuthoredInterval.swift */; };
+		AB3E4947070A44E79737763A /* PictureRequests.swift in Sources */ = {isa = PBXBuildFile; fileRef = DCBD35D704F94729B2CC3DEF /* PictureRequests.swift */; };
 		C5F96C6B4FA260C6F41BC04B /* MovieFrame.swift in Sources */ = {isa = PBXBuildFile; fileRef = AD1FC062C6EBB819774938DF /* MovieFrame.swift */; };
 		67183953148B0EAB06118A41 /* StereoTimeline.swift in Sources */ = {isa = PBXBuildFile; fileRef = AD1FA062B67343974AC61135 /* StereoTimeline.swift */; };
 		1CF6A2B0C1D71E18AB472776 /* StereoInspection.swift in Sources */ = {isa = PBXBuildFile; fileRef = 844AB48E45578DDF142A7ADC /* StereoInspection.swift */; };
@@ -20,6 +21,7 @@
 		4C5B61F420244BBCB39A46F3 /* PoseTimeline.swift in Sources */ = {isa = PBXBuildFile; fileRef = BE40F09479634F21BEDFE994 /* PoseTimeline.swift */; };
 		57EBEDC0932E4E8681CE3BF1 /* PoseTimingView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C98282395994CDCBD4A341E /* PoseTimingView.swift */; };
 		9D087736D3FE4A0890C24B5A /* StereoFrameTimingView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 71C3040D89204C7A83D90E5D /* StereoFrameTimingView.swift */; };
+		BC42D22348C34378B87CC9CC /* PictureRequestsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4482F195145E48B9809F7C04 /* PictureRequestsView.swift */; };
 		7B10DFC14ADCD320BEEDDAB9 /* StereoNativeTransport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 601A3E3EDD3C19E03B4897AF /* StereoNativeTransport.swift */; };
 		A705A5C69FC2D322A4E22F01 /* StereoTimingView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 51A2E7F8BDDFED3F6A2B3103 /* StereoTimingView.swift */; };
 		8808BFA80E112ACCA756FB64 /* StereoStillView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8A22C7F414BC196DD35C8AAA /* StereoStillView.swift */; };
@@ -66,6 +68,7 @@
 /* Begin PBXFileReference section */
 		765126A8E955ECDD73267488 /* MovieFrameTime.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MovieFrameTime.swift; sourceTree = "<group>"; };
 		B71C566F73CC5ADFB3858D10 /* AuthoredInterval.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AuthoredInterval.swift; sourceTree = "<group>"; };
+		DCBD35D704F94729B2CC3DEF /* PictureRequests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PictureRequests.swift; sourceTree = "<group>"; };
 		AD1FC062C6EBB819774938DF /* MovieFrame.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MovieFrame.swift; sourceTree = "<group>"; };
 		AD1FA062B67343974AC61135 /* StereoTimeline.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StereoTimeline.swift; sourceTree = "<group>"; };
 		844AB48E45578DDF142A7ADC /* StereoInspection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StereoInspection.swift; sourceTree = "<group>"; };
@@ -77,6 +80,7 @@
 		BE40F09479634F21BEDFE994 /* PoseTimeline.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PoseTimeline.swift; sourceTree = "<group>"; };
 		5C98282395994CDCBD4A341E /* PoseTimingView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PoseTimingView.swift; sourceTree = "<group>"; };
 		71C3040D89204C7A83D90E5D /* StereoFrameTimingView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StereoFrameTimingView.swift; sourceTree = "<group>"; };
+		4482F195145E48B9809F7C04 /* PictureRequestsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PictureRequestsView.swift; sourceTree = "<group>"; };
 		601A3E3EDD3C19E03B4897AF /* StereoNativeTransport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StereoNativeTransport.swift; sourceTree = "<group>"; };
 		51A2E7F8BDDFED3F6A2B3103 /* StereoTimingView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StereoTimingView.swift; sourceTree = "<group>"; };
 		8A22C7F414BC196DD35C8AAA /* StereoStillView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StereoStillView.swift; sourceTree = "<group>"; };
@@ -163,6 +167,7 @@
 				BE40F09479634F21BEDFE994 /* PoseTimeline.swift */,
 				5C98282395994CDCBD4A341E /* PoseTimingView.swift */,
 				71C3040D89204C7A83D90E5D /* StereoFrameTimingView.swift */,
+				4482F195145E48B9809F7C04 /* PictureRequestsView.swift */,
 				601A3E3EDD3C19E03B4897AF /* StereoNativeTransport.swift */,
 				51A2E7F8BDDFED3F6A2B3103 /* StereoTimingView.swift */,
 				8A22C7F414BC196DD35C8AAA /* StereoStillView.swift */,
@@ -214,6 +219,7 @@
 			children = (
 				765126A8E955ECDD73267488 /* MovieFrameTime.swift */,
 				B71C566F73CC5ADFB3858D10 /* AuthoredInterval.swift */,
+				DCBD35D704F94729B2CC3DEF /* PictureRequests.swift */,
 				AD1FC062C6EBB819774938DF /* MovieFrame.swift */,
 				AD1FA062B67343974AC61135 /* StereoTimeline.swift */,
 				844AB48E45578DDF142A7ADC /* StereoInspection.swift */,
@@ -348,6 +354,7 @@
 			files = (
 				CE9468A15BA78A3C326CB766 /* MovieFrameTime.swift in Sources */,
 				6BD28849DBDB84F13388E63C /* AuthoredInterval.swift in Sources */,
+				AB3E4947070A44E79737763A /* PictureRequests.swift in Sources */,
 				C5F96C6B4FA260C6F41BC04B /* MovieFrame.swift in Sources */,
 				67183953148B0EAB06118A41 /* StereoTimeline.swift in Sources */,
 				1CF6A2B0C1D71E18AB472776 /* StereoInspection.swift in Sources */,
@@ -359,6 +366,7 @@
 				4C5B61F420244BBCB39A46F3 /* PoseTimeline.swift in Sources */,
 				57EBEDC0932E4E8681CE3BF1 /* PoseTimingView.swift in Sources */,
 				9D087736D3FE4A0890C24B5A /* StereoFrameTimingView.swift in Sources */,
+				BC42D22348C34378B87CC9CC /* PictureRequestsView.swift in Sources */,
 				7B10DFC14ADCD320BEEDDAB9 /* StereoNativeTransport.swift in Sources */,
 				A705A5C69FC2D322A4E22F01 /* StereoTimingView.swift in Sources */,
 				8808BFA80E112ACCA756FB64 /* StereoStillView.swift in Sources */,
