@@ -283,14 +283,25 @@ final class MoviePlayback {
         if target == nil { clearProgress() }
     }
 
-    func setRate(_ value: Double) {
-        guard !closed, !failed, (0.1...4).contains(value) else { return }
-        rate = value
-        if playing && target == nil { player.playImmediately(atRate: Float(value)) }
+    /// An edit may precede the first display tick after an interruption or
+    /// natural end. Reconcile intent first. A seek of our own temporarily
+    /// pauses AVPlayer without cancelling the user's Play request. Return
+    /// true only if a speed change should take effect on the player now.
+    @discardableResult
+    func prepareForEdit(loops: Bool) -> Bool {
+        guard playing, pending == nil, let item = player.currentItem else { return false }
+        return movingTick(Self.observe(player, item), loops: loops, source: .edit) != nil
     }
 
-    func seek(_ time: Double) {
+    func setRate(_ value: Double, loops: Bool = true) {
+        guard !closed, !failed, (0.1...4).contains(value) else { return }
+        rate = value
+        if prepareForEdit(loops: loops) { player.playImmediately(atRate: Float(value)) }
+    }
+
+    func seek(_ time: Double, loops: Bool = true) {
         guard nativeEnd == nil, time.isFinite else { return }
+        prepareForEdit(loops: loops)
         let position = min(duration, max(0, time))
         request(Seek(position: position, tick: MovieFrameTime.seekTime(for: position, duration: duration)))
     }
@@ -394,6 +405,27 @@ final class MoviePlayback {
         return (paused, player.currentTime())
     }
 
+    private enum Source { case display, edit }
+
+    /// End wins over the player's automatic pause. Only a display update
+    /// initiates a loop. An edit can provide its own destination instead.
+    private func movingTick(_ observed: (paused: Bool, tick: CMTime), loops: Bool, source: Source) -> CMTime? {
+        let current = position(observed.tick) ?? .invalid
+        if reachedEnd(current) {
+            if !loops {
+                stopClock(at: current)
+                heldTime = duration
+            } else if source == .display {
+                request(Seek(position: 0, tick: .zero))
+            }
+        } else if observed.paused {
+            stopClock(at: current)
+        } else {
+            return current
+        }
+        return nil
+    }
+
     /// Return the same moving tick for the pose or indexed picture. A seek,
     /// stop, loop or failure takes precedence over any sampled position.
     @discardableResult
@@ -407,23 +439,9 @@ final class MoviePlayback {
         }
         if target != nil { watch(nil, at: now); return nil }
         guard playing else { return nil }
-        let (paused, tick) = observe(player, item)
-        let current = position(tick) ?? .invalid
-        if reachedEnd(current) {
-            if loops { request(Seek(position: 0, tick: .zero)) }
-            else {
-                stopClock(at: current)
-                heldTime = duration
-            }
-        } else if paused {
-            // A system pause is distinct from buffering. Leave resumption
-            // to the person watching.
-            stopClock(at: current)
-        } else {
-            watch(current.isNumeric ? current : nil, at: now)
-            return current
-        }
-        return nil
+        guard let current = movingTick(observe(player, item), loops: loops, source: .display) else { return nil }
+        watch(current.isNumeric ? current : nil, at: now)
+        return current
     }
 
     func close() {

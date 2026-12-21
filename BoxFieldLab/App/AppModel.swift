@@ -311,6 +311,7 @@ final class AppModel {
         do {
             let take = try scenario.makeTake(parameters: parameters)
             let time = preservingTime && isReplay ? frame.time : 0
+            if preservingTime { movie?.prepareForEdit(loops: transport.loops) }
             let start = preservingTime ? playing : autoplay
             let priorMetric = plotMetric
             let priorHold = compareHold
@@ -561,6 +562,7 @@ final class AppModel {
     func beginScrub(in take: UUID) -> UUID? {
         guard isReplay, !suspended, takeID == take else { return nil }
         let id = UUID()
+        movie?.prepareForEdit(loops: transport.loops)
         timelineDrag = (id, playing)
         pausePlayback()
         return id
@@ -586,7 +588,7 @@ final class AppModel {
         let now = CACurrentMediaTime()
         if let movie {
             display?.paused = false
-            movie.seek(time)
+            movie.seek(time, loops: transport.loops)
         } else { transport.seek(to: time, at: now) }
         resetRendering()
         tick(at: now, force: true)
@@ -610,7 +612,7 @@ final class AppModel {
     func setRate(_ value: Double) {
         let now = CACurrentMediaTime()
         transport.setRate(value, at: now)
-        movie?.setRate(value)
+        movie?.setRate(value, loops: transport.loops)
     }
 
     func toggleLoop() {

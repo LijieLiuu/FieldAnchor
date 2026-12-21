@@ -328,6 +328,111 @@ struct MovieTransportTests {
         }
     }
 
+    enum Edit: CaseIterable, Equatable, Sendable { case speed, seek, scrub }
+
+    @available(macOS 26, *)
+    @Test(.timeLimit(.minutes(1)), arguments: Edit.allCases)
+    func anEditCannotResumeAnExternalPause(_ edit: Edit) async throws {
+        try await withMovie { url, replay in
+            // No display driver. The edit below runs after AVPlayer paused,
+            // but before the next display tick could tell the transport.
+            let studio = AppModel()
+            defer { studio.disappear() }
+            studio.install(replay, name: "Interrupted", file: ScopedFile(url))
+            let movie = try #require(studio.movie)
+            let player = movie.player
+            studio.setRate(0.1)
+            studio.play()
+            while !(player.currentTime().seconds >= 0.015 && player.currentItem?.status == .readyToPlay) {
+                try #require(movie.playing && !movie.failed)
+                try await Task.sleep(for: .milliseconds(4))
+            }
+            player.pause()
+            while player.timeControlStatus != .paused || player.rate != 0 {
+                try await Task.sleep(for: .milliseconds(4))
+            }
+            try #require(movie.playing && movie.target == nil && movie.issuedSeeks == 0)
+            try #require((0.015..<replay.duration).contains(player.currentTime().seconds))
+            let destination = 0.143457
+            switch edit {
+            case .speed:
+                studio.setRate(0.5)
+            case .seek:
+                studio.seek(destination)
+            case .scrub:
+                let owner = try #require(studio.beginScrub(in: studio.takeID))
+                studio.scrub(to: 0.11, owner: owner)
+                studio.finishScrub(owner, at: destination)
+            }
+            #expect(!movie.playing)
+            while movie.target != nil { try await Task.sleep(for: .milliseconds(4)) }
+            // Check native state independently. A queued seek could have
+            // restarted AVPlayer after the synchronous edit returned.
+            let actualRate = player.rate
+            #expect(actualRate == 0)
+            #expect(player.timeControlStatus == .paused)
+            try #require(!movie.playing && !movie.failed && studio.issue == nil)
+            #expect(movie.rate == (edit == .speed ? 0.5 : 0.1))
+            #expect(movie.issuedSeeks == (edit == .speed ? 0 : 1))
+            let held = movie.time
+            if edit == .speed { #expect(held >= 0.015 && held < replay.duration) }
+            else { #expect(held == destination) }
+
+            studio.play()
+            #expect(player.rate == Float(movie.rate))
+            while movie.time < min(replay.duration, held + 0.001) {
+                try #require(movie.playing && !movie.failed)
+                try await Task.sleep(for: .milliseconds(4))
+            }
+            #expect(movie.playing && !movie.failed)
+        }
+    }
+
+    @available(macOS 26, *)
+    @Test(.timeLimit(.minutes(1)), arguments: Edit.allCases, [false, true])
+    func anEditAtNaturalEndHonorsLooping(_ edit: Edit, loops: Bool) async throws {
+        try await withMovie { url, replay in
+            let studio = AppModel()
+            defer { studio.disappear() }
+            studio.install(replay, name: "Finished", file: ScopedFile(url))
+            if studio.transport.loops != loops { studio.toggleLoop() }
+            let movie = try #require(studio.movie)
+            studio.setRate(2)
+            studio.play()
+            let end = MovieFrameTime.timestamp(replay.duration)
+            while true {
+                let stamp = movie.player.currentTime()
+                if stamp.isNumeric && stamp >= end && movie.player.timeControlStatus == .paused { break }
+                try #require(!movie.failed)
+                try await Task.sleep(for: .milliseconds(4))
+            }
+            try #require(movie.playing && movie.issuedSeeks == 0)
+            switch edit {
+            case .speed:
+                studio.setRate(0.25)
+                #expect(movie.player.rate == 0 && movie.target == nil)
+                // Only the next display update may request the natural loop.
+                studio.tick(at: CACurrentMediaTime())
+            case .seek:
+                studio.seek(0)
+            case .scrub:
+                let owner = try #require(studio.beginScrub(in: studio.takeID))
+                studio.finishScrub(owner, at: 0.123456)
+            }
+            let expected: Double = edit == .scrub ? 0.123456 : 0
+            let shouldSeek = loops || edit != .speed
+            #expect(movie.playing == loops)
+            #expect(movie.target == (shouldSeek ? expected : nil))
+            while movie.target != nil { try await Task.sleep(for: .milliseconds(4)) }
+            #expect(movie.playing == loops && !movie.failed)
+            #expect(movie.issuedSeeks == (shouldSeek ? 1 : 0))
+            if !loops {
+                #expect(movie.player.rate == 0)
+                #expect(movie.time == (shouldSeek ? expected : replay.duration))
+            }
+        }
+    }
+
     @available(macOS 26, *)
     @Test func movingCloseUpPinsTheSelectedPoseAndRepeatedPauseIsIdle() async throws {
         try await withMovie { url, replay in
@@ -401,9 +506,14 @@ struct MovieTransportTests {
             try await waitFor { decoder.pending != nil }
             #expect(movie.playing && movie.player.rate == 0)
             #expect(decoder.ticks == [MovieFrameTime.seekTime(for: 0.133334, duration: movie.duration)])
+            // The paused player belongs to our pending seek. A new rate and
+            // a second pose at the same media tick must retain Play intent.
+            movie.setRate(0.5)
+            movie.seek(0.133335)
+            #expect(movie.playing && movie.player.rate == 0 && movie.target == 0.133335)
             decoder.reply(true)
             try await waitFor { movie.target == nil }
-            #expect(movie.issuedSeeks == 1 && movie.player.rate == 0.25)
+            #expect(movie.issuedSeeks == 1 && movie.player.rate == 0.5)
         }
     }
 

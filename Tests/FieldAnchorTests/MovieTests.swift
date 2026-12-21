@@ -132,20 +132,22 @@ struct MovieTests {
     }
 
     @available(macOS 26.0, *)
-    @Test @MainActor func externalPauseStopsTransportWithoutFailingOrLooping() async throws {
+    @Test(.timeLimit(.minutes(1)))
+    @MainActor func externalPauseStopsTransportWithoutFailingOrLooping() async throws {
         let replay = PreparedReplay(try shortTake())
         let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".mov")
         defer { try? FileManager.default.removeItem(at: url) }
         try await TakeMovie(replay, format: .standard, width: 320).write(to: url)
         let playback = try #require(MoviePlayback(file: ScopedFile(url), duration: replay.duration))
         defer { playback.close() }
-        playback.setRate(0.25)
+        // The fixture has only 14 pictures. Leave headroom for slow main-actor
+        // turns under instrumentation and check progress on the media clock.
+        playback.setRate(0.1)
         playback.play()
-        let end = ContinuousClock.now + .seconds(5)
         while playback.time < 0.015 && playback.playing {
-            try #require(ContinuousClock.now < end)
             playback.update(loops: true)
-            try await Task.sleep(for: .milliseconds(4))
+            try #require(playback.target == nil && playback.issuedSeeks == 0)
+            if playback.time < 0.015 { try await Task.sleep(for: .milliseconds(4)) }
         }
         try #require(playback.playing && playback.time < replay.duration)
         // An external pause can arrive between display updates. Check the
@@ -153,11 +155,9 @@ struct MovieTests {
         // A rewind, even a transient one, is a failure.
         let seeks = playback.issuedSeeks
         playback.player.pause()
-        let deadline = ContinuousClock.now + .seconds(1)
         while playback.playing {
             playback.update(loops: true)
             try #require(playback.issuedSeeks == seeks && playback.target == nil)
-            try #require(ContinuousClock.now < deadline)
             if playback.playing { try await Task.sleep(for: .milliseconds(4)) }
         }
         let paused = playback.time
@@ -166,9 +166,9 @@ struct MovieTests {
         #expect(paused >= 0.015 && paused < replay.duration)
         playback.play()
         while playback.playing && playback.time <= paused {
-            try #require(ContinuousClock.now < end)
             playback.update(loops: false)
-            try await Task.sleep(for: .milliseconds(4))
+            try #require(playback.issuedSeeks == seeks && playback.target == nil)
+            if playback.time <= paused { try await Task.sleep(for: .milliseconds(4)) }
         }
         #expect(playback.playing && playback.time > paused)
     }
