@@ -426,7 +426,14 @@ struct MovieTransportTests {
             while movie.target != nil { try await Task.sleep(for: .milliseconds(4)) }
             #expect(movie.playing == loops && !movie.failed)
             #expect(movie.issuedSeeks == (shouldSeek ? 1 : 0))
-            if !loops {
+            if loops {
+                // The app can report Play while the player is still parked.
+                // Require real progress beyond the seek, even after a slow turn.
+                while !(movie.player.currentTime().seconds >= expected + 0.001) {
+                    try #require(movie.playing && !movie.failed && movie.player.rate > 0)
+                    try await Task.sleep(for: .milliseconds(4))
+                }
+            } else {
                 #expect(movie.player.rate == 0)
                 #expect(movie.time == (shouldSeek ? expected : replay.duration))
             }
