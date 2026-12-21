@@ -86,6 +86,8 @@ Try **⌘3 → Probe → Example pair** at 3.50 s. Holding the false rotation pu
 
 The [offline inertial study](BoxFieldLab/Docs/FUSION_RESULTS.md) adds a second measured sensor on the moving body. Compare it with optical velocity, change the simulated delay or mounting alignment, and inspect the failure cases. Create an interactive report locally with `python3 Tools/fusion-report.py --output /tmp/fieldanchor-study.html`. Pick an unused output filename on repeat runs. No headset IMU substitutes for an independently moving object.
 
+Open [Trace Inspector](BoxFieldLab/Docs/Media/Trace-Inspector.html) locally to step through three moments. In **Room 6**, step back from reacquisition to see the missing score. In **Room 5**, select **Noisy** to see how a 0.2 µs cutoff difference changes which IMU sample the predictor can use. The [delivery audit](BoxFieldLab/Docs/FUSION_TRACE.md) compares all 19 methods with a replay restricted to the observations available at each query.
+
 ## Inspect an original movie
 
 1. Start **Hidden stop** with **⌘1**. Choose **Export** and save a **Spatial** QuickTime movie, or choose **Standard** for annotated H.264.
@@ -112,16 +114,10 @@ bash Tools/verify.sh --stress
 bash Tools/verify.sh --turns
 bash Tools/verify.sh --adaptive
 bash Tools/verify.sh --inputs
-python3 Tools/audit-results.py
-python3 Tools/audit-picture-time.py
-python3 Tools/audit-returns.py
-python3 -BO Tools/encode-study.py
-python3 -BO Tools/reordering-study.py
-python3 -BO Tools/window-study.py
-python3 -BO Tools/slide-color.py
+python3 -BO Tools/audit.py
 ```
 
-The Python audits check stored measurements and derived claims without a codec or headset. The [rotation study](BoxFieldLab/Docs/ROTATION_RETURNS.md) explains why a change that reduced mean angular RMS by 18.05% after a gap failed the release criteria. With the 18 original local data files, [rebuild all 15 tracking tables](BoxFieldLab/Docs/MOTION.md#rebuild-the-tracking-evidence). The [picture-time study](BoxFieldLab/Docs/PICTURE_TIME.md#reproduce) also has an independent run from generated pixels. The verification script runs release tests, renders temporary media, checks color and timing, compares the embedded take with the sidecar and decodes every available eye. Stress mode adds concurrent exports and a 60-second take with 8,192 events. The [fixed-probe demo](BoxFieldLab/Docs/MEDIA.md#what-moves-with-the-object) compares a moving pair with cells anchored to the exported grid. With a standalone Godot 4 executable in `PATH` or `GODOT_BIN` it also checks the macOS volume archive in an isolated project. Without Godot it reports that step as skipped.
+The [offline audit](Tools/audit.py) uses Python 3.9 or later with no additional packages. It checks eight studies, the process records and reported measurements without a codec or headset. Use `-v` to view the calculations. It also runs independently of Xcode on the stored files. The [rotation study](BoxFieldLab/Docs/ROTATION_RETURNS.md) explains why a change that reduced mean angular RMS by 18.05% after a gap failed the release criteria. With the 18 original local data files, [rebuild all 15 tracking tables](BoxFieldLab/Docs/MOTION.md#rebuild-the-tracking-evidence). The [picture-time study](BoxFieldLab/Docs/PICTURE_TIME.md#reproduce) also has an independent run from generated pixels. The verification script runs release tests, renders temporary media, checks color and timing, compares the embedded take with the sidecar and decodes every available eye. Stress mode adds concurrent exports and a 60-second take with 8,192 events. The [fixed-probe demo](BoxFieldLab/Docs/MEDIA.md#what-moves-with-the-object) compares a moving pair with cells anchored to the exported grid. With a standalone Godot 4 executable in `PATH` or `GODOT_BIN` it also checks the macOS volume archive in an isolated project. Without Godot it reports that step as skipped.
 
 To keep the generated files for inspection, run `bash Tools/demo.sh FieldAnchorSample hiddenStop` from the repository root with a new output folder. Other examples include `delayedSlide`, `phoneLift`, `hiddenMotion` and `--stress`. Use `--turns` in place of the scenario for a version 3 phone take with sustained turns enabled, or `--adaptive` for the version 4 comparison.
 
