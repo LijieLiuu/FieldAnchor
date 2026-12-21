@@ -1,17 +1,25 @@
 #!/bin/bash
-# Compare every frame against the isolated reader, or emit one row per pair.
+# Compare stereo scans or check authored single-view frame timing.
 set -euo pipefail
 unset CDPATH
 usage() {
-    echo 'Usage: bash Tools/stereo-scan.sh movie.mov [--scan-only | --workers] [rounds] or movie.mov --rows' >&2
+    echo 'Usage: bash Tools/stereo-scan.sh movie.mov [--scan-only | --workers] [rounds] or movie.mov (--rows | --frame-timing)' >&2
     exit 64
 }
-(( $# >= 1 )) || usage
+(( $# >= 1 )) && [[ "$1" != --frame-timing ]] || usage
 movie=$1
 shift
 [[ "$movie" = /* ]] || movie="$PWD/$movie"
 mode=compare
+driver=Tools/StereoScanBenchmark.swift
 case "${1:-}" in
+    --frame-timing)
+        (( $# == 1 )) || usage
+        if [[ ! -f "$movie" || ! -r "$movie" || ! -s "$movie" ]]; then
+            echo 'Choose a readable, nonempty FieldAnchor movie.' >&2
+            exit 66
+        fi
+        mode=timing; driver=Tools/FrameTimingStudy.swift; shift ;;
     --rows) mode=rows; shift; (( $# == 0 )) || usage ;;
     --scan-only) mode=scan; shift ;;
     --workers) mode=workers; shift ;;
@@ -21,8 +29,7 @@ rounds=${1:-1}
 cd "$(dirname "$0")/.."
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/field-anchor-scan.XXXXXXXX")
 trap 'rm -rf "$scratch"' EXIT
-# Pin the previous per-image decode. In a source archive, use --scan-only
-# or --workers or --rows to run without version history.
+# The default comparison alone needs the archived per-image decoder.
 flags=(-O -whole-module-optimization)
 if [[ "$mode" == compare ]]; then
     base=50f5f4ebb67b6eec8640cadd3f9c4121db67f4dd
@@ -35,7 +42,11 @@ xcrun swiftc -swift-version 6 -target "$(uname -m)-apple-macos15.0" "${flags[@]}
     BoxFieldLab/Core/Utilities/{TransformMath,FieldTrace}.swift \
     BoxFieldLab/Core/Tracking/{TrackedObjectModels,TrackingStabilizer,SpatialTake,Replay,ReplayAnalysis,Simulation}.swift \
     BoxFieldLab/Core/Rendering/{MovieFrameTime,MoviePlayback,MovieFrame,FieldGeometry,StagePainter,TakeMovie,SpatialPhoto,StereoInspection}.swift \
-    Tools/StereoScanBenchmark.swift -o "$scratch/measure"
+    "$driver" -o "$scratch/measure"
+if [[ "$mode" == timing ]]; then
+    "$scratch/measure" "$movie"
+    exit 0
+fi
 run_trial() {
     "$scratch/measure" "$movie" "$1" "$2" "$3" "$scratch/rows" >> "$scratch/results"
     if [[ ! -e "$scratch/reference" ]]; then

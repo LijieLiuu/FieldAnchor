@@ -61,6 +61,7 @@ struct StereoMovieFrame: Sendable {
         case decoder = "This device cannot decode both eyes of an MV-HEVC movie."
         case changed = "The movie changed since it was opened. Reopen it to inspect this frame."
         case frame = "The decoder did not return a complete stereo pair at this time."
+        case picture = "The decoder did not return the expected movie pictures at this time."
         var errorDescription: String? { rawValue }
     }
 
@@ -85,6 +86,52 @@ struct StereoMovieFrame: Sendable {
         let pairs = try await read(timing.index..<(timing.index + 1), maximumInFlight: 1) { _, pair in pair }
         guard let result = pairs.first else { throw Problem.frame }
         return result
+    }
+
+    /// Compare neighboring presentation times in one view. Without a layer
+    /// request MV-HEVC supplies an untagged base picture. Never infer an eye
+    /// from it or combine the two times into a spatial photo.
+    @available(macOS 26, visionOS 26, *)
+    func timingImages(format: TakeMovie.Format) async throws -> (active: CGImage, following: CGImage?) {
+        try Task.checkCancellation()
+        let interval = FieldTrace.begin("Read frame timing")
+        defer { interval?.end() }
+        guard let asset = file.movieAsset else { throw MovieProblem.unsupported }
+        let stamp = try await file.originalMovieStamp()
+        guard try ScopedFile.MovieStamp(file.url) == stamp else { throw Problem.changed }
+        let (track, description) = try await verifiedTrack(in: asset, format: format)
+        let size = description.dimensions
+        let indices = timing.index..<min(timing.index + 2, timing.count)
+        let reader = try AVAssetReader(asset: asset)
+        reader.timeRange = timeRange(indices)
+        let output = AVAssetReaderTrackOutput(track: track, outputSettings: [
+            kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA
+        ])
+        let provider = reader.outputProvider(for: output)
+        try Task.checkCancellation()
+        try reader.start()
+        defer { if reader.status == .reading { reader.cancelReading() } }
+
+        var pictures = [CGImage]()
+        for index in indices {
+            try Task.checkCancellation()
+            guard let sample = try await provider.next(), sample.presentationTimeStamp == pts(index),
+                  case let .pixelBuffer(surface) = sample.content else { throw Problem.picture }
+            do {
+                pictures.append(try autoreleasepool {
+                    try Self.image(surface, width: Int(size.width), height: Int(size.height))
+                })
+            } catch Problem.frame {
+                throw Problem.picture
+            }
+        }
+        try Task.checkCancellation()
+        guard try await provider.next() == nil, reader.status == .completed,
+              let active = pictures.first else { throw Problem.picture }
+        try Task.checkCancellation()
+        guard try ScopedFile.MovieStamp(file.url) == stamp else { throw Problem.changed }
+        try Task.checkCancellation()
+        return (active, pictures.dropFirst().first)
     }
 
     /// Read in presentation order and analyze a bounded number of pairs at
@@ -193,6 +240,26 @@ struct StereoMovieFrame: Sendable {
         }
     }
 
+    private func verifiedTrack(in asset: AVURLAsset, format: TakeMovie.Format) async throws
+        -> (AVAssetTrack, CMFormatDescription) {
+        let checked = try await TakeMovie.inspect(asset: asset)
+        guard checked.format == format, checked.take == take else { throw Problem.changed }
+        guard let track = try await asset.loadTracks(withMediaType: .video).first,
+              let description = try await track.load(.formatDescriptions).first else { throw Problem.changed }
+        try Task.checkCancellation()
+        return (track, description)
+    }
+
+    private func pts(_ index: Int) -> CMTime {
+        CMTime(value: Int64(index), timescale: MovieFrameTime.fps)
+    }
+
+    // A short final image may last just one 60 kHz tick.
+    private func timeRange(_ indices: Range<Int>) -> CMTimeRange {
+        CMTimeRange(start: pts(indices.lowerBound),
+                    end: min(pts(indices.upperBound), MovieFrameTime.timestamp(take.duration)))
+    }
+
     @available(macOS 26, visionOS 26, *)
     private func read<Element: Sendable>(
         _ indices: Range<Int>, maximumInFlight: Int,
@@ -203,18 +270,13 @@ struct StereoMovieFrame: Sendable {
         guard VTIsStereoMVHEVCDecodeSupported() else { throw Problem.decoder }
         guard let asset = file.movieAsset else { throw MovieProblem.unsupported }
         _ = try await file.originalMovieStamp()
-        let checked = try await TakeMovie.inspect(asset: asset)
-        guard checked.format == .spatial, checked.take == take else { throw Problem.changed }
-        guard !indices.isEmpty, let track = try await asset.loadTracks(withMediaType: .video).first,
-              let description = try await track.load(.formatDescriptions).first else { throw Problem.frame }
+        guard !indices.isEmpty else { throw Problem.frame }
+        let (track, description) = try await verifiedTrack(in: asset, format: .spatial)
         let decoder = try Decoder(description)
         try Task.checkCancellation()
 
         let reader = try AVAssetReader(asset: asset)
-        // A short final image may last just one 60 kHz tick.
-        func pts(_ index: Int) -> CMTime { CMTime(value: Int64(index), timescale: MovieFrameTime.fps) }
-        reader.timeRange = CMTimeRange(start: pts(indices.lowerBound),
-                                       end: min(pts(indices.upperBound), MovieFrameTime.timestamp(take.duration)))
+        reader.timeRange = timeRange(indices)
         let settings: [String: Any] = [
             kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
             AVVideoDecompressionPropertiesKey: [
