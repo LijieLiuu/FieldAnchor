@@ -128,8 +128,24 @@ final class AppModel {
     @ObservationIgnored private var needsLiveFit = false
     @ObservationIgnored private var fittedLiveCamera: StageCamera?
 
+    enum Presentation: Equatable {
+        case closed, opening(UUID), open, closing
+
+        var isOpening: Bool {
+            if case .opening = self { return true }
+            return false
+        }
+
+        /// Installation and teardown may already have happened by the
+        /// time openImmersiveSpace returns to the requesting window.
+        mutating func cancelOpening(_ attempt: UUID) -> Bool {
+            guard self == .opening(attempt) else { return false }
+            self = .closed
+            return true
+        }
+    }
+
     #if os(visionOS)
-    enum Presentation { case closed, opening, open, closing }
     var compact = true
     var space = Presentation.closed
     let renderer = FieldRenderer()

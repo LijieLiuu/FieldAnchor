@@ -5,6 +5,7 @@ import SwiftUI
 struct ImmersiveTrackingView: View {
     let studio: AppModel
     @State private var id = UUID()
+    @State private var opening: AppModel.Presentation = .closed
     @State private var subscriptions: [EventSubscription] = []
     @Environment(\.openWindow) private var openWindow
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -31,7 +32,7 @@ struct ImmersiveTrackingView: View {
         let needsAsset = studio.space == .open && studio.hasVisibleWindow &&
             studio.options.showField && !studio.analytic && !studio.options.showSection
         RealityView { [weak studio] content, attachments in
-            guard let studio, !Task.isCancelled, studio.space == .opening || studio.space == .open else { return }
+            guard let studio, !Task.isCancelled, studio.space.isOpening || studio.space == .open else { return }
             subscriptions.forEach { $0.cancel() }
             renderer.mount(owner)
             renderer.reduceMotion = reduceMotion
@@ -113,11 +114,14 @@ struct ImmersiveTrackingView: View {
                     studio.pin(FieldProbe([p.x, p.y, 0]), owner: probeOwner)
                 }
         )
+        .onAppear { opening = studio.space }
         .onDisappear {
             subscriptions.forEach { $0.cancel() }
             subscriptions.removeAll()
             guard renderer.presentation == owner else {
-                if renderer.presentation == nil && studio.space == .opening { studio.uninstalled() }
+                if renderer.presentation == nil && opening.isOpening && studio.space == opening {
+                    studio.uninstalled()
+                }
                 return
             }
             renderer.unmount()

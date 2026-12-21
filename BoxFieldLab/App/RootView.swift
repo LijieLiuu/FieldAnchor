@@ -343,7 +343,7 @@ private struct StudioHeader: View {
             } label: {
                 Label(studio.space == .open ? "Exit space" : "Enter space", systemImage: "visionpro")
             }
-            .disabled(studio.space == .opening || studio.space == .closing)
+            .disabled(studio.space.isOpening || studio.space == .closing)
             .buttonStyle(StudioButton(prominent: true))
             #endif
             Button { sheet = .help } label: { Image(systemName: "questionmark") }
@@ -471,15 +471,13 @@ private struct StudioHeader: View {
         if studio.space == .open {
             await studio.closeSpace(using: dismissImmersiveSpace)
         } else if studio.space == .closed {
-            studio.space = .opening
+            let attempt = UUID()
+            studio.space = .opening(attempt)
             let result = await openImmersiveSpace(id: AppModel.immersiveSpaceID)
-            switch result {
-            case .opened: break // RealityView owns installation and teardown.
-            case .userCancelled: studio.space = .closed
-            case .error:
-                studio.space = .closed
+            if case .opened = result { return } // RealityView owns installation and teardown.
+            guard studio.space.cancelOpening(attempt) else { return }
+            if case .error = result {
                 studio.issue = "The immersive space could not open. Close any other immersive app and retry."
-            @unknown default: studio.space = .closed
             }
         }
     }

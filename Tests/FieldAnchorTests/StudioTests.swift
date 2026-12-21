@@ -5,6 +5,30 @@ import simd
 
 @Suite("Desktop studio transitions")
 @MainActor struct StudioTests {
+    @Test func lateOpeningResultCannotCloseAReplacementSpace() {
+        let first = UUID(), second = UUID()
+        var space = AppModel.Presentation.opening(first)
+        #expect(space.isOpening)
+        let cancelled = space.cancelOpening(first)
+        #expect(cancelled)
+        #expect(space == .closed)
+        #expect(!space.isOpening)
+
+        // Simulate a retry before the original window receives its result.
+        space = .opening(second)
+        let stale = space.cancelOpening(first)
+        #expect(!stale)
+        #expect(space == .opening(second))
+        let current = space.cancelOpening(second)
+        #expect(current)
+        for state in [AppModel.Presentation.closed, .open, .closing] {
+            space = state
+            let late = space.cancelOpening(second)
+            #expect(!late)
+            #expect(space == state)
+        }
+    }
+
     @Test func aTuningSheetCannotChangeAReplacementTakeOrAnotherWindowsSettings() {
         let studio = AppModel()
         studio.startDemo(.rotation)
