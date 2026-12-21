@@ -115,6 +115,34 @@ import Testing
         #expect(fallback.fieldVisualSourceName.hasPrefix("Procedural fallback"))
     }
 
+    @Test func reduceMotionFreezesDecorationWithoutFreezingTheObject() async throws {
+        let renderer = FieldRenderer(), owner = UUID()
+        renderer.mount(owner)
+        await renderer.loadPreferredFieldVisualIfNeeded(for: owner) { _ in nil }
+        let trace = try #require(renderer.rootEntity.findEntity(named: "Particle trace"))
+        let replay = PreparedReplay(try TrackingScenario.steadyOrbit.makeTake())
+        func draw(_ time: Double, reduce: Bool) {
+            renderer.reduceMotion = reduce
+            renderer.update(state: replay.sample(at: time).state, debugOptions: .init(), options: .init(),
+                            isSynthetic: true, lossDuration: 0.75, analytic: false, now: time)
+        }
+        draw(1, reduce: true)
+        let orientation = trace.orientation
+        let position = trace.position(relativeTo: nil)
+        draw(2, reduce: true)
+        #expect(trace.isEnabledInHierarchy)
+        #expect(simd_distance(trace.position(relativeTo: nil), position) > 0.001)
+        #expect(angularDistance(orientation, trace.orientation) < 0.001)
+        draw(2, reduce: false)
+        let moving = trace.orientation
+        #expect(abs(angularDistance(orientation, moving) - 0.7) < 0.001)
+        draw(2, reduce: true)
+        draw(3, reduce: true)
+        #expect(angularDistance(moving, trace.orientation) < 0.001)
+        draw(3, reduce: false)
+        #expect(abs(angularDistance(moving, trace.orientation) - 0.35) < 0.001)
+    }
+
     @Test func probeCoordinatesAndTrackingLoss() throws {
         let renderer = FieldRenderer()
         renderer.mount(UUID())

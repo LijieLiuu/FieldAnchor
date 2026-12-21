@@ -17,6 +17,7 @@ final class FieldRenderer {
     private(set) var presentation: UUID?
     private(set) var fieldVisualSourceName = "Particle trace not loaded"
     private(set) var geometryError: String?
+    var reduceMotion = false
 
     private let rawAnchor = Entity()
     private let displayAnchor = Entity()
@@ -252,7 +253,9 @@ final class FieldRenderer {
             else { dipole.components.remove(OpacityComponent.self) }
         }
         externalField.show(options.showField && !analytic && (externalLoaded || fallbackLoaded))
-        if layout.elevatedFallback && options.showField && lastFallbackTime != now {
+        // Freeze just the decorative spin. Its parent must still follow
+        // the object, including when the person turns on Reduce Motion.
+        if layout.elevatedFallback && options.showField && !reduceMotion && lastFallbackTime != now {
             lastFallbackTime = now
             // Absolute time prevents spin while paused and drift after a seek.
             externalField.orientation = simd_quatf(angle: Float((now * 0.35).truncatingRemainder(dividingBy: 2 * .pi)),

@@ -7,6 +7,7 @@ struct ImmersiveTrackingView: View {
     @State private var id = UUID()
     @State private var subscriptions: [EventSubscription] = []
     @Environment(\.openWindow) private var openWindow
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     #if targetEnvironment(simulator)
     @Environment(\.dismissWindow) private var dismissWindow
     #endif
@@ -32,6 +33,7 @@ struct ImmersiveTrackingView: View {
             guard let studio, !Task.isCancelled, studio.space == .opening || studio.space == .open else { return }
             subscriptions.forEach { $0.cancel() }
             renderer.mount(owner)
+            renderer.reduceMotion = reduceMotion
             content.add(renderer.rootEntity)
             Self.placeRecovery(in: &content, controls: attachments.entity(for: "controls"),
                                needed: !studio.hasVisibleWindow)
@@ -66,6 +68,7 @@ struct ImmersiveTrackingView: View {
             #endif
         } update: { content, attachments in
             guard renderer.presentation == owner else { return }
+            renderer.reduceMotion = reduceMotion
             Self.placeRecovery(in: &content, controls: attachments.entity(for: "controls"),
                                needed: !studio.hasVisibleWindow)
         } placeholder: {
