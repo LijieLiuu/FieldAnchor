@@ -19,9 +19,14 @@ import Foundation
             ("window", preview, CGFloat(1), StageCamera.Eye.center),
             ("retina", preview, 2, .center),
             ("left_eye", movie, 1, .left),
-            ("right_eye", movie, 1, .right)
+            ("right_eye", movie, 1, .right),
+            ("orbit", preview, 2, .center),
+            ("zoom", preview, 2, .center),
+            ("alternate", preview, 2, .center),
+            ("intermittent", preview, 2, .center)
         ] {
-            let camera = eye == .center ? StageCamera(preview: replay) : StageCamera(movie: replay)
+            let start = eye == .center ? StageCamera(preview: replay) : StageCamera(movie: replay)
+            var camera = start
             let w = Int(size.width * scale)
             let h = Int(size.height * scale)
             func surface() -> CGContext {
@@ -51,12 +56,22 @@ import Foundation
             }
             let painter = StagePainter(reused, size: size, camera: camera, eye: eye, frame: frames[0],
                                        parameters: replay.parameters)
-            guard cache.image(for: painter, scale: scale) != nil else {
+            guard cache.layer(for: painter, scale: scale)?.includesGrid == true else {
                 FileHandle.standardError.write(Data("No cached bitmap in \(name)\n".utf8))
                 exit(1)
             }
             var samples = [[Double](), [Double]()]
             for (i, frame) in frames.enumerated() {
+                // Repeated positions model a gesture feed slower than redraw.
+                switch name {
+                case "orbit":
+                    camera.azimuth = start.azimuth + Float(i) * 0.016
+                    camera.elevation = start.elevation + 0.45 * cos(Float(i) * 0.02)
+                case "zoom": camera.zoom = start.zoom + 0.35 * sin(Float(i) * 0.08)
+                case "alternate": camera.azimuth = start.azimuth + Float(i / 2) * 0.02
+                case "intermittent": camera.elevation = start.elevation + 0.70 * cos(Float(i / 4) * 0.12)
+                default: break
+                }
                 let first = i.isMultiple(of: 2) ? 0 : 1
                 for mode in [first, 1 - first] {
                     samples[mode].append(draw(frame, cached: mode == 1))

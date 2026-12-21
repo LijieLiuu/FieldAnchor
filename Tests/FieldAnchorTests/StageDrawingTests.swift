@@ -130,43 +130,137 @@ struct StageDrawingTests {
         #expect(try pixels(at: 1.6, particles: true) != pixels(at: 2.1, particles: true))
     }
 
+    @Test(arguments: [false, true])
+    func changingAndSettledCamerasMatchDirectPixels(flipped: Bool) throws {
+        let replay = PreparedReplay(try TrackingScenario.phoneLift.makeTake())
+        var camera = StageCamera(preview: replay, section: true)
+        let cache = StagePainter.Backdrop()
+        let probe = try #require(FieldProbe([0.4, 0.6, 0]))
+        for scale: CGFloat in [1, 1.5, 2] {
+            let direct = try surface(scale: scale, flipped: flipped)
+            let reused = try surface(scale: scale, flipped: flipped)
+            for i in 0..<36 {
+                let eye: StageCamera.Eye = i < 15 ? .center : i < 24 ? .left : .right
+                if (2...7).contains(i) { camera.azimuth += 0.3 }
+                if (8...13).contains(i) { camera.elevation -= 0.13 }
+                if (25...27).contains(i) { camera.zoom += 0.05 }
+                let frame = replay.sample(at: replay.duration * Double(i) / 36)
+                let options = StageOptions(showField: i % 5 != 1, showSection: i.isMultiple(of: 3), probes: [probe])
+                func draw(_ target: CGContext, _ backdrop: StagePainter.Backdrop?) {
+                    StagePainter(target, size: size, camera: camera, eye: eye, frame: frame,
+                                 parameters: replay.parameters, options: options).draw(backdrop: backdrop, scale: scale)
+                    target.flush()
+                }
+                draw(direct, nil)
+                draw(reused, cache)
+                let equal = withExtendedLifetime((direct, reused)) {
+                    memcmp(direct.data!, reused.data!, direct.height * direct.bytesPerRow) == 0
+                }
+                try #require(equal, "Changed pixels for \(eye), scale \(scale), frame \(i)")
+            }
+        }
+    }
+
     @Test func invalidatesOnProjectionAndScaleChanges() throws {
         let replay = PreparedReplay(try TrackingScenario.hiddenStop.makeTake())
         var camera = StageCamera(take: replay.take)
         let context = try surface(scale: 1, flipped: true)
+        let retina = try surface(scale: 2, flipped: true)
         let cache = StagePainter.Backdrop()
-        func image(_ time: Double = 0, eye: StageCamera.Eye = .center, scale: CGFloat = 1,
-                   width: CGFloat = 320) -> CGImage? {
-            let painter = StagePainter(context, size: CGSize(width: width, height: size.height), camera: camera,
+        func layer(_ time: Double = 0, eye: StageCamera.Eye = .center, scale: CGFloat = 1,
+                   width: CGFloat = 320) -> StagePainter.Backdrop.Layer? {
+            let painter = StagePainter(scale == 2 ? retina : context, size: CGSize(width: width, height: size.height), camera: camera,
                                        eye: eye, frame: replay.sample(at: time), parameters: replay.parameters)
-            return cache.image(for: painter, scale: scale)
+            return cache.layer(for: painter, scale: scale)
         }
 
-        #expect(image() == nil)
-        let first = try #require(image())
-        #expect(image(4.5) === first)
+        #expect(layer() == nil)
+        let first = try #require(layer())
+        #expect(first.includesGrid)
+        for _ in 0..<10 { #expect(layer(4.5)?.image === first.image) }
         camera.azimuth += 0.1
-        #expect(image() == nil)
+        let vignette = try #require(layer())
+        #expect(!vignette.includesGrid && vignette.image !== first.image)
         camera.elevation += 0.2
-        #expect(image() == nil)
+        #expect(layer()?.image === vignette.image)
         camera.zoom = 1.4
-        #expect(image() == nil)
-        let changed = try #require(image())
-        #expect(changed !== first)
-        #expect(image(scale: 2) == nil)
-        #expect(image(scale: 2)?.width == 640)
-        #expect(image(scale: 2, width: 320.5) == nil)
-        #expect(image(scale: 2, width: 320.5)?.width == 641)
-        #expect(image(eye: .left) == nil)
-        let left = try #require(image(eye: .left))
-        #expect(image(eye: .right) == nil)
-        let right = try #require(image(eye: .right))
-        #expect(left !== right)
+        #expect(layer()?.image === vignette.image)
+        // Slower gesture events must not continually rebuild the full image.
+        for _ in 0..<5 { #expect(layer()?.image === vignette.image) }
+        let settled = try #require(layer())
+        #expect(settled.includesGrid && settled.image !== first.image && settled.image !== vignette.image)
+        #expect(layer()?.image === settled.image)
+        #expect(layer(scale: 2) == nil)
+        #expect(layer(scale: 2)?.image.width == 640)
+        #expect(layer(scale: 2, width: 320.5) == nil)
+        #expect(layer(scale: 2, width: 320.5)?.image.width == 641)
+        #expect(layer(eye: .left) == nil)
+        let left = try #require(layer(eye: .left))
+        #expect(left.includesGrid)
+        #expect(layer(eye: .right)?.includesGrid == false)
+        for _ in 0..<5 { #expect(layer(eye: .right)?.includesGrid == false) }
+        let right = try #require(layer(eye: .right))
+        #expect(right.includesGrid && left.image !== right.image)
 
         // A fractional pixel or a bitmap exceeding 16 MiB stays on the direct path.
-        for scale: CGFloat in [0, 1.001, 10, .infinity] {
-            #expect(image(scale: scale) == nil)
-            #expect(image(scale: scale) == nil)
+        for width: CGFloat in [320.5, 25_000] {
+            #expect(layer(width: width) == nil)
+            #expect(layer(width: width) == nil)
         }
+        for scale: CGFloat in [0, 1.001, 10, .infinity] {
+            #expect(layer(scale: scale) == nil)
+            #expect(layer(scale: scale) == nil)
+        }
+    }
+
+    @Test func nonNativeTransformsStayOnTheVectorPath() throws {
+        let replay = PreparedReplay(try TrackingScenario.hiddenStop.makeTake())
+        let camera = StageCamera(preview: replay)
+        let cache = StagePainter.Backdrop()
+        let cg = try surface(scale: 2, flipped: true)
+        let painter = StagePainter(cg, size: size, camera: camera, frame: replay.sample(at: 0), parameters: replay.parameters)
+        let _ = cache.layer(for: painter, scale: 2)
+        #expect(cache.layer(for: painter, scale: 2)?.includesGrid == true)
+        for transform in [CGAffineTransform(translationX: 0.25, y: 0), CGAffineTransform(rotationAngle: 0.05),
+                          CGAffineTransform(scaleX: 1.2, y: 0.9), CGAffineTransform(scaleX: -1, y: 1)] {
+            cg.saveGState()
+            cg.concatenate(transform)
+            #expect(cache.layer(for: painter, scale: 2) == nil)
+            #expect(cache.layer(for: painter, scale: 2) == nil)
+            cg.restoreGState()
+        }
+        #expect(cache.layer(for: painter, scale: 2)?.includesGrid == true)
+    }
+
+    @Test func recordedCanvasUsesOnlyTheCurrentProfileAndSize() async throws {
+        let cache = StagePainter.Backdrop()
+        func waitForLayer(scale: CGFloat) async throws -> StagePainter.Backdrop.Layer {
+            let end = ContinuousClock.now + .seconds(5)
+            while ContinuousClock.now < end {
+                if let layer = cache.recording(for: size, scale: scale) { return layer }
+                try await Task.sleep(for: .milliseconds(2))
+            }
+            throw CocoaError(.coderValueNotFound)
+        }
+        #expect(cache.recording(for: size, scale: 1) == nil)
+        let rgb = try #require(CGColorSpace(name: CGColorSpace.sRGB))
+        let p3 = try #require(CGColorSpace(name: CGColorSpace.displayP3))
+        cache.setWindowProfile(rgb)
+        #expect(cache.recording(for: size, scale: 1) == nil)
+        let first = try await waitForLayer(scale: 1)
+        #expect(first.image.colorSpace == rgb && !first.includesGrid && first.flipped)
+        cache.setWindowProfile(rgb)
+        #expect(cache.recording(for: size, scale: 1)?.image === first.image)
+        let transient = CGSize(width: 1500, height: 900)
+        #expect(cache.recording(for: transient, scale: 1) == nil)
+        #expect(cache.recording(for: transient, scale: 1) == nil)
+        cache.setWindowProfile(p3)
+        #expect(cache.recording(for: size, scale: 2) == nil)
+        let next = try await waitForLayer(scale: 2)
+        #expect(next.image.width == 640 && next.image.height == 360 && next.image.colorSpace == p3)
+        cache.setWindowProfile(nil)
+        #expect(cache.recording(for: size, scale: 2) == nil)
+        cache.setWindowProfile(p3)
+        #expect(cache.recording(for: size, scale: 2) == nil)
     }
 }

@@ -224,8 +224,51 @@ private struct ReconstructionCanvas: View {
                              options: options).draw(backdrop: backdrop, scale: displayScale)
             }
         }
+        #if os(macOS)
+        .background {
+            PreviewProfile(backdrop: backdrop)
+                .frame(width: 0, height: 0)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        }
+        #endif
     }
 }
+
+#if os(macOS)
+/// Obtain the destination of this canvas, including moves between differently
+/// calibrated displays. An offscreen window can have no profile.
+private struct PreviewProfile: NSViewRepresentable {
+    let backdrop: StagePainter.Backdrop
+
+    final class Reader: NSView {
+        weak var backdrop: StagePainter.Backdrop?
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            updateProfile()
+        }
+
+        override func viewDidChangeBackingProperties() {
+            super.viewDidChangeBackingProperties()
+            updateProfile()
+        }
+
+        func updateProfile() {
+            backdrop?.setWindowProfile(window?.colorSpace?.cgColorSpace)
+        }
+    }
+
+    func makeNSView(context: Context) -> Reader { Reader() }
+
+    func updateNSView(_ view: Reader, context: Context) {
+        if view.backdrop !== backdrop {
+            view.backdrop = backdrop
+            view.updateProfile()
+        }
+    }
+}
+#endif
 
 private extension AppModel {
     var titleForStage: String {

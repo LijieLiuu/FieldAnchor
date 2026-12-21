@@ -39,55 +39,144 @@ struct StagePainter {
         self.options = options
     }
 
-    private func ink(_ rgb: UInt32, _ alpha: CGFloat = 1) -> CGColor {
+    private static func pigment(_ rgb: UInt32, _ alpha: CGFloat = 1) -> CGColor {
         CGColor(srgbRed: CGFloat((rgb >> 16) & 255) / 255, green: CGFloat((rgb >> 8) & 255) / 255,
                 blue: CGFloat(rgb & 255) / 255, alpha: alpha)
     }
 
-    /// One bitmap per preview or export eye. During a drag or live resize,
-    /// draw directly until the same projection is requested twice in a row.
+    private func ink(_ rgb: UInt32, _ alpha: CGFloat = 1) -> CGColor { Self.pigment(rgb, alpha) }
+
+    /// One native-resolution bitmap per preview or export eye. A vignette
+    /// depends on the backing surface. Only the grid depends on the camera.
     final class Backdrop: Sendable {
-        private struct Key: Equatable {
-            let camera: StageCamera
-            let eye: StageCamera.Eye
+        private struct Surface: Equatable, Sendable {
             let size: CGSize
             let scale: CGFloat
             let flipped: Bool
-            let colorSpace: CGColorSpace?
+            let space: CGColorSpace
+            let recording: Bool
+
+            var fits: Bool {
+                let w = size.width * scale, h = size.height * scale
+                return scale > 0 && w > 0 && h > 0 && w.rounded() == w && h.rounded() == h
+                    && w * h <= 4_194_304 && space.model == .rgb
+            }
+
+            func bitmap() -> CGContext? {
+                guard fits else { return nil }
+                let w = Int(size.width * scale), h = Int(size.height * scale)
+                guard let cg = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4,
+                    space: space, bitmapInfo: CGBitmapInfo.byteOrder32Little.rawValue | CGImageAlphaInfo.premultipliedFirst.rawValue)
+                else { return nil }
+                if flipped { cg.translateBy(x: 0, y: CGFloat(h)) }
+                cg.scaleBy(x: scale, y: flipped ? -scale : scale)
+                return cg
+            }
         }
 
-        private let last = Mutex<(key: Key?, image: CGImage?)>((nil, nil))
+        struct Layer: Sendable {
+            let image: CGImage
+            let includesGrid: Bool
+            let flipped: Bool
+        }
 
-        func image(for painter: StagePainter, scale: CGFloat) -> CGImage? {
-            let key = Key(camera: painter.camera, eye: painter.eye, size: painter.size, scale: scale,
-                          flipped: painter.context.ctm.d < 0, colorSpace: painter.context.colorSpace)
-            return last.withLock { slot in
-                guard slot.key == key else {
-                    slot = (key, nil)
+        private struct Slot {
+            var surface: Surface?
+            var camera: StageCamera?
+            var eye: StageCamera.Eye?
+            var layer: Layer?
+            var settled = 0
+            var preparing = false
+            var profile: CGColorSpace?
+
+            mutating func reload(_ surface: Surface?, camera: StageCamera? = nil, eye: StageCamera.Eye? = nil) {
+                // A previous, unrelated surface may still be drawing. Keep
+                // that job counted until it leaves the worker.
+                self = Slot(surface: surface, camera: camera, eye: eye, preparing: preparing, profile: profile)
+            }
+        }
+
+        private let last = Mutex(Slot())
+        private static let settlingFrames = 6
+
+        func setWindowProfile(_ profile: CGColorSpace?) {
+            last.withLock { slot in
+                guard slot.profile != profile else { return }
+                if slot.surface?.recording == true { slot.reload(nil) }
+                slot.profile = profile
+            }
+        }
+
+        /// SwiftUI may record vector commands with no RGB destination. The
+        /// hosting window supplies its display profile. Build the vignette
+        /// away from the recording thread. Until ready, draw directly.
+        /// Keep the grid live to avoid any rebuild on the first orbit frame.
+        func recording(for size: CGSize, scale: CGFloat) -> Layer? {
+            last.withLock { slot in
+                guard let profile = slot.profile else { return nil }
+                let surface = Surface(size: size, scale: scale, flipped: true, space: profile, recording: true)
+                guard slot.surface == surface else {
+                    slot.reload(surface)
                     return nil
                 }
-                if let image = slot.image { return image }
+                if let layer = slot.layer { return layer }
+                guard !slot.preparing, surface.fits else { return nil }
+                slot.preparing = true
+                DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+                    guard let self else { return }
+                    let bitmap = surface.bitmap()
+                    if let bitmap { StagePainter.vignette(in: bitmap, size: size) }
+                    let image = bitmap?.makeImage()
+                    self.last.withLock { current in
+                        current.preparing = false
+                        guard current.surface == surface, let image else { return }
+                        current.layer = Layer(image: image, includesGrid: false, flipped: true)
+                    }
+                }
+                return nil
+            }
+        }
 
-                // Keep the bitmap at native scale, capped at 16 MiB. Fall back
-                // to vector drawing instead of resampling a fractional pixel.
-                let w = key.size.width * scale
-                let h = key.size.height * scale
-                guard scale > 0, w > 0, h > 0, w.rounded() == w, h.rounded() == h,
-                      w * h <= 4_194_304,
-                      let space = key.colorSpace, space.model == .rgb,
-                      let bitmap = CGContext(data: nil, width: Int(w), height: Int(h), bitsPerComponent: 8,
-                          bytesPerRow: Int(w) * 4, space: space,
-                          bitmapInfo: CGBitmapInfo.byteOrder32Little.rawValue | CGImageAlphaInfo.premultipliedFirst.rawValue)
-                else { return nil }
-                // Match the rasterizer's scan direction, including gradient rounding.
-                if key.flipped { bitmap.translateBy(x: 0, y: h) }
-                bitmap.scaleBy(x: scale, y: key.flipped ? -scale : scale)
+        func layer(for painter: StagePainter, scale: CGFloat) -> Layer? {
+            let transform = painter.context.ctm
+            guard let space = painter.context.colorSpace else {
+                return transform.isIdentity ? recording(for: painter.size, scale: scale) : nil
+            }
+            // Avoid resampling the bitmap through a second transform.
+            guard transform.a == scale, abs(transform.d) == scale, transform.b == 0, transform.c == 0,
+                  transform.tx == 0, transform.ty == (transform.d < 0 ? painter.size.height * scale : 0)
+            else { return nil }
+            let surface = Surface(size: painter.size, scale: scale, flipped: transform.d < 0,
+                                  space: space, recording: false)
+            return last.withLock { slot in
+                guard slot.surface == surface else {
+                    slot.reload(surface, camera: painter.camera, eye: painter.eye)
+                    return nil
+                }
+                let same = slot.camera == painter.camera && slot.eye == painter.eye
+                slot.camera = painter.camera
+                slot.eye = painter.eye
+                // Avoid rebuilding the full background in the small gaps between
+                // gesture events. A fixed projection still caches on draw two.
+                slot.settled = same ? min(Self.settlingFrames, slot.settled + 1) : 0
+                if let layer = slot.layer {
+                    if layer.includesGrid && same { return layer }
+                    if !layer.includesGrid && slot.settled < Self.settlingFrames { return layer }
+                }
+                let pixels = (surface.size.width * scale) * (surface.size.height * scale)
+                // Promotion briefly needs two bitmaps. For larger surfaces
+                // release the first to stay within the same 16 MiB budget.
+                let base = same && pixels <= 2_097_152 ? slot.layer?.image : nil
+                slot.layer = nil
+                guard let bitmap = surface.bitmap() else { return nil }
                 var background = painter
                 background.context = bitmap
                 background.prepareContext()
-                background.backdrop()
-                slot.image = bitmap.makeImage()
-                return slot.image
+                if let base { background.copy(base, flipped: surface.flipped) }
+                else { StagePainter.vignette(in: bitmap, size: surface.size) }
+                if same { background.grid() }
+                slot.layer = bitmap.makeImage().map { Layer(image: $0, includesGrid: same, flipped: surface.flipped) }
+                return slot.layer
             }
         }
     }
@@ -102,16 +191,12 @@ struct StagePainter {
         context.saveGState()
         defer { context.restoreGState() }
         prepareContext()
-        if let image = cache?.image(for: self, scale: pixelScale) {
-            context.saveGState()
-            if context.ctm.d < 0 {
-                context.translateBy(x: 0, y: size.height)
-                context.scaleBy(x: 1, y: -1)
-            }
-            context.draw(image, in: CGRect(origin: .zero, size: size))
-            context.restoreGState()
+        if let layer = cache?.layer(for: self, scale: pixelScale) {
+            copy(layer.image, flipped: layer.flipped)
+            if !layer.includesGrid { grid() }
         } else {
-            backdrop()
+            Self.vignette(in: context, size: size)
+            grid()
         }
         let state = frame.state
         if state.lastSeenTimestamp == nil { return }
@@ -129,9 +214,9 @@ struct StagePainter {
             let halfHeight = simd_dot(simd_abs(vertical), extent) * 0.5
             let base = center - SIMD3<Float>(0, halfHeight, 0)
             let radius = CGFloat(projection.focal * scale / max(0.01, projection.depth(base)))
-            glow(projection.point(base), radius: radius * 1.35, color: ink(0x020811, 0.85 * opacity), aspect: 0.32)
+            Self.glow(in: context, projection.point(base), radius: radius * 1.35, color: ink(0x020811, 0.85 * opacity), aspect: 0.32)
             if options.showField {
-                glow(projection.point(center), radius: radius * 1.55,
+                Self.glow(in: context, projection.point(center), radius: radius * 1.55,
                      color: ink(0x0BABCA, 0.22 * opacity), aspect: 0.8)
             }
             body(center, orientation, extent: extent)
@@ -176,11 +261,24 @@ struct StagePainter {
         }
     }
 
-    private func backdrop() {
-        context.setFillColor(ink(0x07101D))
+    private func copy(_ image: CGImage, flipped: Bool) {
+        context.saveGState()
+        if flipped {
+            context.translateBy(x: 0, y: size.height)
+            context.scaleBy(x: 1, y: -1)
+        }
+        context.draw(image, in: CGRect(origin: .zero, size: size))
+        context.restoreGState()
+    }
+
+    private static func vignette(in context: CGContext, size: CGSize) {
+        context.setFillColor(pigment(0x07101D))
         context.fill(CGRect(origin: .zero, size: size))
-        glow(CGPoint(x: size.width * 0.5, y: size.height * 0.6), radius: size.width * 0.68,
-             color: ink(0x174052, 0.92), aspect: 0.74)
+        glow(in: context, CGPoint(x: size.width * 0.5, y: size.height * 0.6), radius: size.width * 0.68,
+             color: pigment(0x174052, 0.92), aspect: 0.74)
+    }
+
+    private func grid() {
         let d = projection.distance
         let step: Float = d * 0.08
         let pivot = projection.focus - SIMD3<Float>(0, d * 0.18, 0)
@@ -198,7 +296,7 @@ struct StagePainter {
         }
     }
 
-    private func glow(_ origin: CGPoint, radius: CGFloat, color: CGColor, aspect: CGFloat) {
+    private static func glow(in context: CGContext, _ origin: CGPoint, radius: CGFloat, color: CGColor, aspect: CGFloat) {
         guard radius.isFinite, radius > 0, let gradient = CGGradient(colorsSpace: CGColorSpace(name: CGColorSpace.sRGB),
             colors: [color, color.copy(alpha: 0) ?? color] as CFArray, locations: [0, 1]) else { return }
         context.saveGState()
