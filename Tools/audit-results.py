@@ -38,13 +38,15 @@ def number(value):
     return x
 
 
-def table(root, name, columns, expected):
+def table(root, name, columns, expected, measures=None):
     """Join by experiment IDs, never file order. Validate the complete design, including empty results."""
     rows = {}
     with (root / (name + ".csv")).open(encoding="utf-8", newline="") as source:
         data = csv.DictReader(source, strict=True)
         header = data.fieldnames
         check(header and len(set(header)) == len(header) and set(columns.split()) <= set(header), f"{name}: bad header")
+        if measures is not None:
+            check(set(header) == set(columns.split() + measures.split()), f"{name}: unexpected columns")
         for raw in data:
             check(None not in raw and None not in raw.values(), f"{name}:{data.line_num}: row width")
             row = {k: number(v) for k, v in raw.items()}
@@ -254,6 +256,56 @@ def returns(root):
               and 0 < r["ready_p50_ns"] <= r["ready_p95_ns"] <= r["ready_peak_ns"], (kind, policy))
     print("Occlusion loads across three meshes, discard → reuse",
           " → ".join(str(sum(r["loads"] for r in data.values() if r["policy"] == p)) for p in ("discard", "reuse")))
+
+
+def reference_drift(root):
+    offsets = [("fixed", 0), *product("xyz", (-9, -.5, .5, 9))]
+    policies = ("reported", "acquired")
+    ids = ((kind, axis, d, arm, policy) for kind, (axis, d), arm, policy in
+           product(("box", "phone", "keyboard"), offsets, ("start", "midstream"), policies))
+    counts = "trials moved_over_1um missed_picks"
+    peaks = "peak_shift_mm peak_replay_mm peak_hit_local"
+    data = table(root, "reference-drift", "kind axis delta_mm recording policy", ids, counts + " " + peaks)
+
+    # For a Z shift the camera ray intersects a different local XY plane.
+    # Transform its direction into the object's tilted and yaw-only frames.
+    x, y, z = (v / math.sqrt(1.41) for v in (.4, 1, -.5))
+    tilted, upright = [], []
+    for angle in (-.5, 0, .5):
+        c, s = math.cos(angle), math.sin(angle)
+        dz = c + z * z * (1 - c)
+        tilted.append(((x * z * (1 - c) - y * s) / dz, (y * z * (1 - c) + x * s) / dz))
+        upright.append((-(x * z * (1 - c) + y * s) / dz, 0))
+    for key, r in data.items():
+        kind, axis, delta, arm, policy = key
+        check(all(isinstance(r[k], int) for k in counts.split()) and r["trials"] == 18, key)
+        check(all(r[k] >= 0 for k in peaks.split()), key)
+        shared([r, data[kind, axis, delta, "start", policy]], "peak_shift_mm peak_hit_local", key)
+        if policy == "acquired" or axis == "fixed":
+            shared([r, data[kind, "fixed", 0, arm, "acquired"]], counts + " " + peaks, key)
+            check(r["moved_over_1um"] == r["missed_picks"] == 0 and r["peak_hit_local"] < 1e-6
+                  and max(r["peak_shift_mm"], r["peak_replay_mm"]) < 1e-5, key)
+            continue
+        # Center moves by d along one axis, longest extent changes by 2d.
+        dx, dy = .6 + (axis == "x"), 2.4 + (axis == "y")
+        shift = abs(delta) * math.sqrt(dx * dx + dy * dy + (axis == "z"))
+        close(r["peak_shift_mm"], shift, key, .001)
+        close(r["peak_replay_mm"], shift, key, .001)
+        # Each of six orientations is sampled at three reporting intervals.
+        rays = tilted + (tilted if kind == "phone" else upright) if axis == "z" else [(0, 0)] * 6
+        scale = delta / (162 + 2 * delta)
+        hits = []
+        for a, b in rays:
+            u, v = scale * (dx - a), scale * (dy - b)
+            if math.hypot(.3 - u, 1.2 - v) <= 1.45:
+                hits.append(math.hypot(u, v))
+        check(r["moved_over_1um"] == 18 and r["missed_picks"] == 3 * (6 - len(hits)), key)
+        close(r["peak_hit_local"], max(hits, default=0), key, 1e-6 if hits else 0)
+    for p in policies:
+        group = [r for r in data.values() if r["axis"] != "fixed" and r["policy"] == p]
+        print(f'Reference {p}, changing bounds, {total(group, "trials")} trials, '
+              f'{total(group, "moved_over_1um")} moved, {total(group, "missed_picks")} missed picks, '
+              f'peak replay error {max(r["peak_replay_mm"] for r in group):.6f} mm')
 
 
 def stereo(root):
@@ -511,6 +563,8 @@ def photos(root, source, count, profile, parity=None):
     db = " / ".join(f"{psnr(math.fsum(errors[q]) / count):.2f}" for q in levels)
     same = " / ".join(str(sum(data[i, q]["identical_matches"] for i in range(count))) for q in levels)
     frames = [data[i, 1] for i in range(count)]
+    if source == "stop":
+        photo_cost(root, data[48, .95])
     matched = total(frames, "movie_matched")
     margins = [r["psnr_db"] - r["neighbor_psnr_db"] for r in frames if "" not in (r["psnr_db"], r["neighbor_psnr_db"])]
     weakest = f"{min(margins):+.3f} dB" if margins else "unavailable"
@@ -518,6 +572,54 @@ def photos(root, source, count, profile, parity=None):
           f'ties/losses neighbor {counts("neighbor_result")}, swapped {counts("swap_result")}. '
           f"Quality 1 minimum finite neighbor margin {weakest}")
     return frames
+
+
+def photo_cost(root, still):
+    policies = ("ordinary-scalar", "ordinary-simd", "resolved-scalar", "resolved-simd")
+    metrics = "heic_bytes matches left_rms left_peak left_x left_y right_rms right_peak right_x right_y"
+    times = "analysis_ms left_ms right_ms through_left_ms through_both_ms"
+    sizes = "samples before_peak_rss_bytes peak_rss_bytes"
+    data = table(root, "photo-cost", "width_px round position", product((1280, 1920), range(1, 5), range(1, 5)),
+                 " ".join(("policy", sizes, times, metrics)))
+    integers = ("width_px round position " + sizes + " " + metrics).split()
+    for (width, trial, slot), r in data.items():
+        key = "photo-cost", width, trial, slot
+        check(all(isinstance(r[k], int) for k in integers if not k.endswith("_rms")), key)
+        check(r["policy"] == policies[((0, 1, 3, 2)[slot - 1] + trial - 1) % 4] and r["samples"] == 9, key)
+        check(0 < r["before_peak_rss_bytes"] <= r["peak_rss_bytes"] and 0 < r["heic_bytes"] <= 16 * 1024**2, key)
+        # Independent medians preserve ordering but need not add up.
+        analysis, left, right, first, both = (r[k] for k in times.split())
+        check(min(analysis, left, right) > 0 and max(analysis, left) < first < both and right < both, key)
+    groups = {w: [r for r in data.values() if r["width_px"] == w] for w in (1280, 1920)}
+    for width, group in groups.items():
+        shared(group, metrics, ("photo-cost", width))
+        r = group[0]
+        height = width * 9 // 16
+        if width == 1280:
+            check((r["heic_bytes"], r["matches"]) == (still["bytes"], still["photo_matched"]), "Hidden Stop pair 48")
+        # At most one accepted feature per search tile.
+        tile = max(8, width // 44, height // 25)
+        columns = len(range(5 + width // 25, width - 5 - width // 25, tile))
+        check(0 < r["matches"] <= columns * len(range(8, height - 8, tile)), ("photo-cost", width))
+        for side in ("left_", "right_"):
+            rms, peak, x, y = (r[side + k] for k in ("rms", "peak", "x", "y"))
+            check(0 <= x < width and 0 <= y < height and 0 < rms <= peak <= 255, (width, side))
+            # The unamplified three-channel sum of squared code differences is integral.
+            channels = 3 * width * height
+            squared = round(rms * rms * channels)
+            check(squared >= peak**2 and math.sqrt(squared / channels) == rms, (width, side, "RGB RMS"))
+
+    for width, group in groups.items():
+        def medians(field):
+            return [median(r[field] for r in group if r["policy"] == p) for p in policies]
+
+        both = medians("through_both_ms")
+        first = medians("through_left_ms")
+        peaks = medians("peak_rss_bytes")
+        print(f'Photo review {width}, ordinary scalar / SIMD then resolved scalar / SIMD, both eyes (ms) '
+              + " / ".join(f"{t:.2f}" for t in both)
+              + f", first / both reductions {1 - first[-1] / first[0]:.1%} / {1 - both[-1] / both[0]:.1%}, "
+              f"peak RSS change {(peaks[-1] - peaks[0]) / 1024**2:+.2f} MiB")
 
 
 def playback(root):
@@ -613,6 +715,7 @@ def main():
     fusion(root)
     adaptive(root)
     returns(root)
+    reference_drift(root)
     outages(root)
     stereo(root)
     for lab in ("solar-6", "solar-14"):

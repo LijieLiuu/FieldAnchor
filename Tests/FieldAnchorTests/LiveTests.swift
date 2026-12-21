@@ -76,6 +76,25 @@ struct LiveTests {
         #expect(live.recording == previous)
     }
 
+    @Test(arguments: [TrackedObjectKind.phone, .box])
+    func armedCaptureFollowsTheSameReferenceAcrossLoss(kind: TrackedObjectKind) throws {
+        var live = LiveTracking(parameters: .defaults)
+        live.consume(.update(observation(100)), receivedAt: 100)
+        live.arm(at: 100.01)
+        live.consume(.update(observation(101, x: 0.5, kind: kind)), receivedAt: 101)
+        let x = live.sample(at: 101, relative: true).state.displayWorldTransform.translation.x
+        if kind == .phone {
+            #expect(live.decision == .acquired && !live.recordingActive)
+            #expect(live.notice == SpatialTake.Problem.identity.localizedDescription && live.recording == nil)
+            #expect(live.previewOrigin?.x == 0.5 && x == 0)
+        } else {
+            #expect(live.decision == .reacquired && live.recordingActive)
+            #expect(live.previewOrigin?.x == 0 && x == 0.5)
+            live.stopRecording(at: 101.2)
+            #expect(live.recording?.kind == .box)
+        }
+    }
+
     @Test func pendingCaptureIsBoundedDuringSilenceAndRemoval() {
         var live = LiveTracking(parameters: .defaults)
         live.consume(.update(observation(1)))

@@ -310,7 +310,9 @@ struct LiveTracking {
         count += 1
         // Even a hidden terminal sample must remain in the preview's local
         // frame. Choose a new origin only once a replacement anchor arrives.
-        if let current = filter.activeID, priorID != current { previewOrigin = nil }
+        // A new reference kind can reuse an identifier after a hard loss.
+        // Reacquisition of the same reference retains its existing origin.
+        if let current = filter.activeID, priorID != current || result == .acquired { previewOrigin = nil }
         // Capture through the exact deadline. A later report must never
         // replace the endpoint, even if it rounds to the same microsecond.
         if armed || (recorder.map { delivery > $0.deadline } ?? false) {
@@ -323,7 +325,8 @@ struct LiveTracking {
                     previewOrigin = input.rawWorldTransform.translation
                 }
                 if let pending {
-                    guard pending.expectedID == nil || pending.expectedID == input.observationID else {
+                    guard pending.expectedID == nil ||
+                          (pending.expectedID == input.observationID && result != .acquired) else {
                         stopRecording(at: delivery, reason: SpatialTake.Problem.identity.localizedDescription)
                         return
                     }
