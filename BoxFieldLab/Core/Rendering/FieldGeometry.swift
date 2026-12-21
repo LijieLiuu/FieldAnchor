@@ -132,6 +132,32 @@ struct StageCamera: Sendable, Equatable {
         distance = max(distance, fit.distance(state, reference: frame.reference, center: center))
     }
 
+    /// One camera for both sides of a report boundary. Fit the estimates and
+    /// references together. An invisible raw outlier should not shrink the pair.
+    init(comparing earlier: ReplayFrame, with later: ReplayFrame, in take: SpatialTake, sideView: Bool) {
+        var points: [SIMD3<Float>] = []
+        for frame in [earlier, later] {
+            if frame.state.hasPose { points.append(frame.state.displayWorldTransform.transformPoint(take.center)) }
+            if let reference = frame.reference { points.append(reference.transformPoint(take.center)) }
+        }
+        let focus = points.isEmpty ? SpatialTake.stageOrigin : points.reduce(.zero, +) / Float(points.count)
+        self.init(focus: focus, distance: Self.minimumDistance)
+        if sideView {
+            // Set the horizontal sightline perpendicular to the center shift.
+            // Both points then have the same depth, even for vertical motion.
+            // Keep the hemisphere closest to the standard inspection camera.
+            let a = earlier.state.displayWorldTransform.transformPoint(take.center)
+            let delta = later.state.displayWorldTransform.transformPoint(take.center) - a
+            elevation = 0
+            if delta.x != 0 || delta.z != 0 {
+                let angle = atan2(-delta.z, delta.x)
+                azimuth = cos(angle - azimuth) >= 0 ? angle : angle + .pi
+            }
+        }
+        let fit = Framing(self, width: take.extent.max())
+        for point in points { distance = max(distance, fit.distance(to: point)) }
+    }
+
     /// Fit every encoded instant in both eyes before locking stereo metadata.
     /// This is presentation-only and never feeds the estimator.
     init(movie replay: PreparedReplay, captions: Bool = false, including instant: Double? = nil) {

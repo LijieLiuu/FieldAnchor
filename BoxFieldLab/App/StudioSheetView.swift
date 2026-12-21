@@ -54,6 +54,9 @@ struct StudioSheetView: View {
             } else if case let .externalVideo(movie, timing) = section {
                 StereoView(frame: .external(movie), back: { dismiss() }, save: acceptPhoto, openAtPeak: timing)
                     .id(ObjectIdentifier(movie.file))
+            } else if case let .poseTiming(timeline) = section {
+                PoseTimingView(timeline: timeline, close: { dismiss() })
+                    .id(timeline.id)
             } else if case let .frameTiming(interval) = section {
                 StereoFrameTimingView(interval: interval, close: { dismiss() })
                     .id(interval.id)
@@ -103,7 +106,7 @@ struct StudioSheetView: View {
                     case .diagnostics: diagnostics
                     case let .export(selection): exports(selection)
                     case .help: help
-                    case .movieFrame, .frameTiming, .time, .importedPhoto, .externalVideo: EmptyView()
+                    case .movieFrame, .frameTiming, .poseTiming, .time, .importedPhoto, .externalVideo: EmptyView()
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -580,7 +583,7 @@ struct StudioSheetView: View {
         Text("On a replay, Close-up pauses and frames the current pose. Try a different filter with the camera fixed. Overview, playback or a time change restores the wider view.")
         Text("Choose Probe and Example pair during Bad pose. Pin error compares the same point on Hold and Display with the reference. When the true pose is unknown, Pin shift compares raw and displayed positions.")
         SectionTitle("Review")
-        Text("Use Space to play or pause and the arrow keys to step between sensor events. Select the clock or press ⌘G to go to an exact time.")
+        Text("Use Space to play or pause and the arrow keys to step between sensor events. Select the clock or press ⌘G to go to an exact time. Open Pose timing to step across a single update without moving the playhead.")
         Text("Choose Inspect spatial photo to compare matching details in both decoded eyes. To inspect a different moment, use Export and Inspect stereo. Select a ring to inspect its shift. Coverage shows where matching failed. Depth uses focal length, camera separation and pixel shift.")
         Text("In Probe, choose Set coordinates to place A and B on the object’s XY plane. One unit equals the longest side of the object. Its center is (0, 0).")
         Text("Open a saved HEIC to inspect its original pixels without replacing your replay. Compatible external cameras show only pixel shifts.")

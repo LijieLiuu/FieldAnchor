@@ -209,7 +209,7 @@ struct StageView: View {
 
 /// Scope the cached bitmap to the reconstruction. Switching to the original
 /// video or the compact immersive controls releases its storage.
-private struct ReconstructionCanvas: View {
+struct ReconstructionCanvas: View {
     let camera: StageCamera
     let frame: ReplayFrame
     let parameters: StabilizerParameters

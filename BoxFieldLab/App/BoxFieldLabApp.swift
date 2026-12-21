@@ -17,6 +17,11 @@ struct BoxFieldLabApp: App {
                     .keyboardShortcut("o")
                     .disabled(!studio.files.canOpen || studio.live.recordingActive || studio.issue != nil)
             }
+            CommandGroup(after: .toolbar) {
+                Button("Inspect Pose Timing…") { studio.files.inspectPoseTiming(in: studio) }
+                    .keyboardShortcut("i")
+                    .disabled(!studio.files.canOpen || !studio.isReplay || studio.retuning || studio.issue != nil)
+            }
             CommandMenu("Demo") {
                 ForEach(Array(StudioDemo.allCases.enumerated()), id: \.offset) { index, example in
                     Button(example.rawValue) { studio.files.openDemo(example, in: studio) }

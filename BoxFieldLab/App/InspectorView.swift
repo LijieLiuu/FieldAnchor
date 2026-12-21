@@ -25,7 +25,7 @@ struct InspectorView: View {
                     #endif
                 }
                 Divider()
-                Telemetry(studio: studio)
+                Telemetry(studio: studio, files: files)
                 if studio.options.showSection || !studio.options.probes.isEmpty {
                     Divider()
                     Probes(studio: studio)
@@ -379,6 +379,7 @@ extension ReplayAnalysis.Metric {
 
 private struct Telemetry: View {
     let studio: AppModel
+    let files: StudioFiles
     var body: some View {
         let frame = studio.frame
         let state = frame.state
@@ -388,10 +389,22 @@ private struct Telemetry: View {
         let other = selected.companions(hasReference: frame.reference != nil)
         VStack(alignment: .leading, spacing: 12) {
             HStack {
-                SectionTitle("At playhead")
-                Spacer()
+                if studio.isReplay {
+                    Button { files.inspectPoseTiming(in: studio) } label: {
+                        Label("Pose timing", systemImage: "clock.arrow.2.circlepath")
+                    }
+                    .buttonStyle(StudioButton(compact: true))
+                    .disabled(studio.retuning)
+                    .accessibilityHint("Pause and trace the last accepted position back to its source time.")
+                    #if os(macOS)
+                    .help("Inspect the accepted pose and its age at this time (⌘I).")
+                    #else
+                    .keyboardShortcut("i", modifiers: .command)
+                    #endif
+                } else { SectionTitle("At playhead") }
+                Spacer(minLength: 2)
                 Text("Event \(frame.index + (studio.isReplay ? 1 : 0))")
-                    .font(StudioTheme.mono).foregroundStyle(StudioTheme.muted)
+                    .font(StudioTheme.mono).foregroundStyle(StudioTheme.muted).lineLimit(1).minimumScaleFactor(0.8)
             }
             HStack {
                 metric(selected.rawValue, selected.value(point), selected.unit, color: StudioTheme.cyan)
@@ -406,7 +419,9 @@ private struct Telemetry: View {
                        color: other.third == .age && state.trackingState != .tracked ? StudioTheme.amber : .white)
                 if studio.isReplay, let timing = studio.replay.take.timing {
                     let offset = studio.replay.take.frames[frame.index].deliveryOffsetUs
-                    metric(timing == .aligned ? "Aligned offset" : "Update to app", offset.map { Float($0) / 1000 }, "ms")
+                    metric(timing == .aligned ? "Aligned offset" : "Event offset", offset.map { Float($0) / 1000 }, "ms")
+                        .accessibilityHint("Latest event, including rejected reports. Open Pose timing for the accepted position.")
+                        .help("Arrival minus source time for this event. Pose age follows the accepted update.")
                 } else {
                     metric("Pose opacity", state.opacity(lossDuration: studio.parameters.temporaryLossDuration) * 100, "%")
                 }

@@ -7,6 +7,54 @@ import Testing
 struct GeometryTests {
     let size = CGSize(width: 1280, height: 720)
 
+    @Test func pairedSideViewPreservesCenterShiftAndFitsBothEstimates() throws {
+        let extent = SIMD3<Float>(0.08, 0.162, 0.012)
+        let identity = SIMD4<Float>(0, 0, 0, 1)
+        let start = SpatialTake.Pose(position: .zero, rotation: identity)
+        let turn = simd_quatf(angle: 0.7, axis: [0, 0, 1]).vector
+        for shift: SIMD3<Float> in [.zero, [0, 0.12, 0], [-0.03, -0.077, 0.098],
+                                    [0.055, -0.055, -0.112], [0.5, 1.2, -1.45], [0.0001, -0.8, 0]] {
+            let finish = SpatialTake.Pose(position: shift, rotation: shift.z == 0 ? identity : turn)
+            let take = try SpatialTake(source: .synthetic, kind: .phone, center: [0, 0.081, 0],
+                                       extent: extent, parameters: .defaults, frames: [
+                .init(timeUs: 0, event: .pose, observation: start, reference: finish),
+                .init(timeUs: 1_000_000, event: .pose, observation: finish, reference: start)
+            ])
+            let replay = PreparedReplay(take)
+            let a = replay.sample(at: 0)
+            let b = replay.sample(at: 1)
+            let centers = [a, b].map { $0.state.displayWorldTransform.transformPoint(take.center) }
+            for side in [true, false] {
+                let rig = StageCamera(comparing: a, with: b, in: take, sideView: side)
+                for bounds in [CGSize(width: 310, height: 152), CGSize(width: 335, height: 152)] {
+                    let view = rig.projection(in: bounds)
+                    if side {
+                        let depth = view.depth(centers[0])
+                        #expect(abs(depth - view.depth(centers[1])) < 1e-5)
+                        let lhs = view.point(centers[0])
+                        let rhs = view.point(centers[1])
+                        let pixels = hypot(lhs.x - rhs.x, lhs.y - rhs.y)
+                        let predicted = view.focal * simd_distance(centers[0], centers[1]) / depth
+                        #expect(abs(pixels - CGFloat(predicted)) < 0.001)
+                    }
+                    var margin = CGFloat.infinity
+                    for sample in [a, b] {
+                        let reference = try #require(sample.reference)
+                        for pose in [sample.state.displayWorldTransform, reference] {
+                            for path in Dipole.paths {
+                                for local in path.points {
+                                    let p = view.point(pose.transformPoint(take.center + local * extent.max()))
+                                    margin = min(margin, p.x, bounds.width - p.x, p.y, bounds.height - p.y)
+                                }
+                            }
+                        }
+                    }
+                    #expect(margin > 0)
+                }
+            }
+        }
+    }
+
     @Test func epipolarAlignmentAndCenteredOpticalAxes() {
         let rig = StageCamera(focus: .zero, distance: 1)
         let left = rig.projection(in: size, eye: .left)

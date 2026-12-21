@@ -92,6 +92,14 @@ struct PreparedReplay: Sendable {
         self.checkpoints = replay.checkpoints
     }
 
+    /// A source stamp uniquely identifies a pose within a valid take. A loss
+    /// or removal may share that stamp. The filter retains it verbatim through
+    /// display sampling, including when only the orientation was rejected.
+    func acceptedPosition(at index: Int) -> Bool {
+        let event = take.frames[index]
+        return event.event == .pose && checkpoints[index].filter.lastSourceTime == event.sensorSeconds
+    }
+
     /// Zero-order hold retains the latest report (including outliers) across
     /// misses. Use the same baseline for chart samples and exact-time seeks.
     func heldObservation(for frame: ReplayFrame) -> simd_float4x4? {

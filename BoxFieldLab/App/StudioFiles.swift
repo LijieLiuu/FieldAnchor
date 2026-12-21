@@ -165,6 +165,13 @@ final class StudioFiles {
         if problem == notice.problem { problem = nil }
     }
 
+    func inspectPoseTiming(in studio: AppModel) {
+        guard canOpen, studio.issue == nil, studio.isReplay, !studio.retuning else { return }
+        studio.pause()
+        let timeline = PoseTimeline(title: studio.title, replay: studio.replay, time: studio.frame.time)
+        sheet = .poseTiming(timeline)
+    }
+
     func openDemo(_ example: StudioDemo, in studio: AppModel) {
         guard canOpen, !studio.live.recordingActive, studio.issue == nil else { return }
         studio.startDemo(example)

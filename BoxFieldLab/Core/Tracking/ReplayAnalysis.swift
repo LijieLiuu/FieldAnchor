@@ -333,8 +333,7 @@ struct ReplayAnalysis: Sendable {
             let decision = replay.checkpoints[index].decision
             // Match LiveDiagnostics. Count accepted translations once,
             // including yaw-only rejection, and leave loss notices out.
-            if event.event == .pose, decision != .outlier, decision != .ignored,
-               let offset = event.deliveryOffsetUs {
+            if replay.acceptedPosition(at: index), let offset = event.deliveryOffsetUs {
                 offsets.append(Float(offset) / 1000)
             }
             if decision == .yawRejected { rejects += 1 }

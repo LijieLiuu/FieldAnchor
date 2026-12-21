@@ -96,6 +96,7 @@ struct TuningSelection: Equatable {
 enum StudioSheet: Identifiable {
     case tuning(TuningSelection), evaluation, diagnostics, export(ExportSelection), movieFrame(StereoMovieFrame), help
     case frameTiming(AuthoredInterval)
+    case poseTiming(PoseTimeline)
     case importedPhoto(ImportedPhoto)
     case externalVideo(ExternalStereoMovie, startAtPeak: Bool = false)
     case time(takeID: UUID, seconds: Double)
@@ -112,6 +113,7 @@ enum StudioSheet: Identifiable {
         case .externalVideo: "Spatial video"
         case .movieFrame: "Original stereo frame"
         case .frameTiming: "Frame timing"
+        case .poseTiming: "Pose timing"
         case .help: "A guide to FieldAnchor"
         }
     }
@@ -390,6 +392,10 @@ private struct StudioHeader: View {
                 } else {
                     files.open(local, in: studio)
                 }
+            } else if args.contains("--demo-pose-timing") {
+                files.openDemo(.delay, in: studio)
+                studio.go(to: 4.523456, in: studio.takeID)
+                files.inspectPoseTiming(in: studio)
             } else if args.contains("--demo-adaptive") {
                 studio.startDemo(.rotation)
                 var parameters = studio.parameters
