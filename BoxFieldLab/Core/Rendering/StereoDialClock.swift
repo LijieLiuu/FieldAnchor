@@ -60,9 +60,11 @@ enum StereoDialClock {
         let angle: Double  // radians, modulo pi/2
         let strength: Double
 
+        var usable: Bool { angle.isFinite && (0.35...1.000_001).contains(strength) }
+
         func agrees(with spin: Double) -> Bool {
-            strength >= 0.35 && strength <= 1.000_001 &&
-                abs((angle - spin).remainder(dividingBy: .pi / 2)) <= .pi / 18
+            // Include the mathematical boundary after wrapping a quarter turn.
+            usable && abs((angle - spin).remainder(dividingBy: .pi / 2)) <= .pi / 18 + 1e-12
         }
     }
 
@@ -72,6 +74,11 @@ enum StereoDialClock {
         let direction: Ray?
         let candidates: [Slot]
         let resolved: Slot?
+
+        func answer(withRays: Bool) -> Slot? {
+            if withRays { return resolved }
+            return candidates.count == 1 ? candidates[0] : nil
+        }
     }
 
     private struct Projection: Sendable {
@@ -131,10 +138,11 @@ enum StereoDialClock {
         let width = StereoLab.width, height = StereoLab.height, stride = image.bytesPerRow
         guard image.width == width, image.height == height, image.bitsPerPixel == 32, image.bitsPerComponent == 8,
               (4 * width ... 8 * width).contains(stride),
-              image.colorSpace?.name == CGColorSpace.sRGB,
+              image.colorSpace?.name == CGColorSpace.sRGB, image.decode == nil,
               image.alphaInfo == .noneSkipLast || image.alphaInfo == .premultipliedLast || image.alphaInfo == .last,
               !image.bitmapInfo.contains(.byteOrder32Little),
               let data = image.dataProvider?.data as Data?, data.count >= height * stride else { return nil }
+        let alpha = image.alphaInfo != .noneSkipLast
         return try data.withUnsafeBytes { (bytes: UnsafeRawBufferPointer) -> Reading? in
             var moon = Pin(), sun = Pin()
             for y in 0..<height {
@@ -142,6 +150,7 @@ enum StereoDialClock {
                 let row = y * stride
                 for x in 0..<width {
                     let i = row + x * 4
+                    if alpha && bytes[i + 3] != 255 { return nil }
                     if bytes[i] > 230 && bytes[i + 1] > 230 && bytes[i + 2] > 230 {
                         if x < width / 2 { moon.record(x, y) }
                         else { sun.record(x, y) }

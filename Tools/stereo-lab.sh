@@ -3,17 +3,22 @@
 #   bash Tools/stereo-lab.sh /tmp/solar-lunar
 #   bash Tools/stereo-lab.sh --stress /tmp/solar-lunar-6
 #   bash Tools/stereo-lab.sh --verify /tmp/solar-lunar/Solar-Lunar.mov /tmp/check
+#   bash Tools/stereo-lab.sh --clock /tmp/picture-time
+# --clock publishes tables only. Altered movies stay in private temporary storage.
 # Use new output folders. The lower target bitrate tests compression sensitivity
 # on the same motion. All content is generated locally without downloads.
 set -euo pipefail
 unset CDPATH
 usage() {
-    echo 'Usage: bash Tools/stereo-lab.sh [--stress | --verify MOVIE] NEW_OUTPUT_FOLDER' >&2
+    echo 'Usage: bash Tools/stereo-lab.sh [--stress | --verify MOVIE | --clock] NEW_OUTPUT_FOLDER' >&2
     exit 64
 }
 mode=make
 profile='14 Mb/s target'
-if [[ "${1:-}" == "--stress" ]]; then
+if [[ "${1:-}" == "--clock" ]]; then
+    mode=clock
+    shift
+elif [[ "${1:-}" == "--stress" ]]; then
     mode=stress
     profile='6 Mb/s target'
     shift
@@ -44,9 +49,16 @@ xcrun swiftc -swift-version 6 -target "$(uname -m)-apple-macos26.0" \
     BoxFieldLab/Core/Utilities/{TransformMath,FieldTrace}.swift \
     BoxFieldLab/Core/Tracking/{TrackedObjectModels,TrackingStabilizer,SpatialTake,Replay,ReplayAnalysis,Simulation}.swift \
     BoxFieldLab/Core/Rendering/{MovieFrameTime,MoviePlayback,MovieFrame,FieldGeometry,StagePainter,TakeMovie,SpatialPhoto,StereoInspection,StereoExternalMovie,StereoDialClock}.swift \
-    Tools/{MakeStereoLab,StereoLabOracle,StereoPhase}.swift -o "$scratch/lab"
+    Tools/{MakeStereoLab,StereoLabOracle,StereoPhase,StereoClockStudy}.swift -o "$scratch/lab"
 results="$scratch/results"
 mkdir "$results"
+if [[ "$mode" == clock ]]; then
+    "$scratch/lab" clock "$results"
+    mkdir "$output"
+    mv "$results"/{picture-time.csv,picture-time-cost.csv,summary.txt} "$output/"
+    cat "$output/summary.txt"
+    exit 0
+fi
 if [[ "$mode" != verify ]]; then
     "$scratch/lab" "$mode" "$results"
     movie="$results/Solar-Lunar.mov"

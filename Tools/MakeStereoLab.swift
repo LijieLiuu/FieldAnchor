@@ -26,13 +26,14 @@ final class LabRenderer {
         pipeline = try gpu.makeComputePipelineState(function: function)
     }
 
-    func render(at pts: CMTime, right: Bool, pool: CVMutablePixelBuffer.Pool) throws -> CVReadOnlyPixelBuffer {
-        let near = StereoLab.Dial(near: true, seconds: pts.seconds)
-        let far = StereoLab.Dial(near: false, seconds: pts.seconds)
-        let x = Float(StereoLab.separation * (right ? 0.5 : -0.5))
+    func render(_ exposure: StereoClockStudy.Exposure, pool: CVMutablePixelBuffer.Pool) throws -> CVReadOnlyPixelBuffer {
+        let near = StereoLab.Dial(near: true, seconds: exposure.time.seconds)
+        let far = StereoLab.Dial(near: false, seconds: exposure.time.seconds)
+        let x = Float(StereoLab.separation * (exposure.right ? 0.5 : -0.5))
+        let engraving = near.spin + Double(exposure.turnDegrees) * .pi / 180
         let parameters: [SIMD4<Float>] = [
             .init(x, Float(StereoLab.focal), Float(StereoLab.width), Float(StereoLab.height)),
-            .init(SIMD3<Float>(near.center), Float(near.radius)), .init(SIMD3<Float>(near.pivot), Float(near.spin)),
+            .init(SIMD3<Float>(near.center), Float(near.radius)), .init(SIMD3<Float>(near.pivot), Float(engraving)),
             .init(SIMD3<Float>(far.center), Float(far.radius)), .init(SIMD3<Float>(far.pivot), Float(far.spin))
         ]
         let buffer = try pool.makeMutablePixelBuffer()
@@ -74,17 +75,19 @@ final class LabRenderer {
             let folder = URL(filePath: args[2], directoryHint: .isDirectory)
             if args[1] == "measure", args.count == 4 {
                 try await StereoLabOracle.measure(URL(filePath: args[3]), folder: folder)
+            } else if args[1] == "clock", args.count == 3 {
+                try await StereoClockStudy.run(in: folder)
             } else if ["make", "stress"].contains(args[1]), args.count == 3 {
                 let url = folder.appendingPathComponent("Solar-Lunar.mov")
-                try await write(to: url, megabits: args[1] == "make" ? 14 : 6)
-            } else { throw LabError("Expected make, stress or measure with a source MOV.") }
+                _ = try await write(to: url, fixture: args[1] == "make" ? .native14 : .native6)
+            } else { throw LabError("Expected make, stress, clock or measure with a source MOV.") }
         } catch {
             FileHandle.standardError.write(Data("Stereo lab failed. \(error.localizedDescription)\n".utf8))
             exit(1)
         }
     }
 
-    private static func write(to url: URL, megabits: Int) async throws {
+    static func write(to url: URL, fixture: StereoClockStudy.Fixture) async throws -> [StereoClockStudy.Exposure] {
         guard VTIsStereoMVHEVCEncodeSupported(), VTIsStereoMVHEVCDecodeSupported() else {
             throw LabError("Requires stereo MV-HEVC encoding and decoding.")
         }
@@ -93,7 +96,7 @@ final class LabRenderer {
         defer { if writer.status == .writing { writer.cancelWriting() } }
         writer.movieTimeScale = StereoLab.scale
         let compression: [String: Any] = [
-            AVVideoAverageBitRateKey: megabits * 1_000_000,
+            AVVideoAverageBitRateKey: fixture.megabits * 1_000_000,
             AVVideoExpectedSourceFrameRateKey: 30,
             AVVideoMaxKeyFrameIntervalKey: 30,
             kVTCompressionPropertyKey_MVHEVCVideoLayerIDs as String: [0, 1],
@@ -125,22 +128,29 @@ final class LabRenderer {
         try writer.start()
         writer.startSession(atSourceTime: .zero)
         guard let pool = output.pixelBufferPool else { throw MovieProblem.pixels }
-        for pts in StereoLab.times {
+        // Keep the nominal PTS and eye tags in the container even when a
+        // control renders another view. Log the two exposures actually sent.
+        var log = [StereoClockStudy.Exposure]()
+        for (i, pts) in StereoLab.times.enumerated() {
             try Task.checkCancellation()
+            let a = fixture.exposure(i, right: false), b = fixture.exposure(i, right: true)
             let pair = try autoreleasepool {
-                let left = try renderer.render(at: pts, right: false, pool: pool)
-                let right = try renderer.render(at: pts, right: true, pool: pool)
+                let left = try renderer.render(a, pool: pool)
+                let right = try renderer.render(b, pool: pool)
                 return [
                     CMTaggedDynamicBuffer(tags: [.videoLayerID(0), .stereoView(.leftEye)], content: left),
                     CMTaggedDynamicBuffer(tags: [.videoLayerID(1), .stereoView(.rightEye)], content: right)
                 ]
             }
             try await TakeMovie.appendWhenReady { try output.appendImmediately(pair, with: pts) }
+            log.append(a)
+            log.append(b)
         }
         writer.endSession(atSourceTime: StereoLab.end)
         output.finish()
         await writer.finishWriting()
         guard writer.status == .completed else { throw writer.error ?? MovieProblem.writer }
+        return log
     }
 }
 

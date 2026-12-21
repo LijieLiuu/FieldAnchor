@@ -30,7 +30,7 @@ enum StereoLabOracle {
                 let row = y * image.bytesPerRow
                 for x in 0..<image.width {
                     let i = row + 4 * x
-                    if bytes[i] > 230 && bytes[i + 1] > 230 && bytes[i + 2] > 230 && bytes[i + 3] > 230 {
+                    if bytes[i] > 230 && bytes[i + 1] > 230 && bytes[i + 2] > 230 {
                         if x < image.width / 2 { near.record(x, y) } else { far.record(x, y) }
                     }
                 }
