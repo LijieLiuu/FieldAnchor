@@ -161,6 +161,72 @@ import Testing
         renderer.unmount()
     }
 
+    @Test(arguments: TrackedObjectKind.allCases)
+    func coldMaskRecoversOnTheSameAnchor(_ kind: TrackedObjectKind) async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let box = try unpack(kind, in: folder)
+        let root = Entity(), occlusion = ReferenceOcclusion()
+        let owner = UUID(), id = UUID()
+        var requests = 0
+        func update(offset: Float = 0, width: Float = 0, visible: Bool = true) {
+            let raw = simd_float4x4.worldUp(position: [0.18, 1.2, -0.5], yaw: 0.1)
+            let state = StabilizedTrackedState(kind: kind, timestamp: 1, rawWorldTransform: raw,
+                displayWorldTransform: matrix_identity_float4x4,
+                rawBoundingBoxCenter: (box.min + box.max) * 0.5 + [offset, 0, 0],
+                rawBoundingBoxExtent: box.max - box.min + [width, 0, 0],
+                trackingState: .tracked, rawTimestamp: 1, lastSeenTimestamp: 1)
+            let frame = ReplayFrame(index: 0, time: 1, state: state, decision: .corrected, reference: nil)
+            occlusion.update(owner: owner, anchorID: id, frame: frame, fieldVisible: visible, under: root) { _ in
+                requests += 1
+                return folder.appendingPathComponent("object.usdz")
+            }
+        }
+        func finish() async throws {
+            #expect(root.children.isEmpty && occlusion.status == .loading)
+            let deadline = ContinuousClock.now + .seconds(12)
+            while occlusion.status == .loading {
+                try #require(ContinuousClock.now < deadline)
+                try await Task.sleep(for: .milliseconds(10))
+            }
+        }
+
+        // A transient center error on the very first accepted observation
+        // must not permanently poison the mask for this anchor.
+        occlusion.enabled = true
+        update(offset: 0.002)
+        try await finish()
+        #expect(occlusion.status == .unavailable && root.children.isEmpty)
+        update(width: 0.002)
+        #expect(occlusion.status == .unavailable && root.children.isEmpty)
+        update(visible: false)
+        #expect(root.children.isEmpty)
+        update()
+        #expect(occlusion.status == .ready && requests == 1)
+        let recovered = try #require(root.findEntity(named: "Reference depth mask"))
+        #expect(recovered.isEnabledInHierarchy && recovered.parent?.position == [0.18, 1.2, -0.5])
+
+        // Force a cold path again. Both changes arrive on the main actor
+        // before the asynchronous load can publish.
+        occlusion.clear()
+        update(width: 0.002)
+        update()
+        try await finish()
+        let current = try #require(root.findEntity(named: "Reference depth mask"))
+        #expect(occlusion.status == .ready && !current.isEnabled)
+        update()
+        #expect(current.isEnabledInHierarchy && requests == 2)
+
+        occlusion.clear()
+        update()
+        update(width: 0.002)
+        try await finish()
+        #expect(occlusion.status == .unavailable && root.children.isEmpty)
+        update()
+        #expect(occlusion.status == .ready && requests == 3)
+        #expect(root.findEntity(named: "Reference depth mask")?.isEnabledInHierarchy == true)
+    }
+
     @Test func geometryCannotCrossSourceKindOwnerOrDisabledIntervals() async throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: folder) }
@@ -228,7 +294,9 @@ import Testing
         renderer.mount(UUID())
         let frame = PreparedReplay(try TrackingScenario.hiddenStop.makeTake()).sample(at: 0)
         let other = ModelEntity(mesh: .generateBox(size: 0.25))
-        #expect(ReferenceOcclusion.makeMask(from: other, matching: frame.state) == nil)
+        #expect(ReferenceOcclusion.makeMask(from: ModelEntity()) == nil)
+        other.addChild(Entity())
+        #expect(ReferenceOcclusion.makeMask(from: other) == nil)
         let id = UUID()
         renderer.occlusion.enabled = true
         renderer.updateOcclusion(frame: frame, anchorID: id, options: .init(), analytic: true) { _ in nil }

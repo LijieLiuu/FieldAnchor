@@ -16,8 +16,19 @@ final class ReferenceOcclusion {
         let anchor: UUID
         let kind: TrackedObjectKind
     }
+    private struct ReportedBounds {
+        let center: SIMD3<Float>
+        let extent: SIMD3<Float>
+        init(_ state: StabilizedTrackedState) {
+            center = state.rawBoundingBoxCenter
+            extent = state.rawBoundingBoxExtent
+        }
+        func matches(_ bounds: BoundingBox) -> Bool {
+            simd_distance(bounds.center, center) < 0.001 && simd_distance(bounds.extents, extent) < 0.001
+        }
+    }
     // ARKit can assign a new anchor to the same reference. Keep at most
-    // one validated mesh, scoped to this presentation and provider.
+    // one structurally valid mesh, scoped to this presentation and provider.
     private struct Geometry {
         let owner: UUID
         let kind: TrackedObjectKind
@@ -27,6 +38,7 @@ final class ReferenceOcclusion {
     }
     @ObservationIgnored private var target: Target?
     @ObservationIgnored private var loading: Task<Void, Never>?
+    @ObservationIgnored private var loadingBounds: ReportedBounds?
     @ObservationIgnored private var geometry: Geometry?
     private let pose = Entity()
     @ObservationIgnored private var lastPose: simd_float4x4?
@@ -38,6 +50,7 @@ final class ReferenceOcclusion {
     func clear(keepingGeometry: Bool = false) {
         loading?.cancel()
         loading = nil
+        loadingBounds = nil
         target = nil
         geometry?.entity.isEnabled = false
         geometry?.entity.removeFromParent()
@@ -66,6 +79,10 @@ final class ReferenceOcclusion {
         let next = Target(owner: owner, anchor: anchorID, kind: state.kind)
         let eligible = state.trackingState == .tracked && !frame.rejectedObservation && fieldVisible
         if target == next {
+            if loading != nil {
+                loadingBounds = ReportedBounds(state)
+                return
+            }
             refresh(state, eligible: eligible, under: parent)
             return
         }
@@ -83,6 +100,7 @@ final class ReferenceOcclusion {
             return
         }
         geometry = nil
+        loadingBounds = ReportedBounds(state)
         status = .loading
         loading = Task { [weak self, weak parent] in
             guard !Task.isCancelled else { return }
@@ -91,17 +109,23 @@ final class ReferenceOcclusion {
             let loaded = try? await ModelEntity(contentsOf: url)
             guard let self, !Task.isCancelled, self.target == next else { return }
             self.loading = nil
-            guard let parent, let loaded,
-                  let mask = Self.makeMask(from: loaded, matching: state) else {
+            let reported = self.loadingBounds
+            self.loadingBounds = nil
+            guard let parent, let loaded, let mask = Self.makeMask(from: loaded) else {
                 self.status = .unavailable
                 return
             }
-            // The live pose may have disappeared during the await. Only a
-            // subsequent scene tick with a tracked pose can enable the mesh.
+            // A transient disagreement can clear on the same anchor.
+            // Keep the mask detached until the latest raw bounds agree.
+            // Only a subsequent eligible update may apply a pose and show it.
             mask.entity.isEnabled = false
+            self.geometry = Geometry(owner: owner, kind: next.kind, url: url, entity: mask.entity, bounds: mask.bounds)
+            guard reported?.matches(mask.bounds) == true else {
+                self.status = .unavailable
+                return
+            }
             self.pose.addChild(mask.entity)
             parent.addChild(self.pose)
-            self.geometry = Geometry(owner: owner, kind: next.kind, url: url, entity: mask.entity, bounds: mask.bounds)
             self.status = .ready
         }
     }
@@ -109,7 +133,7 @@ final class ReferenceOcclusion {
     private func refresh(_ state: StabilizedTrackedState, eligible: Bool, under parent: Entity) {
         guard let geometry else { return }
         let mask = geometry.entity
-        let aligned = Self.matches(geometry.bounds, state)
+        let aligned = ReportedBounds(state).matches(geometry.bounds)
         let current: Status = aligned ? .ready : .unavailable
         if status != current { status = current }
         let show = eligible && aligned
@@ -129,20 +153,18 @@ final class ReferenceOcclusion {
         if mask.isEnabled != show { mask.isEnabled = show }
     }
 
-    private static func matches(_ bounds: BoundingBox, _ state: StabilizedTrackedState) -> Bool {
-        simd_distance(bounds.center, state.rawBoundingBoxCenter) < 0.001 &&
-        simd_distance(bounds.extents, state.rawBoundingBoxExtent) < 0.001
-    }
-
-    static func makeMask(from asset: ModelEntity, matching state: StabilizedTrackedState)
+    static func makeMask(from asset: ModelEntity)
         -> (entity: ModelEntity, bounds: BoundingBox)? {
         // ModelEntity loads the USDZ as one mesh. Keep its authored transform.
-        // Reject mismatched geometry instead of guessing an alignment.
+        // Structural checks do not depend on any one tracking observation.
         guard let mesh = asset.model?.mesh, asset.children.isEmpty, mesh.expectedMaterialCount > 0 else {
             return nil
         }
         let bounds = asset.visualBounds(relativeTo: nil)
-        guard matches(bounds, state) else { return nil }
+        let center = bounds.center, extent = bounds.extents
+        for axis in 0..<3 {
+            guard center[axis].isFinite, extent[axis].isFinite, extent[axis] > 0 else { return nil }
+        }
         // Scans can contain open surfaces. Match the two-sided depth study.
         var material = OcclusionMaterial()
         material.faceCulling = .none

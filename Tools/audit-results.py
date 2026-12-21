@@ -402,13 +402,14 @@ def returns(root):
         print(f'{name}, 300 ms, 30 Hz, 180°, {a["deferred"]}/{n} deferred. Spike RMS {a["first_rms_mm"]:.3f} mm, '
               f'genuine first → second RMS {b["first_rms_mm"]:.3f} → {b["second_rms_mm"]:.3f} mm')
 
-    data = table(root, "occlusion-relock", "kind policy", product(("box", "phone", "keyboard"), ("discard", "reuse")))
-    for (kind, policy), r in data.items():
-        shared([r, data[kind, "discard"]], "changes lookups", kind)
-        check(r["changes"] + 1 == r["lookups"] and r["loads"] == (1 if policy == "reuse" else r["lookups"])
-              and 0 < r["ready_p50_ns"] <= r["ready_p95_ns"] <= r["ready_peak_ns"], (kind, policy))
-    print("Occlusion loads across three meshes, discard → reuse",
-          " → ".join(str(sum(r["loads"] for r in data.values() if r["policy"] == p)) for p in ("discard", "reuse")))
+    for name in ("occlusion-relock", "occlusion-recovery"):
+        data = table(root, name, "kind policy", product(("box", "phone", "keyboard"), ("discard", "reuse")))
+        for (kind, policy), r in data.items():
+            shared([r, data[kind, "discard"]], "changes lookups", kind)
+            check(r["changes"] == 30 and r["lookups"] == 31 and r["loads"] == (1 if policy == "reuse" else r["lookups"])
+                  and 0 < r["ready_p50_ns"] <= r["ready_p95_ns"] <= r["ready_peak_ns"], (kind, policy))
+        print(name, "loads across three meshes, discard → reuse",
+              " → ".join(str(sum(r["loads"] for r in data.values() if r["policy"] == p)) for p in ("discard", "reuse")))
 
 
 def reference_drift(root):
