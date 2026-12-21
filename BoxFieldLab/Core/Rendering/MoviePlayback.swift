@@ -58,19 +58,30 @@ final class MoviePlayback {
     // RealityKit allows one VideoPlayerComponent per AVPlayer at a time.
     private(set) var portalOwner: UUID?
     private(set) var target: Double?
+    // A seek can round forward or backward on the 60 kHz media clock.
+    // Preserve the selected sensor instant until that clock actually moves.
     private var heldTime: Double?
+    @ObservationIgnored private var landedAt: CMTime?
     private(set) var playing = false
     private(set) var rate: Double = 1
     private(set) var failed = false
+    private(set) var waitingForMedia = false
+    @ObservationIgnored private var progress: (position: CMTime?, since: ContinuousClock.Instant)?
     @ObservationIgnored private var closed = false
     @ObservationIgnored private var failureObserver: AnyCancellable?
     private let onFailure: @MainActor () -> Void
+    private let issueSeek: @MainActor (AVPlayer, CMTime) async -> Bool
     @ObservationIgnored private var chase: Task<Void, Never>?
     @ObservationIgnored private(set) var issuedSeeks = 0
 
     init?(file: ScopedFile, duration: Double, format: TakeMovie.Format = .standard,
+          issueSeek: @escaping @MainActor (AVPlayer, CMTime) async -> Bool = { player, tick in
+              await player.seek(to: tick, toleranceBefore: .zero, toleranceAfter: .zero)
+          },
           onFailure: @escaping @MainActor () -> Void = {}) {
-        guard let asset = file.movieAsset else { return nil }
+        guard let asset = file.movieAsset,
+              (0.1...Double(SpatialTake.maximumDurationUs) / 1_000_000).contains(duration) else { return nil }
+        self.issueSeek = issueSeek
         self.onFailure = onFailure
         self.format = format
         self.file = file
@@ -92,6 +103,9 @@ final class MoviePlayback {
             .merge(with: item.publisher(for: \.status)
                 .filter { @Sendable status in status == .failed }
                 .map { @Sendable _ in () })
+            .merge(with: player.publisher(for: \.status)
+                .filter { @Sendable status in status == .failed }
+                .map { @Sendable _ in () })
             .sink { @Sendable [weak self] in
                 Task { @MainActor [weak self] in self?.fail() }
             }
@@ -108,30 +122,36 @@ final class MoviePlayback {
 
     private func fail() {
         guard !closed, !failed else { return }
+        // The owner falls back to the embedded poses. Keep the most recent
+        // requested event, even if the underlying seek never completed.
+        let selected = time
         failed = true
         pause()
+        cancelSeek()
+        heldTime = selected
         onFailure()
     }
 
     var time: Double {
         if let target { return target }
-        if let heldTime { return heldTime }
-        let seconds = (player.currentTime().seconds * 1_000_000).rounded() / 1_000_000
-        return seconds.isFinite ? min(duration, max(0, seconds)) : 0
+        if !playing, let heldTime { return heldTime }
+        let current = player.currentTime()
+        if let heldTime, let landedAt, current == landedAt { return heldTime }
+        let position = current.isNumeric ? current : progress?.position
+        let seconds = ((position?.seconds ?? 0) * 1_000_000).rounded() / 1_000_000
+        return min(duration, max(heldTime ?? 0, seconds))
     }
 
     /// A paused sensor event may be a single microsecond before removal.
     /// Use the exact event while parked and the encoded endpoint during playback.
-    private var reachedEnd: Bool {
-        if let event = target ?? heldTime { return event >= duration }
-        let current = player.currentTime()
-        return current.isNumeric && current >= MovieFrameTime.timestamp(duration)
+    private func reachedEnd(_ current: CMTime) -> Bool {
+        current.isNumeric && current >= MovieFrameTime.timestamp(duration)
     }
 
     func play() {
         guard !closed, !failed else { return }
-        let atEnd = reachedEnd
-        heldTime = nil
+        let parked = target ?? (playing ? nil : heldTime)
+        let atEnd = parked.map { $0 >= duration } ?? reachedEnd(player.currentTime())
         playing = true
         if atEnd { seek(0) }
         else if target == nil { player.playImmediately(atRate: Float(rate)) }
@@ -141,10 +161,11 @@ final class MoviePlayback {
         if playing { heldTime = time }
         playing = false
         player.pause()
+        if target == nil { clearProgress() }
     }
 
     func setRate(_ value: Double) {
-        guard (0.1...4).contains(value) else { return }
+        guard !closed, !failed, (0.1...4).contains(value) else { return }
         rate = value
         if playing && target == nil { player.playImmediately(atRate: Float(value)) }
     }
@@ -154,51 +175,85 @@ final class MoviePlayback {
         target = min(duration, max(0, time))
         guard chase == nil else { return }
         player.pause()
-        chase = Task { [weak self] in
-            while let self, let desired = self.target, !Task.isCancelled {
-                self.issuedSeeks += 1
-                let value = MovieFrameTime.seekTime(for: desired, duration: self.duration)
+        clearProgress()
+        // A stalled AVFoundation call must not retain this transport or its
+        // file grant after another window detaches or replaces the movie.
+        chase = Task { [weak self, player, duration, issueSeek] in
+            while let desired = self?.target, !Task.isCancelled {
+                self?.issuedSeeks += 1
+                let value = MovieFrameTime.seekTime(for: desired, duration: duration)
                 let interval = FieldTrace.begin("Seek movie")
-                let finished = await self.player.seek(to: value, toleranceBefore: .zero, toleranceAfter: .zero)
+                let finished = await issueSeek(player, value)
                 interval?.end()
-                guard !self.closed, !Task.isCancelled else { return }
-                if self.target != desired { continue }
-                self.chase = nil
-                self.target = nil
-                if !finished {
-                    self.fail()
-                } else if self.playing {
-                    self.heldTime = nil
-                    self.player.playImmediately(atRate: Float(self.rate))
-                } else {
-                    // A media tick is coarser than a sensor timestamp. A paused
-                    // seek must retain the exact event, including the last event.
-                    self.heldTime = desired
+                guard let self, !self.closed, !self.failed, !Task.isCancelled,
+                      let latest = self.target else { return }
+                // Successful replies during a long drag are progress even
+                // when the next image is already waiting to be decoded.
+                if finished { self.clearProgress() }
+                // Two distinct sensor events can share one movie tick. Keep
+                // the latest exact event without asking for the same seek.
+                if latest != desired {
+                    guard finished, MovieFrameTime.seekTime(for: latest, duration: duration) == value else { continue }
                 }
+                self.chase = nil
+                guard finished else { self.fail(); return }
+                self.heldTime = latest
+                self.landedAt = value
+                self.target = nil
+                if self.playing { player.playImmediately(atRate: Float(self.rate)) }
                 return
             }
         }
     }
 
-    func update(loops: Bool) {
-        guard !closed else { return }
-        if player.status == .failed || player.currentItem?.status == .failed {
+    private func cancelSeek() {
+        chase?.cancel()
+        chase = nil
+        player.currentItem?.cancelPendingSeeks()
+        target = nil
+        landedAt = nil
+        clearProgress()
+    }
+
+    private func clearProgress() {
+        progress = nil
+        if waitingForMedia { waitingForMedia = false }
+    }
+
+    /// Use the existing display ticks. A slow decoder can recover, so leave
+    /// detachment to the user and let AVPlayer keep the only advancing clock.
+    private func watch(_ position: CMTime?, at now: ContinuousClock.Instant) {
+        if let progress, progress.position == position {
+            if !waitingForMedia, now - progress.since >= .milliseconds(1_500) { waitingForMedia = true }
+        } else {
+            progress = (position, now)
+            if waitingForMedia { waitingForMedia = false }
+        }
+    }
+
+    func update(loops: Bool, at now: ContinuousClock.Instant = .now) {
+        guard !closed, !failed else { return }
+        guard let item = player.currentItem, player.status != .failed, item.status != .failed else {
             fail()
             return
         }
-        guard playing, target == nil else { return }
-        if reachedEnd {
+        if target != nil { watch(nil, at: now); return }
+        guard playing else { return }
+        let current = player.currentTime()
+        if reachedEnd(current) {
             if loops { seek(0) }
             else {
                 pause()
                 heldTime = duration
             }
-        } else if player.currentItem?.status == .readyToPlay,
+        } else if item.status == .readyToPlay,
                   player.timeControlStatus == .paused, player.rate == 0 {
             // AVFoundation can pause an item without reporting failure. Keep
             // waiting during a stall or seek, but stop the display clock on a
             // real interruption and leave resumption to the person watching.
             pause()
+        } else {
+            watch(current.isNumeric ? current : nil, at: now)
         }
     }
 
@@ -208,11 +263,8 @@ final class MoviePlayback {
         portalOwner = nil
         failureObserver = nil
         pause()
-        chase?.cancel()
-        chase = nil
-        player.currentItem?.cancelPendingSeeks()
+        cancelSeek()
         player.replaceCurrentItem(with: nil)
         heldTime = nil
-        target = nil
     }
 }
