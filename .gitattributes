@@ -1,0 +1,6 @@
+# The offline page embeds the decoded JPEGs. Review Tools/Frame43/viewer.html.in.
+BoxFieldLab/Docs/Media/Frame-43.html text eol=lf -diff linguist-generated=true
+# These raw capture receipts are checked byte for byte across platforms.
+BoxFieldLab/Docs/Measurements/Frame43/**/*.csv text eol=lf
+BoxFieldLab/Docs/Measurements/SlideColor/*.csv text eol=lf
+Tools/Frame43/viewer.html.in text eol=lf

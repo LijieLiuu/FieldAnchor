@@ -1,0 +1,502 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>Frame 43 · Recorded thumbnail selections · FieldAnchor</title>
+<style>
+:root {
+  color-scheme: dark;
+  --fg: #f4f7fc;
+  --muted: #abb7c8;
+  --line: #2b3544;
+  --fresh: #ffc47f;
+  --original: #77dfd7;
+  --inset: #131b26;
+  --white: #f4f7fc;
+  font: 93.75%/1.36 -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif;
+  font-variant-numeric: tabular-nums;
+  color: var(--fg);
+  background: #0a1019;
+}
+* { box-sizing: border-box }
+body { margin: 0; min-height: 100vh; background: radial-gradient(75% 65% at 52% -14%,#1a2638,transparent) }
+button, input { font: inherit; color: inherit; margin: 0; cursor: pointer; touch-action: manipulation }
+button { background: #222d3b; border: 1px solid #ffffff12; border-radius: 9px; min-height: 34px;
+  padding: 0 12px; font-size: .89rem; font-weight: 550; display: inline-flex; align-items: center;
+  justify-content: center; gap: 6px; white-space: nowrap }
+button:disabled { cursor: default; opacity: .62 }
+@media (hover:hover) {
+  button:enabled:hover { background-color: #344257 }
+  .quiet:enabled:hover { color: white }
+}
+button:enabled:active { filter: brightness(1.3) }
+:focus-visible { outline: 3px solid #80c3ff; outline-offset: 3px }
+svg { flex-shrink: 0; stroke-width: 1.65; stroke-linecap: round; stroke-linejoin: round; stroke: currentColor; fill: none }
+h1,h2,p,figure { margin: 0 }
+strong, b, h2 { font-weight: 600 }
+.muted, .quiet, figcaption, .time, footer { color: var(--muted) }
+.quiet { border-color: transparent; background: transparent; padding: 0 7px }
+.fresh { --accent: var(--fresh) }
+.original { --accent: var(--original) }
+.request { --accent: var(--white) }
+.shell { max-width: 1132px; margin: auto; padding: 0 32px 15px }
+header, .hero, .brand, .controls, .bar, .identity, footer { display: flex; align-items: center }
+header, .hero, .bar, footer { justify-content: space-between }
+header { min-height: 58px; border-bottom: 1px solid var(--line); font-size: .9rem }
+.identity { gap: 16px }
+.brand { gap: 9px; font-size: 1.08rem; font-weight: 650; letter-spacing: -.03em }
+.brand svg { color: var(--original) }
+.tools, .tick-controls { display: flex; align-items: center; gap: 10px }
+.context { padding-left: 16px; border-left: 1px solid #425169; color: var(--muted) }
+.hero { min-height: 106px; gap: 12px; padding: 18px 0 22px }
+h1 { font-size: clamp(2.1rem, 3.45vw, 2.75rem); letter-spacing: -.048em; line-height: 1.12; font-weight: 650 }
+.hero p { margin-top: 6px; color: #bac5d5; letter-spacing: -.008em }
+.switch { display: flex; background: #080e18; border: 1px solid #334052; border-radius: 12px; padding: 3px; flex-shrink: 0 }
+.switch button { color: var(--muted); padding: 0 15px; background: transparent; border-color: transparent }
+.switch button[aria-pressed=true] { background: #35435a; color: white; border-color: #91a5bf;
+  box-shadow: 0 2px 6px #0003 }
+.triptych { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 16px }
+figure { min-width: 0 }
+.frame-info { display: flex; align-items: center; margin: 0 2px 9px; gap: 10px }
+.number { color: var(--accent); font-size: 2.1rem; font-weight: 600; line-height: 1.16; letter-spacing: -.045em }
+.frame-info h2 { font-size: .95rem; color: var(--accent); letter-spacing: -.012em }
+.time { margin-left: auto; font-size: .87rem }
+img { width: 100%; height: auto; display: block; border-radius: 12px;
+  background-color: #0a1019; outline: 1px solid #ffffff24; outline-offset: -1px }
+figcaption { font-size: .92rem; padding: 9px 2px 0 }
+figcaption strong { color: #e0e7f1; font-weight: 500 }
+.panel { background: var(--inset); border: 1px solid #ffffff13; border-radius: 18px;
+  padding: 14px 20px; margin-top: 20px }
+.bar { gap: 10px }
+.bar h2 { font-size: 1.12rem; letter-spacing: -.02em }
+.controls { gap: 7px }
+.chart { display: grid; grid-template-columns: 112px minmax(0,1fr); align-items: center; gap: 0 12px;
+  margin: 8px 10px 4px 0; font-size: .91rem }
+.chart label { color: var(--muted) }
+.chart label b { color: var(--fg); font-size: 1rem; margin-left: 4px }
+.track { position: relative; height: 35px; display: flex; align-items: center }
+.track::after, .map::after { content: ""; position: absolute; background: #ecf3ff90; width: 1px; left: var(--pos);
+  top: 50%; bottom: 0; pointer-events: none }
+input { -webkit-appearance: none; appearance: none; margin: 0 -9px; width: calc(100% + 18px); min-width: 0;
+  flex: none; height: 30px; background-color: transparent; border-radius: 5px; z-index: 1; position: relative;
+  touch-action: pan-y }
+input::-webkit-slider-runnable-track { height: 4px; border-radius: 5px;
+  background: linear-gradient(90deg,#c2cedd var(--pos),#677d96 var(--pos)) }
+input::-webkit-slider-thumb { -webkit-appearance: none; width: 18px; height: 18px; margin-top: -7px;
+  border-radius: 50%; background: var(--white); box-shadow: 0 2px 6px #000a }
+input::-moz-range-track { height: 4px; border-radius: 5px; background: #677d96 }
+input::-moz-range-progress { background: #c2cedd; border-radius: 5px }
+input::-moz-range-thumb { width: 18px; height: 18px; border-radius: 50%; background: var(--white); border: none }
+.rowname { color: var(--accent); align-self: start; padding-top: 5px; font-weight: 550 }
+.map { position: relative; height: 45px }
+.map::before { content: ""; position: absolute; width: 100%; height: 1px; top: 14px; background: #677d96 }
+.map::after { top: 0 }
+.map:last-child::after { bottom: auto; height: 15px }
+.key { color: var(--muted); position: absolute; transform: translateX(-50%); top: 10px;
+  display: flex; flex-direction: column; align-items: center; font-size: .78rem; line-height: 1.1; z-index: 1 }
+.key::before { content: ""; width: 7px; height: 7px; border: 1.5px solid var(--accent);
+  margin: 0 auto 5px; border-radius: 50%; background: var(--inset) }
+.key span { padding: 1px 2px; border-radius: 3px; background-color: var(--inset) }
+.key[data-active=true] { color: var(--accent); font-weight: 700 }
+.segment, .pin { position: absolute; background: var(--accent); pointer-events: none }
+.segment { top: 13px; height: 3px; border-radius: 2px }
+.pin { z-index: 2; top: 14.5px; width: 11px; height: 11px; border-radius: 50%;
+  transform: translate(-50%, -50%); box-shadow: 0 0 0 2px var(--inset), 0 0 0 3.5px var(--accent) }
+.explain { border-top: 1px solid var(--line); padding: 10px 0 0; color: #d7e1ed; font-size: .935rem }
+footer { font-size: .835rem; gap: 8px 20px; flex-wrap: wrap; padding: 13px 2px 2px }
+footer strong { color: #e1eaf6 }
+dialog { color: var(--fg); background: var(--inset); width: min(560px,94vw); border-radius: 20px; padding: 23px;
+  border: 1px solid #465367; box-shadow: 0 20px 80px #0009; max-height: 90vh; overflow: auto }
+dialog::backdrop { background: #000a }
+dialog p, dialog dl { color: #c7d1df; font-size: .94rem; margin: 12px 0 0; line-height: 1.45 }
+dialog strong, dt { color: var(--fg) }
+dt { margin-top: 8px; font-weight: 550 }
+dd { margin: 2px 0 0; font: .8rem/1.5 ui-monospace, Menlo, monospace; overflow-wrap: anywhere }
+#tick-dialog { width: min(704px,95vw) }
+.tick-controls { margin-top: 16px; justify-content: space-between }
+.tick-pair { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 16px; margin: 16px 0 }
+.tick-pair figure > div, .tick-pair figcaption { display: flex; flex-wrap: wrap; align-items: baseline;
+  justify-content: space-between; gap: 2px 6px; color: var(--muted); font-size: .9rem }
+.tick-pair img { margin-top: 6px }
+.tick-pair strong { color: var(--accent); font-size: 1rem; font-weight: 600 }
+#tick-gap { margin: 0; font-size: 1.48rem; letter-spacing: -.03em }
+#tick-note { margin-top: 4px }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%) }
+@media (max-width: 970px) {
+  .shell { padding: 0 22px 15px }
+  .hero { padding: 15px 0 }
+  .hero p { font-size: .92rem }
+  .switch button { padding: 0 10px }
+  .frame-info { gap: 6px }
+  .triptych { gap: 11px }
+  .number { font-size: 1.84rem }
+  .frame-info h2 { font-size: .88rem }
+  .time, figcaption { font-size: .81rem }
+  .panel { padding: 12px 15px }
+  .chart { grid-template-columns: 102px minmax(0,1fr) }
+}
+@media (max-width: 780px) {
+  .shell { padding: 0 16px 15px }
+  .hero { align-items: flex-start; flex-direction: column }
+  .context { padding-left: 10px; font-size: .8rem }
+  .identity { gap: 10px }
+  .frame-info { flex-wrap: wrap }
+  .time { margin-left: 0; width: 100% }
+  .bar { flex-wrap: wrap }
+  .chart { grid-template-columns: 88px minmax(0,1fr); font-size: .85rem }
+  .rowname { padding-top: 6px }
+  .map { height: 41px }
+}
+@media (max-width: 625px) {
+  .identity { display: block; padding: 9px 0 }
+  .context { display: block; padding: 1px 0 0; border: none; font-size: .76rem }
+  .hero { padding: 12px 0 18px }
+  .switch { width: 100% }
+  .switch button { flex: 1; padding: 0 4px; font-size: .85rem; min-height: 40px; white-space: normal }
+  .triptych { display: flex; flex-direction: column; gap: 14px }
+  figure { display: grid; grid-template-columns: 49% minmax(0,1fr); column-gap: 12px }
+  img { grid-area: 1 / 1 / 3 / 2; align-self: center; border-radius: 7px }
+  .frame-info { align-self: end; margin: 0; gap: 0 6px }
+  .frame-info h2 { font-size: .85rem }
+  .number { font-size: 1.55rem }
+  figcaption { font-size: .78rem; padding: 4px 0 0 }
+  .panel { padding: 12px }
+  .controls { width: 100%; flex-wrap: wrap }
+  .controls button { font-size: .82rem; padding: 0 5px; gap: 2px; flex: 1; min-height: 40px; white-space: normal }
+  .controls .quiet { flex: 0 0 40px }
+  .controls .quiet span { display: none }
+  .chart { grid-template-columns: 4.6rem minmax(0,1fr); font-size: .8rem }
+  .rowname span { display: none }
+  .chart label b { margin: 0 }
+  .key { font-size: .69rem }
+  .explain { font-size: .85rem }
+  .tools { gap: 4px }
+  .tools button { min-height: 40px }
+  #details { min-width: 40px }
+  #details span { display: none }
+  #tick-dialog { padding: 14px }
+  .tick-controls { flex-direction: column; gap: 6px; margin-top: 10px }
+  .tick-pair { margin: 10px 0; gap: 10px }
+  .tick-pair figure { display: block }
+  .tick-pair figure > div, .tick-pair figcaption { font-size: .8rem }
+  #tick-gap { font-size: 1.23rem }
+}
+@media (max-width: 365px) {
+  .shell { padding-inline: 10px }
+  header { flex-wrap: wrap }
+  .hero h1 { font-size: 1.8rem }
+  .controls { gap: 4px }
+  .controls button { line-height: 1.2 }
+  dialog { padding: 14px }
+  .key:nth-child(even) span { visibility: hidden }
+  .key[data-active=true] span { visibility: visible }
+  .key:has(+ .key[data-active=true]) span,
+  .key[data-active=true] + .key span { visibility: hidden }
+}
+@media (forced-colors: active) {
+  .switch button[aria-pressed=true] { outline: 2px solid Highlight; outline-offset: -4px }
+  .pin, .key::before, .segment { border: 2px solid ButtonText }
+  input { appearance: auto }
+}
+@media (max-height: 725px) and (min-width: 971px) {
+  .shell { max-width: 1070px; padding-bottom: 5px }
+  header { min-height: 48px }
+  .hero { min-height: 80px; padding: 10px 0 14px }
+  .hero h1 { font-size: 2.3rem }
+  .panel { margin-top: 14px; padding: 10px 17px }
+  .map { height: 41px }
+  footer { padding-top: 10px }
+}
+</style>
+</head>
+<body>
+<div class="shell">
+  <header>
+    <div class="identity">
+      <div class="brand">
+        <svg width="25" height="25" viewBox="0 0 26 26" aria-hidden="true">
+          <rect x="2" y="4" width="22" height="18" rx="4"/><path d="M6 17l3-5 4 3 4-7 3 3"/><circle cx="9" cy="12" r="1.5" fill="currentColor"/>
+        </svg>FieldAnchor
+      </div>
+      <span class="context">Hidden stop &nbsp;·&nbsp; H.264 &nbsp;·&nbsp; 30 fps</span>
+    </div>
+    <div class="tools">
+      <button id="tick" aria-haspopup="dialog" title="Compare requests one tick apart in the same movie">One tick</button>
+      <button id="details" class="quiet" aria-haspopup="dialog" aria-label="Method &amp; files"><svg width="17" height="17" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="8"/><path d="M10 9v5M10 6.1v.1"/></svg><span>Method &amp; files</span></button>
+    </div>
+  </header>
+  <main>
+    <div class="hero">
+      <div>
+        <h1 id="title">Picture times 900 ms apart</h1>
+        <p id="intro">Recorded selections differ by 27 frames. Index 43 is picture 44 in the app.</p>
+      </div>
+      <div class="switch" role="group" aria-label="Recorded thumbnail requests">
+        <button id="default" aria-pressed="true">Default tolerance</button>
+        <button id="rational" aria-pressed="false">Zero tolerance</button>
+      </div>
+    </div>
+    <noscript>This offline comparison requires JavaScript to show the pictures.</noscript>
+    <div class="triptych" role="group" aria-label="Two exports of the same take and the requested picture">
+      <figure class="fresh">
+        <div class="frame-info"><b class="number" id="freshIndex"></b><h2>Fresh export</h2><span id="freshTime" class="time"></span></div>
+        <img id="freshPic" width="320" height="180" alt="">
+        <figcaption><strong id="freshOffset"></strong> <span id="freshDiff"></span></figcaption>
+      </figure>
+      <figure class="request">
+        <div class="frame-info"><b class="number" id="requestIndex"></b><h2>Requested</h2><span id="requestTime" class="time"></span></div>
+        <img id="requestPic" width="320" height="180" alt="">
+        <figcaption><strong id="requestFraction"></strong> · Exact start time</figcaption>
+      </figure>
+      <figure class="original">
+        <div class="frame-info"><b class="number" id="originalIndex"></b><h2>Original export</h2><span id="originalTime" class="time"></span></div>
+        <img id="originalPic" width="320" height="180" alt="">
+        <figcaption><strong id="originalOffset"></strong> <span id="originalDiff"></span></figcaption>
+      </figure>
+    </div>
+    <section class="panel" aria-labelledby="timeline-title">
+      <div class="bar">
+        <h2 id="timeline-title">Keyframes in each export</h2>
+        <div class="controls">
+          <button id="reset" class="quiet" aria-label="Reset to index 43 and default tolerance" title="Reset to index 43 and default tolerance"><svg width="15" height="15" viewBox="0 0 20 20" aria-hidden="true"><path d="M3 3v5h5M3.7 7.6a7 7 0 1 1 .2 5.4"/></svg><span>Reset</span></button>
+          <button id="prev" aria-label="Previous change in either default result" title="Jump back to a change in either default result"><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M8 2 4 6l4 4"/></svg>Previous change</button>
+          <button id="next" aria-label="Next change in either default result" title="Jump ahead to a change in either default result">Next change<svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="m4 2 4 4-4 4"/></svg></button>
+        </div>
+      </div>
+      <div class="chart" id="chart">
+        <label for="slider">Index <b id="readout"></b></label>
+        <div class="track"><input id="slider" type="range" min="0" max="239" value="43" step="1" aria-label="Requested frame index" aria-describedby="help"></div>
+        <span class="rowname fresh">Fresh<span> export</span></span><div id="freshMap" class="map fresh" role="img"></div>
+        <span class="rowname original">Original<span> export</span></span><div id="originalMap" class="map original" role="img"></div>
+      </div>
+      <p class="explain" id="explain"></p>
+    </section>
+    <p id="summary" class="sr" role="status" aria-atomic="true"></p>
+  </main>
+  <footer>
+    <p><strong>197 of 240</strong> default selections differed between exports. Each missed the request <strong>231 times</strong>.</p>
+    <p id="help">Drag the slider or focus it and use the arrow keys.</p>
+  </footer>
+</div>
+<dialog id="method" aria-labelledby="method-title">
+  <div class="bar"><h2 id="method-title">How to read this demo</h2><button id="close" autofocus>Done</button></div>
+  <p><strong>Two files, one take.</strong> A single Mac recorded these selections. Each H.264 export contains 240 frames over eight seconds. The gap compares the returned picture times. It says nothing about decoding speed. Indexes start at 0. The app counts pictures from 1.</p>
+  <p><strong>Two ways to request a picture.</strong> The main comparison requests picture starts at exactly <em>index / 30</em> seconds. The study compared AVAssetImageGenerator’s default tolerances with zero allowed deviation on both sides. The latter returned all 240 requested frames in each file.</p>
+  <p><strong>Reading the timeline.</strong> Small circles mark full sync samples identified by AVSampleCursor. Large rings mark the returned pictures. Each default selection here was the nearest keyframe. No picture start was a tie. Choose <strong>One tick</strong> to try a request between starts. Previous and Next visit changes in the default selections in either mode.</p>
+  <p><strong>Offline pictures.</strong> Each side shows a 320 × 180 JPEG from that export at its recorded result index. The center shows the original file at the requested index. The reduced images illustrate motion and cannot establish pixel equality. Decimal times are rounded. The viewer makes no live media requests.</p>
+  <p>See <strong>sync-movies.csv</strong> and <strong>sync-samples.csv</strong> for the main comparison. One tick uses the <strong>midpoint</strong> rows in each <strong>Measurements/Frame43</strong> run. The source files have these SHA-256 digests.</p>
+  <dl>
+    <dt>Original export</dt><dd id="originalHash"></dd>
+    <dt>Fresh export</dt><dd id="freshHash"></dd>
+    <dt>Shared decoded take</dt><dd id="takeHash"></dd>
+  </dl>
+</dialog>
+<dialog id="tick-dialog" aria-labelledby="tick-title" aria-describedby="tick-intro">
+  <div class="bar">
+    <h2 id="tick-title">Two requests in one movie</h2>
+    <button id="tick-close" autofocus>Done</button>
+  </div>
+  <p id="tick-intro">These recorded requests are one tick apart, just <strong>1/60,000 s</strong> (about 16.7 µs).</p>
+  <div class="tick-controls">
+    <div class="switch" role="group" aria-label="Movie export">
+      <button id="tick-original" aria-pressed="true">Original</button>
+      <button id="tick-fresh" aria-pressed="false">Fresh</button>
+    </div>
+    <div class="switch" role="group" aria-label="Request tolerance">
+      <button id="tick-default" aria-pressed="true">Default tolerance</button>
+      <button id="tick-exact" aria-pressed="false">Zero tolerance</button>
+    </div>
+  </div>
+  <p id="tick-interval"></p>
+  <div class="tick-pair" id="tick-pair">
+    <figure>
+      <div>Midpoint <strong id="tick-left-time"></strong></div>
+      <img id="tick-left" width="320" height="180" alt="">
+      <figcaption><strong id="tick-left-index"></strong> <span id="tick-left-pts"></span></figcaption>
+    </figure>
+    <figure>
+      <div>One tick later <strong id="tick-right-time"></strong></div>
+      <img id="tick-right" width="320" height="180" alt="">
+      <figcaption><strong id="tick-right-index"></strong> <span id="tick-right-pts"></span></figcaption>
+    </figure>
+  </div>
+  <div role="status" aria-atomic="true">
+    <h3 id="tick-gap"></h3>
+    <p id="tick-note"></p>
+  </div>
+  <p class="muted">PTS is the returned picture’s start time. These selections were measured on one Mac and may vary on other systems.</p>
+</dialog>
+<script id="evidence" type="application/json">__EVIDENCE__</script>
+<script>
+"use strict";
+const el = id => document.getElementById(id);
+const data = JSON.parse(el("evidence").textContent);
+const names = ["fresh", "original"];
+const last = data.original.default.length - 1;
+const changes = data.original.default.map((_, i) => i).filter(i =>
+  i === 0 || names.some(k => data[k].default[i] !== data[k].default[i - 1]));
+const pct = i => (100 * i / last) + "%";
+const ms = gap => parseFloat((1000 * Math.abs(gap) / 30).toFixed(1)) + " ms";
+const count = n => n + (n === 1 ? " frame" : " frames");
+const labels = {fresh: "Fresh export", original: "Original export", request: "Requested picture from the original export"};
+const appPicture = i => "picture " + (i + 1) + " in the app";
+const dots = {};
+let index = 43, mode = "default";
+function part(parent, className) {
+  const node = document.createElement("span");
+  node.className = className;
+  parent.appendChild(node);
+  return node;
+}
+for (const name of names) {
+  const row = el(name + "Map");
+  dots[name] = data[name].fullSync.map(i => {
+    const node = part(row, "key");
+    node.style.left = pct(i);
+    part(node, "").textContent = i;
+    return node;
+  });
+  dots[name].line = part(row, "segment");
+  dots[name].pin = part(row, "pin");
+  el(name + "Hash").textContent = data[name].digest;
+}
+el("takeHash").textContent = data.original.take;
+
+function preview(img, clip, slot) {
+  const imageID = clip.images[slot];
+  if (img.dataset.image !== String(imageID)) {
+    img.src = "data:image/jpeg;base64," + data.frames[imageID];
+    img.dataset.image = String(imageID);
+  }
+}
+function picture(name, clip, slot) {
+  el(name + "Index").textContent = slot;
+  el(name + "Time").textContent = (slot / 30).toFixed(4) + " s";
+  const img = el(name + "Pic");
+  preview(img, clip, slot);
+  img.alt = labels[name] + ", Hidden stop at index " + slot + ", " + appPicture(slot) +
+    ", " + (slot / 30).toFixed(4) + " seconds.";
+}
+function result(name) {
+  const clip = data[name], slot = clip[mode][index], delta = slot - index;
+  picture(name, clip, slot);
+  el(name + "Offset").textContent = delta === 0 ? "Exact frame" :
+    count(Math.abs(delta)) + (delta > 0 ? " late" : " early");
+  el(name + "Diff").textContent = "· " + ms(delta);
+  const markers = dots[name];
+  markers.forEach((node, i) => node.dataset.active = String(clip.fullSync[i] === slot));
+  markers.pin.style.left = pct(slot);
+  markers.line.style.left = pct(Math.min(slot, index));
+  markers.line.style.width = pct(Math.abs(delta));
+  el(name + "Map").setAttribute("aria-label", labels[name] + " keyframes at " +
+    clip.fullSync.join(", ") + ". Returned index " + slot + ".");
+  return slot;
+}
+function update(i, selection) {
+  index = i;
+  mode = selection;
+  for (const key of ["default", "rational"]) el(key).setAttribute("aria-pressed", String(mode === key));
+  const exact = mode === "rational";
+  el("slider").value = i;
+  el("slider").setAttribute("aria-valuetext", "Index " + i + ", " + appPicture(i) + ", range 0 to " + last);
+  el("chart").style.setProperty("--pos", pct(i));
+  el("readout").textContent = i;
+  el("requestFraction").textContent = i + "/30 s";
+  picture("request", data.original, data.original.rational[i]);
+  const fresh = result("fresh"), original = result("original"), gap = Math.abs(fresh - original);
+  el("title").textContent = gap ? "Picture times " + ms(gap) + " apart" : "Both returned index " + fresh;
+  const choices = gap ? "Recorded selections differ by " + count(gap) :
+    fresh === i ? "Both recorded selections matched the request" :
+    "Both recorded selections missed by " + count(Math.abs(fresh - i));
+  el("intro").textContent = choices + ". Index " + i + " is " + appPicture(i) + ".";
+  let explanation;
+  if (exact) {
+    explanation = "Zero tolerance returned the requested frame in both files at all 240 exact start times.";
+  } else if (fresh < i && i < original) {
+    // Explain the switch using the two brackets around this request.
+    // Only the archived result tables select the displayed pictures.
+    const a = data.original.fullSync, b = data.fresh.fullSync;
+    const left = a[a.indexOf(original) - 1], right = b[b.indexOf(fresh) + 1];
+    const oldMidpoint = (left + original) / 2, newMidpoint = (fresh + right) / 2;
+    explanation = "The next keyframe moved from " + original + " to " + right +
+      ". The midpoint shifted from " + oldMidpoint + " to " + newMidpoint +
+      ", so the closest keyframe changed from " + original + " to " + fresh + ".";
+  } else if (gap) {
+    explanation = "The closest keyframe to " + i + " was " + fresh + " in the fresh export and " +
+      original + " in the original. Each generator returned its closest keyframe.";
+  } else if (fresh === i) {
+    explanation = "Index " + i + " is a keyframe in both files. Both generators selected it.";
+  } else {
+    explanation = "Both files share the same closest keyframe at index " + fresh + ". Both generators selected it.";
+  }
+  el("explain").textContent = explanation;
+  el("summary").textContent = (exact ? "Zero" : "Default") + " tolerance. Requested index " + i +
+    ", " + appPicture(i) + ". Fresh export " + fresh + ". Original export " + original +
+    ". " + (gap ? "Picture times " + ms(gap) + " apart." : "Picture times match.");
+  el("prev").disabled = i === 0;
+  el("next").disabled = i >= changes[changes.length - 1];
+}
+el("slider").addEventListener("input", e => update(Number(e.target.value), mode));
+el("prev").addEventListener("click", () => {
+  const j = changes.filter(i => i < index).pop();
+  if (j !== undefined) update(j, mode);
+});
+el("next").addEventListener("click", () => {
+  const j = changes.find(i => i > index);
+  if (j !== undefined) update(j, mode);
+});
+el("reset").addEventListener("click", () => update(43, "default"));
+el("default").addEventListener("click", () => update(index, "default"));
+el("rational").addEventListener("click", () => update(index, "rational"));
+el("details").addEventListener("click", () => el("method").showModal());
+el("close").addEventListener("click", () => el("method").close());
+
+// The second interval straddles the request in the opening comparison.
+// Its recorded triplet is [one tick before, midpoint, one tick after].
+let tickFile, tickMode;
+const ticks = n => n.toLocaleString("en-US");
+function showTick(file, policy) {
+  tickFile = file;
+  tickMode = policy;
+  const clip = data[file], row = clip.midpoints[1];
+  const [,first,second] = row[policy];
+  const containing = Math.floor(row.tick / 2000);
+  for (const key of [...names, "default", "exact"]) {
+    el("tick-" + key).setAttribute("aria-pressed", String(key === file || key === policy));
+  }
+  el("tick-pair").className = "tick-pair " + file;
+  el("tick-interval").textContent = "Both requests land in picture " + (containing + 1) +
+    " (index " + containing + "), covering ticks " + ticks(containing * 2000) +
+    "–" + ticks((containing + 1) * 2000 - 1) + ".";
+  for (const [side, request, slot] of [["left", row.tick, first], ["right", row.tick + 1, second]]) {
+    const id = "tick-" + side;
+    const start = ticks(slot * 2000);
+    el(id + "-time").textContent = ticks(request) + " ticks";
+    el(id + "-index").textContent = "Index " + slot;
+    el(id + "-pts").textContent = "PTS " + start + " ticks";
+    preview(el(id), clip, slot);
+    el(id).alt = labels[file] + ", request at tick " + ticks(request) +
+      " returned index " + slot + ", starting at tick " + start + ".";
+  }
+  const difference = Number((Math.abs(first - second) * 1000 / 30).toFixed(3));
+  el("tick-gap").textContent = difference ? "Picture times " + difference + " ms apart" :
+    "Both returned index " + first;
+  el("tick-note").textContent = policy === "default" ?
+    "At the midpoint between keyframes " + clip.fullSync[1] + " and " + clip.fullSync[2] +
+    ", the earlier one was selected. One tick later, the selection switched to " + second + "." :
+    "Zero tolerance returned the containing picture both times. Its start at tick " +
+    ticks(first * 2000) + " is earlier than either request.";
+}
+el("tick").addEventListener("click", () => {
+  showTick("original", "default");
+  el("tick-dialog").showModal();
+});
+el("tick-close").addEventListener("click", () => el("tick-dialog").close());
+for (const file of names) el("tick-" + file).addEventListener("click", () => showTick(file, tickMode));
+for (const policy of ["default","exact"]) el("tick-" + policy).addEventListener("click", () => showTick(tickFile, policy));
+update(43, "default");
+</script>
+</body>
+</html>
