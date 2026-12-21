@@ -44,7 +44,7 @@ xcrun swiftc -swift-version 6 -target "$(uname -m)-apple-macos26.0" \
     BoxFieldLab/Core/Utilities/{TransformMath,FieldTrace}.swift \
     BoxFieldLab/Core/Tracking/{TrackedObjectModels,TrackingStabilizer,SpatialTake,Replay,ReplayAnalysis,Simulation}.swift \
     BoxFieldLab/Core/Rendering/{MovieFrameTime,MoviePlayback,MovieFrame,FieldGeometry,StagePainter,TakeMovie,SpatialPhoto,StereoInspection,StereoExternalMovie}.swift \
-    Tools/{MakeStereoLab,StereoLabOracle}.swift -o "$scratch/lab"
+    Tools/{MakeStereoLab,StereoLabOracle,StereoPhase}.swift -o "$scratch/lab"
 results="$scratch/results"
 mkdir "$results"
 if [[ "$mode" != verify ]]; then

@@ -5,11 +5,6 @@ import Metal
 import VideoToolbox
 import simd
 
-struct LabError: LocalizedError {
-    let errorDescription: String?
-    init(_ message: String) { errorDescription = message }
-}
-
 /// A kinetic sculpture, in metres. X points right, Y down and Z into the
 /// scene. Both cameras have parallel axes. No convergence offset is baked in.
 enum StereoLab {

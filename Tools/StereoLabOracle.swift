@@ -22,15 +22,8 @@ enum StereoLabOracle {
         }
     }
 
-    private static func pixels(_ image: CGImage) throws -> Data {
-        guard image.bitsPerPixel == 32, image.bitsPerComponent == 8, image.bytesPerRow >= 4 * image.width,
-              let data = image.dataProvider?.data as Data?, data.count >= image.height * image.bytesPerRow
-        else { throw LabError("Expected sRGB RGBA8 output.") }
-        return data
-    }
-
     private static func centers(_ image: CGImage) throws -> [Point] {
-        let data = try pixels(image)
+        let data = try StereoPhase.pixels(image)
         var near = Pin(), far = Pin()
         data.withUnsafeBytes { (bytes: UnsafeRawBufferPointer) in
             for y in 0..<image.height {
@@ -68,50 +61,11 @@ enum StereoLabOracle {
         var p95: Double { values.sorted()[(95 * values.count - 1) / 100] }
     }
 
-    /// Offline experiment. A half-step resampling of the right raster lets
-    /// the unchanged integer matcher propose a second, complementary grid.
-    /// S(x)=R(x+0.5), so its reported disparity must be reduced by 0.5 px.
-    /// Average sRGB bytes with ties rounded up. Replicate the last column.
-    private static func shifted(_ image: CGImage) throws -> CGImage {
-        let raw = try pixels(image)
-        var output = raw
-        raw.withUnsafeBytes { (src: UnsafeRawBufferPointer) in
-            output.withUnsafeMutableBytes { (dst: UnsafeMutableRawBufferPointer) in
-                for y in 0..<image.height {
-                    let start = y * image.bytesPerRow
-                    for i in start..<(start + (image.width - 1) * 4) {
-                        dst[i] = UInt8((Int(src[i]) + Int(src[i + 4]) + 1) / 2)
-                    }
-                }
-            }
-        }
-        guard let provider = CGDataProvider(data: output as CFData), let space = image.colorSpace,
-              let copy = CGImage(width: image.width, height: image.height, bitsPerComponent: 8,
-                bitsPerPixel: 32, bytesPerRow: image.bytesPerRow, space: space, bitmapInfo: image.bitmapInfo,
-                provider: provider, decode: nil, shouldInterpolate: false, intent: image.renderingIntent)
-        else { throw LabError("Could not construct the half-pixel comparison.") }
-        return copy
-    }
-
-    /// Keep a single proposal when the other search abstains. When both
-    /// agree on vertical position and adjacent horizontal bins, use their
-    /// mean. Conflicts abstain. No pose or calibration enters this decision.
-    private struct Estimate {
-        let x: Double
-        let y: Double
-        let ambiguous: Bool
-        static func combine(_ a: Estimate?, _ b: Estimate?) -> Estimate? {
-            guard let a, let b else { return a ?? b }
-            guard abs(a.x - b.x) <= 0.5, a.y == b.y else { return nil }
-            return Estimate(x: (a.x + b.x) / 2, y: a.y, ambiguous: a.ambiguous || b.ambiguous)
-        }
-    }
-
     private struct Stats {
         var candidates = 0, good = 0, ambiguous = 0, empty = 0
         var x = Errors(), y = Errors()
 
-        mutating func add(_ estimates: [Estimate], attempts: Int, truth: Double) {
+        mutating func add(_ estimates: [StereoPhase.Estimate], attempts: Int, truth: Double) {
             candidates += attempts
             empty += estimates.isEmpty ? 1 : 0
             for estimate in estimates {
@@ -163,21 +117,7 @@ enum StereoLabOracle {
             guard pair.isExternal, pair.matches.allSatisfy({ $0.disparity == $0.disparity.rounded() })
             else { throw LabError("The phase study needs the integer external-movie matcher.") }
             let left = try centers(pair.left), right = try centers(pair.right)
-            let half = try autoreleasepool {
-                try StereoInspection.matchCoverage(left: pair.left, right: shifted(pair.right))
-            }
-            let basePoints = pair.matches.map(\.leftPoint) + pair.coverage.unmatched
-            let distinct = Set(basePoints)
-            guard basePoints.count == distinct.count, half.attemptedCount == distinct.count,
-                  distinct == Set(half.matches.map(\.leftPoint) + half.unmatched) else {
-                throw LabError("The two search grids received different left candidates.")
-            }
-            let integer = Dictionary(uniqueKeysWithValues: pair.matches.map {
-                ($0.leftPoint, Estimate(x: $0.disparity, y: $0.verticalOffset, ambiguous: $0.ambiguous))
-            })
-            let complement = Dictionary(uniqueKeysWithValues: half.matches.map {
-                ($0.leftPoint, Estimate(x: $0.disparity - 0.5, y: $0.verticalOffset, ambiguous: $0.ambiguous))
-            })
+            let study = try StereoPhase(left: pair.left, right: pair.right, original: pair.coverage)
             if [0, 33, 120, 180].contains(i) {
                 try snapshot(pair.left, to: folder.appendingPathComponent("left-\(i).png"))
                 try snapshot(pair.right, to: folder.appendingPathComponent("right-\(i).png"))
@@ -208,11 +148,11 @@ enum StereoLabOracle {
                 // endpoint cannot hide itself by falling outside the mask.
                 let radius = 0.84 * dial.radius * StereoLab.focal / dial.center.z - 9
                 func inside(_ p: CGPoint) -> Bool { distance(Point(p.x, p.y), l) <= radius }
-                let points = basePoints.filter(inside)
+                let points = study.points.filter(inside)
                 let estimates = [
-                    points.compactMap { integer[$0] },
-                    points.compactMap { complement[$0] },
-                    points.compactMap { Estimate.combine(integer[$0], complement[$0]) }
+                    points.compactMap { study.integer[$0] },
+                    points.compactMap { study.complement[$0] },
+                    points.compactMap { study.combined(at: $0) }
                 ]
                 // Bins use distance from the closest whole pixel. The final
                 // interval includes exactly 0.5. Index 5 pools all candidates.
