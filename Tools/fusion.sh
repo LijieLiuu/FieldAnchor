@@ -3,8 +3,8 @@
 set -euo pipefail
 unset CDPATH
 if ! { [[ $# == 1 && "$1" == --check ]] ||
-       [[ $# -ge 1 && $# -le 2 && -d "$1" && ( $# == 1 || "${2:-}" == --development || "${2:-}" == --held-out ) ]]; }; then
-    echo 'Usage: bash Tools/fusion.sh --check | DATA_DIR [--development | --held-out]' >&2
+       [[ $# -ge 1 && $# -le 2 && -d "$1" && ( $# == 1 || "${2:-}" == --development || "${2:-}" == --held-out || "${2:-}" == --tails ) ]]; }; then
+    echo 'Usage: bash Tools/fusion.sh --check | DATA_DIR [--development | --held-out | --tails]' >&2
     exit 64
 fi
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/field-anchor-fusion.XXXXXXXX")

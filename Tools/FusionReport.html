@@ -1,0 +1,234 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'">
+<title>FieldAnchor · Motion under delay</title>
+<style>
+:root{color-scheme:dark;--bg:#080f1a;--surface:#101c2b;--ink:#f4f8fd;--soft:#afc2d8;--muted:#8a9fb8;
+--border:#28394d;--scale:#213246;--accent:#6de5d2;--focus:#ffcb77;--alt:#b9acf8;--hint:#132c37}
+@media(prefers-color-scheme:light){:root{color-scheme:light;--bg:#f4f7fb;--ink:#091d30;--surface:#fff;
+--soft:#40566f;--muted:#546a7f;--border:#d4dfeb;--scale:#e5eef5;--accent:#006c63;--focus:#865200;
+--alt:#6551b9;--hint:#e6f5f2}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
+font-variant-numeric:tabular-nums}
+main{max-width:1090px;margin:auto;padding:34px 32px 40px}
+header,.heading,.summary,.brand,.bar,.tags{display:flex;align-items:center;gap:12px}
+header,.heading,.summary{justify-content:space-between}
+header{color:var(--soft);border-bottom:1px solid var(--border);padding-bottom:16px}
+.brand{font-weight:700;color:var(--ink);font-size:18px}
+.brand svg{color:var(--accent)}
+h1{font-size:clamp(30px,4.5vw,48px);line-height:1.15;letter-spacing:-.04em;margin:24px 0 8px}
+h2{font-size:20px;letter-spacing:-.02em;margin:0}
+p{margin:0;color:var(--soft)}
+.intro{font-size:16px;max-width:850px}
+.filters{display:grid;grid-template-columns:1fr 1.05fr 1.4fr 1.1fr;gap:14px;margin:24px 0 16px}
+label{display:flex;flex-direction:column;gap:6px;color:var(--soft);font-weight:550;font-size:13px;min-width:0}
+select{font:inherit;font-size:15px;min-height:44px;background:var(--surface);color:var(--ink);
+border:1px solid var(--border);padding:7px 10px;border-radius:10px;width:100%}
+.chart{background:var(--surface);padding:22px 24px;border-radius:18px;border:1px solid var(--border)}
+.chart p{font-size:14px}
+.tags{color:var(--muted);font-size:13px;gap:18px;flex-wrap:wrap}
+.tags span{display:inline-flex;gap:6px;align-items:center}
+.tags i{height:9px;width:9px;display:inline-block;background:var(--color)}
+.tags span:first-child i{border-radius:50%}.tags span:last-child i{transform:rotate(45deg)}
+.app{--color:var(--accent)}.iso{--color:var(--muted)}.rig{--color:var(--alt)}
+.grid{display:grid;align-items:center;grid-template-columns:minmax(168px,1.4fr) minmax(74px,3fr) 63px 63px 63px 84px;gap:14px}
+.row{padding:7px 0;border-bottom:1px solid var(--border);font-size:14px;line-height:1.27}
+.row span:first-child{color:var(--color);font-weight:560}
+.num{text-align:right}
+.primary{font-weight:650}
+.track{background:var(--scale);height:9px;border-radius:4px}
+.fill{height:100%;background:var(--color);border-radius:4px}
+.chartHead{margin-top:12px;color:var(--soft);font-size:12px;padding:10px 0;border-bottom:1px solid var(--border)}
+.summary{gap:14px;margin-top:14px;flex-wrap:wrap;color:var(--soft);font-size:13px}
+.summary span b{color:var(--ink)}
+select:focus-visible,summary:focus-visible,input:focus-visible{outline:3px solid var(--focus);outline-offset:3px}
+.finding{padding:16px 0 2px}
+.finding b{color:var(--ink)}
+.finding p{margin-top:4px}
+.show{margin:16px 0 0;display:flex;gap:8px;flex-direction:row;align-items:center;width:fit-content}
+input{accent-color:var(--accent);width:16px;height:16px}
+.fine{color:var(--muted);font-size:13px;margin-top:12px}
+#context{margin-top:6px}
+table{border-collapse:collapse;width:100%;font-size:14px;text-align:right}
+th,td{padding:10px;border-bottom:1px solid var(--border);white-space:nowrap}
+th{font-size:12px;color:var(--soft)}
+th:first-child,td:first-child{padding-left:0;text-align:left}
+table td:nth-child(3){color:var(--accent)}
+.detail{margin:24px 1px 0}
+.table{overflow-x:auto;padding:0 1px}
+details{border-top:1px solid var(--border);margin-top:20px;padding:16px 0;font-size:14px}
+summary{cursor:pointer;font-weight:600}
+details p{margin-top:10px}
+@media(max-width:840px){
+ main{padding:24px 18px}.filters{grid-template-columns:1fr 1fr}.chart{padding:18px}
+ .grid{grid-template-columns:1.45fr .85fr 53px 53px 53px 69px;gap:8px}.heading{flex-wrap:wrap}
+}
+@media(max-width:600px){
+ main{padding:20px 12px}.chart{padding:14px}.heading{align-items:flex-start}
+ .filters{gap:9px}.grid{grid-template-columns:minmax(0,1fr) 43px 43px 43px 56px;gap:6px;font-size:12px}
+ .row{padding:10px 0 7px}.row .track{grid-row:2;grid-column:1/-1;height:6px}
+ .chartHead div:nth-child(2){display:none}
+ .tags{gap:10px;font-size:12px}header>span{font-size:12px;text-align:right}
+ .summary{gap:6px}
+ .chart p,.finding b{font-size:13px}select{font-size:16px}.row span:first-child{overflow-wrap:anywhere}
+}
+@media(max-width:680px){
+ .table table,.table tbody{display:block}
+ .table thead{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+ .table tr{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px 2px;border-top:1px solid var(--border);padding:10px 0;margin-top:10px}
+ .table td{display:block;text-align:left;padding:0;border:0}
+ .table td:first-child{grid-column:1/-1;font-weight:650}
+ .table td+td::before{content:attr(data-name);display:block;color:var(--muted);font-size:12px}
+}
+@media(max-width:435px){.filters{grid-template-columns:100%}}
+@media(max-width:365px){.chart{padding:10px}.grid{grid-template-columns:minmax(0,1fr) 39px 39px 39px 51px;gap:4px;font-size:11.5px}}
+@media print{:root{color-scheme:light;--bg:white;--surface:white;--ink:black;--soft:#213547;--muted:#435867;--border:#bbb;--accent:#006c63;--alt:#5a45ad;--scale:#eee}*{print-color-adjust:exact}.show{display:none}.chart,.detail{break-inside:avoid}.filters{grid-template-columns:1fr 1fr}main{padding:0}}
+</style>
+<main>
+<header><div class="brand"><svg width="26" height="26" viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+<path d="M14 2L25 8V20L14 26L3 20V8Z M3 8L14 14L25 8M14 14V26"/><circle cx="14" cy="14" r="2" fill="currentColor"/></svg>
+FieldAnchor</div><span>Sensor study &nbsp; / &nbsp; TUM VI</span></header>
+<h1>Motion under delay</h1>
+<p class="intro">Compare an attached point, the object origin and the orientation. Optical poses and body IMU samples are recorded. Delivery delays, the virtual phone and the added noise are simulated.</p>
+<form class="filters" onsubmit="return false">
+<label>Recordings<select id="rooms">
+<option value="456">Held out · 4–6</option><option value="123">Development · 1–3</option>
+<optgroup label="Individual recording"><option value="1">Room 1</option><option value="2">Room 2</option><option value="3">Room 3</option>
+<option value="4">Room 4</option><option value="5">Room 5</option><option value="6">Room 6</option></optgroup>
+</select></label>
+<label>Pose reports<select id="signal"><option value="optical">Original optical</option><option value="noisy">Added noise</option></select></label>
+<label>Timing and calibration<select id="trial"></select></label>
+<label>Measurement<select id="metric"><option value="point">Probe at +81 mm</option><option value="symmetric">Both ±81 mm</option><option value="origin">Body origin</option><option value="angle">Rotation</option></select></label>
+</form>
+<div class="chart">
+<div class="heading"><h2 id="measure"></h2>
+<div class="tags"><span class="iso"><i></i>Baseline</span><span class="app"><i></i>App model</span><span class="rig"><i></i>Offline IMU</span></div></div>
+<p id="context"></p>
+<div class="grid chartHead"><div>Method</div><div>RMS from zero</div><div class="num">RMS</div><div class="num">P95</div><div class="num">Peak</div><div class="num">Fallbacks</div></div>
+<div id="bars"></div>
+<div class="summary" id="n"></div>
+<label class="show"><input id="more" type="checkbox">Show all 19 methods and ablations</label>
+<div aria-live="polite" class="finding"><b id="verdict"></b><p id="reason"></p><p id="worst"></p></div>
+</div>
+<section class="detail">
+<h2>Where the errors occurred</h2>
+<p class="fine" id="info"></p>
+<div class="table"><table><thead><tr><th>Room</th><th>Velocity RMS</th><th>Adaptive RMS</th><th>IMU RMS</th><th>IMU P95</th><th>IMU peak</th><th>Scored</th></tr></thead><tbody id="detail"></tbody></table></div>
+</section>
+<details><summary>Methods, limits and interpretation</summary>
+<p>RMS is the square root of total squared error divided by the paired count. Each trial uses the intersection of visible estimates. Predicted states and adaptive fallbacks remain in the errors. The peak is the largest paired error. P95 uses the nearest rank of the individual samples. The symmetric measurement takes the root mean square over opposite endpoints for each sample. The optical age measures time since the most recent delivered pose was captured, even if the filter rejected it.</p>
+<p>Hold and velocity use the most recent delivered reports. The app models use accepted observations. The corrected gyro filter changes orientation only. The matched Kalman control shares its orientation, update gains and sensor validity with the full model but disables measured acceleration. “45 mm” caps travel. The bridge extends the allowed IMU interval from 250 to 750 ms when coverage is continuous. Reset discards velocity at an optical reacquisition. Carry can preserve it for the same tracked body.</p>
+<p>Added noise is 2 mm per position component and 0.25° per rotation-vector component. The reference geometry comes from optical motion capture. Clock and mount calibration were estimated offline. Natural optical gaps have no internal scoring samples. The thousands of time samples are correlated. Only three recording sequences were reserved for evaluation.</p>
+<p>The offline study uses a rigidly mounted IMU. The score uses measured optical samples as the reference. A zero-delay Hold can therefore be exact. The live app receives ARKit object poses. Neither ARKit accuracy nor Vision Pro display latency is measured here.</p>
+<p>Source · Schubert et al., The TUM VI Benchmark for Evaluating Visual-Inertial Odometry, 2018. Numerical evaluation frozen at FieldAnchor 3bca6cf.</p>
+</details>
+<noscript>Enable JavaScript to view the local measurements.</noscript>
+</main>
+<script>
+"use strict";
+const data=/*MEASUREMENTS*/;
+const find=id=>document.getElementById(id);
+const trials={
+ nominal:["40 ms optical delay","40 ms pose delay · 5 ms IMU delay"],
+ zero:["Zero pose delay","Optical report at the query · 5 ms IMU delay"],
+ short:["20 ms optical delay","20 ms pose delay · 5 ms IMU delay"],
+ long:["80 ms optical delay","80 ms pose delay · 5 ms IMU delay"],
+ sparse:["Every fourth pose","40 ms pose delay · 5 ms IMU delay · every fourth pose delivered"],
+ occlusion:["Optical dropout","Optical reports withheld for the last 200 ms of each 2 s interval"],
+ clock:["Clock offset","Received IMU timestamps shifted 10 ms earlier"],
+ mount:["15° mount error","Both body sensor vectors rotated by 15° around local Z"],
+ bias:["Gyroscope bias","An additional 0.06 rad/s along the local X axis"],
+ forceBias:["Accelerometer bias","An additional 0.25 m/s² along the local X axis"],
+ outage:["IMU dropout","Last 100 ms of each second omitted from the sensor stream"],
+ late:["Stale IMU","35 ms sensor delay exceeds the 20 ms tail limit"]
+};
+const methods={
+ hold:"Hold",velocity:"Two-sample velocity",limited:"Limited velocity",standard:"Standard",sustained:"Sustained turns",
+ adaptive:"Adaptive turns",integrated:"Direct gyro",corrected:"Corrected gyro",biasAware:"Gyro bias learning",
+ cv45:"Velocity · 45 mm",inertial45:"IMU · 45 mm",cv:"Velocity · 250 ms",inertial:"IMU · 250 ms",
+ cvBridge:"Velocity · bridge",inertialBridge:"IMU · bridge",kalmanCVReset:"Kalman control · reset",
+ kalmanReset:"Kalman IMU · reset",kalmanCV:"Kalman control",kalman:"Kalman IMU"
+};
+const main=["hold","velocity","sustained","adaptive","corrected","kalmanCV","kalman"];
+const number=x=>x.toLocaleString("en-US");
+const fmt=x=>x==null?"—":x.toFixed(x>=100?1:2);
+const field=key=>4+data.fields.indexOf(key);
+const kind=m=>["standard","sustained","adaptive"].includes(m)?"app":data.methods.indexOf(m)<3?"iso":"rig";
+const rows=new Map(data.rows.map(r=>[r.slice(0,4).join(","),r]));
+const tails=new Map(data.tails.map(r=>[r.slice(0,4).join(","),r]));
+const tail=(r,key)=>r[4+data.tailFields.indexOf(key)];
+for(const [key,[name]] of Object.entries(trials))find("trial").add(new Option(name,key));
+function render(){
+ const rooms=[...find("rooms").value].map(Number),mode=find("signal").value,trial=find("trial").value,
+ metric=find("metric").value,unit=metric==="angle"?"deg":"mm",label=unit==="deg"?"degrees":"mm";
+ const read=(room,m)=>rows.get([room,data.inputs.indexOf(mode),data.trials.indexOf(trial),data.methods.indexOf(m)].join(","));
+ const fetchAll=m=>rooms.map(room=>read(room,m));
+ const sum=(rs,name)=>rs.reduce((s,r)=>s+r[field(name)],0);
+ function score(method){
+  const rs=fetchAll(method), n=sum(rs,"paired"),rms=field(metric+"_rms_"+unit);
+  const result=Math.sqrt(rs.reduce((s,r)=>s+r[rms]**2*r[field("paired")],0)/n);
+  const stats=tails.get([rooms.join(""),data.inputs.indexOf(mode),data.trials.indexOf(trial),data.methods.indexOf(method)].join(","));
+  const peak=tail(stats,metric+"_peak_"+unit),p95=tail(stats,metric+"_p95_"+unit);
+  return {method,result,p95,peak,fallbacks:sum(rs,"fallback"),stats};
+ }
+ const results=(find("more").checked?data.methods:main).map(score);
+ const limit=Math.max(.001,...results.map(r=>r.result));
+ find("measure").textContent=({point:"Probe displacement",symmetric:"Symmetric endpoint error",angle:"Orientation error",origin:"Position error"})[metric]+" · "+label;
+ find("context").textContent=trials[trial][1]+(mode==="noisy"?" · added pose noise":"");
+ find("bars").replaceChildren();
+ for(const r of results){
+  const row=document.createElement("div");
+  row.className="grid row "+kind(r.method);
+  const title=document.createElement("span");title.textContent=methods[r.method];
+  title.setAttribute("aria-label",methods[r.method]+", "+({iso:"baseline",app:"app model",rig:"offline IMU"})[kind(r.method)]);
+  row.append(title);
+  const track=document.createElement("div");track.className="track";track.setAttribute("aria-hidden","true");
+  const fill=document.createElement("div");fill.className="fill";fill.style.width=(100*r.result/limit)+"%";track.append(fill);row.append(track);
+  for(const [name,value] of [["RMS",fmt(r.result)],["P95",fmt(r.p95)],["Peak",fmt(r.peak)],["Fallbacks",kind(r.method)==="rig"?number(r.fallbacks):"—"]]){
+   const span=document.createElement("span");span.className="num"+(name==="RMS"?" primary":"");
+   span.textContent=value;span.setAttribute("aria-label",name+" "+value);row.append(span);
+  }
+  find("bars").append(row);
+ }
+ const full=fetchAll("kalman"),n=sum(full,"paired"),missing=sum(full,"queries")-n;
+ find("n").replaceChildren();
+ for(const text of [number(n)+" paired samples",number(missing)+" excluded",number(sum(full,"predicting"))+" predicting",number(sum(full,"fallback"))+" Kalman fallback"+(sum(full,"fallback")===1?"":"s")]){
+   const piece=document.createElement("span");piece.textContent=text;find("n").append(piece);
+ }
+ const k=score("kalman"),v=score("velocity"),a=score("adaptive"),c=score("kalmanCV");
+ const message= k.fallbacks===n ? "Every sensor estimate fell back to Adaptive." :
+  metric==="angle" ? "The matched control uses the same gyro orientation." :
+  k.result===c.result ? "Measured acceleration made no change to RMS error." :
+  c.result===0 ? "The matched control had zero error. Adding measured acceleration increased it." :
+  (k.result<c.result ? "Adding measured acceleration reduced" : "Adding measured acceleration increased")+
+  " RMS error by "+(100*Math.abs(1-k.result/c.result)).toFixed(1)+"% against the matched control.";
+ find("verdict").textContent=message;
+ find("reason").textContent="Kalman IMU "+fmt(k.result)+", Adaptive "+fmt(a.result)+", two-sample velocity "+fmt(v.result)+" "+label+" RMS. "+
+  (k.result>v.result?"Two-sample velocity beats Kalman IMU here. ":"")+
+  (metric==="symmetric"?"Opposite lever arms cancel the position–rotation cross term.":"Only the offline methods receive body sensor samples.");
+ const peak=key=>tail(k.stats,key);
+ find("worst").textContent=metric==="point"&&k.peak>0?
+   "The worst Kalman IMU miss occurred in room "+peak("peak_room")+" at "+(peak("peak_query_us")/1e6).toFixed(3)+
+   " s. The last delivered pose was "+(peak("peak_optical_age_us")/1000).toFixed(1)+" ms old."+
+   (peak("peak_fallback")?" The estimate had fallen back to Adaptive.":"")+
+   " The largest 1% of errors account for "+(100*peak("top_point_share")).toFixed(1)+"% of squared probe error.":"";
+ find("info").textContent=find("measure").textContent+". P95 is computed from individual samples within each recording and across the selected recordings above.";
+ find("detail").replaceChildren();
+ const headers=Array.from(document.querySelectorAll("thead th"),x=>x.textContent);
+ for(const room of rooms){
+  const get=(m,key=metric+"_rms_"+unit)=>read(room,m)[field(key)];
+  const local=tails.get([room,data.inputs.indexOf(mode),data.trials.indexOf(trial),data.methods.indexOf("kalman")].join(","));
+  const tr=document.createElement("tr");
+  for(const text of ["Room "+room,fmt(get("velocity")),fmt(get("adaptive")),fmt(get("kalman")),fmt(tail(local,metric+"_p95_"+unit)),fmt(tail(local,metric+"_peak_"+unit)),number(get("kalman","paired"))]){
+   const cell=document.createElement("td");cell.dataset.name=headers[tr.childElementCount];cell.textContent=text;tr.append(cell);
+  }
+  find("detail").append(tr);
+ }
+}
+document.querySelectorAll("select,input").forEach(el=>el.addEventListener("change",render));
+render();
+</script>
+</html>

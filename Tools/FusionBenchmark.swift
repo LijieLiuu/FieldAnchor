@@ -138,6 +138,8 @@ enum FusionBenchmark {
         private var resetModel = PositionObserver(model: .kalmanReset)
         private var carryModel = PositionObserver(model: .kalmanCarry)
 
+        var lastDeliverySourceTime: Int? { latest?.time }
+
         var audits: [InnovationAudit] {
             [resetModel.constantAudit, resetModel.inertialAudit, carryModel.constantAudit, carryModel.inertialAudit]
         }
@@ -220,10 +222,91 @@ enum FusionBenchmark {
         }
     }
 
-    private static func evaluate(_ data: TUMVisualInertial, poses: [Pose], trial: Trial, prefix: String) {
-        let methods = ["hold", "velocity", "limited", "standard", "sustained", "adaptive", "integrated", "corrected", "biasAware",
-                       "cv45", "inertial45", "cv", "inertial", "cvBridge", "inertialBridge",
-                       "kalmanCVReset", "kalmanReset", "kalmanCV", "kalman"]
+    private static let methods = [
+        "hold", "velocity", "limited", "standard", "sustained", "adaptive", "integrated", "corrected", "biasAware",
+        "cv45", "inertial45", "cv", "inertial", "cvBridge", "inertialBridge",
+        "kalmanCVReset", "kalmanReset", "kalmanCV", "kalman"
+    ]
+
+    /// Post-estimation diagnostics only. Sorting a pooled array preserves
+    /// nearest-rank quantiles that cannot be combined from room summaries.
+    private struct Tails {
+        var errors = [SIMD4<Double>]()
+        var worst = -1.0
+        var event = ""
+
+        mutating func append(_ estimate: Estimate, truth: Estimate, room: Int, now: Int, age: Int) {
+            let q = (estimate.rotation.inverse * truth.rotation).normalized
+            let angle = 2 * atan2(simd_length(q.imag), abs(q.real)) * 180 / .pi
+            let origin = simd_distance_squared(estimate.position, truth.position)
+            let symmetric = origin + simd_distance_squared(estimate.arm, truth.arm)
+            let point = simd_distance(estimate.center, truth.center) * 1_000
+            errors.append([point, angle, origin.squareRoot() * 1_000, symmetric.squareRoot() * 1_000])
+            if point > worst {
+                worst = point
+                event = "\(room),\(now),\(age),\(estimate.fallback ? 1 : 0)"
+            }
+        }
+
+        mutating func merge(_ other: Self) {
+            errors.append(contentsOf: other.errors)
+            if other.worst > worst { worst = other.worst; event = other.event }
+        }
+
+        var results: String {
+            precondition(!errors.isEmpty && !event.isEmpty)
+            var fields = [String(errors.count)]
+            var topShare = 0.0
+            for axis in 0..<4 {
+                let values = errors.map { $0[axis] }.sorted()
+                let rank = (values.count * 95 - 1) / 100
+                fields += [values[rank], values.last!].map { String(format: "%.6f", $0) }
+                if axis == 0 {
+                    let sse = values.reduce(0) { $0 + $1 * $1 }
+                    let top = values.suffix((values.count + 99) / 100).reduce(0) { $0 + $1 * $1 }
+                    topShare = sse > 0 ? top / sse : 0
+                }
+            }
+            return fields.joined(separator: ",") + "," + String(format: "%.8f", topShare) + "," + event
+        }
+    }
+
+    // Hold at most one partition × one input × one trial. Keep separate
+    // runs for development and held-out, and reinitialize the pipeline in
+    // every room. Results are *never* fed back into the filter.
+    private static func reportTails(_ folder: URL) throws {
+        print("rooms,input,condition,method,paired,point_p95_mm,point_peak_mm,angle_p95_deg,angle_peak_deg,"
+            + "origin_p95_mm,origin_peak_mm,symmetric_p95_mm,symmetric_peak_mm,top_point_share,"
+            + "peak_room,peak_query_us,peak_optical_age_us,peak_fallback")
+        for partition in [1...3, 4...6] {
+            let recordings = try partition.map { room in
+                let data = try TUMVisualInertial(folder: folder, room: room)
+                return (room, data, data.noisy(seed: 81_200 + UInt64(room)))
+            }
+            for input in ["optical", "noisy"] {
+                for trial in Trial.allCases {
+                    func emit(_ rows: [Tails], group: String) {
+                        for i in methods.indices {
+                            print("\(group),\(input),\(trial.rawValue),\(methods[i]),\(rows[i].results)")
+                        }
+                    }
+                    var pool = methods.map { _ in Tails() }
+                    for (room, data, noisy) in recordings {
+                        let poses = input == "optical" ? data.optical : noisy
+                        let samples = evaluate(data, poses: poses, trial: trial, prefix: "", room: room)
+                        emit(samples, group: String(room))
+                        for k in methods.indices { pool[k].merge(samples[k]) }
+                    }
+                    emit(pool, group: partition.map(String.init).joined())
+                }
+            }
+        }
+    }
+
+    @discardableResult
+    private static func evaluate(_ data: TUMVisualInertial, poses: [Pose], trial: Trial, prefix: String,
+                                 room: Int? = nil) -> [Tails] {
+        var tails = methods.map { _ in Tails() }
         var pipeline = Pipeline(trial: trial)
         var queries = 0
         var stats = methods.map { _ in Metrics() }
@@ -243,8 +326,15 @@ enum FusionBenchmark {
             guard states.allSatisfy(\.hasPose) else { continue }
             let answers = pipeline.estimates(now, states: states)
             let truth = Estimate(sample)
-            for k in methods.indices { stats[k].add(answers[k], truth) }
+            if let room, let last = pipeline.lastDeliverySourceTime {
+                for k in methods.indices {
+                    tails[k].append(answers[k], truth: truth, room: room, now: now, age: now - last)
+                }
+            } else {
+                for k in methods.indices { stats[k].add(answers[k], truth) }
+            }
         }
+        guard room == nil else { return tails }
         let audits = pipeline.audits
         let firstAudit = methods.count - audits.count
         let empty = String(repeating: ",", count: InnovationAudit.header.split(separator: ",").count - 1)
@@ -252,6 +342,7 @@ enum FusionBenchmark {
             let fields = k >= firstAudit ? audits[k - firstAudit].fields : empty
             print("\(prefix),\(trial.rawValue),\(trial.lag),\(trial.gyroLag),\(methods[k]),\(queries),\(stats[k].results),\(fields)")
         }
+        return []
     }
 
     static func main() throws {
@@ -260,9 +351,10 @@ enum FusionBenchmark {
         try checkCovarianceControls()
         let args = CommandLine.arguments
         if args.count == 2, args[1] == "--check" { print("Gyro and position controls passed."); return }
-        guard (2...3).contains(args.count), args.count == 2 || ["--development", "--held-out"].contains(args[2])
+        guard (2...3).contains(args.count), args.count == 2 || ["--development", "--held-out", "--tails"].contains(args[2])
         else { throw CocoaError(.fileReadInvalidFileName) }
         let folder = URL(fileURLWithPath: args[1], isDirectory: true)
+        if args.last == "--tails" { try reportTails(folder); return }
         let rooms = args.count == 2 ? 1...6 : args[2] == "--development" ? 1...3 : 4...6
         print("room,input,condition,pose_delay_us,gyro_delay_us,method,queries,visible,predicting,rejected,paired,"
             + "fallback,angle_rms_deg,angle_p95_deg,angle_peak_deg,point_rms_mm,point_p95_mm,point_peak_mm,"
