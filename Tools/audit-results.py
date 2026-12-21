@@ -6,6 +6,7 @@ Only the recorded summaries are available here. No raw sensor or pixel data is r
 """
 import argparse
 import csv
+import hashlib
 import math
 import sys
 from itertools import accumulate, product
@@ -1365,11 +1366,218 @@ def frame_motion(root):
           f"{total(rows.values(), 'split_visible')} visible splits")
 
 
+def slide_requests(root, rerun=None):
+    """Separate shuffled requests from two consecutive calls on the motion example."""
+    movie = "b14a79039cb3510f07614c6a4dc2e7bb783e5eec31a30707c4703fa9394f6f0c"
+    take = "4d6b578556e7d8b2a490e45f01ead4da247818475cc5d08ec47a2d85f95e84e1"
+    with (DEFAULT.parent / "Media/Slide-60.mov").open("rb") as f:
+        check(hashlib.sha256(f.read(2_734_022)).hexdigest() == movie, "Slide-60.mov changed")
+    indices = range(180)
+    policies = ("default", "rounded", "rational")
+    observed = "requestValue requestScale actualValue actualScale actualIndex matchesIntendedPixels matchesReportedPixels"
+    # Reject values that only coincide after conversion to a float. Native
+    # CMTime uses a signed 64-bit value and a positive signed 32-bit scale.
+    def valid_fields(r, key):
+        text = ("policy", "direction", "lifetime", "pixelSHA256", "movieSHA256", "takeSHA256")
+        for name, value in r.items():
+            if name in text:
+                continue
+            check(type(value) is int and 0 <= value < 2**63, f"Slide integer {key}, {name}")
+            if name.endswith("Scale"):
+                check(0 < value < 2**31, f"Slide timescale {key}, {name}")
+
+    stamps = table(root, "slide-sync", "index", product(indices), "ptsValue ptsScale fullSync takeSHA256")
+    sync = [i for i in indices if stamps[i,]["fullSync"]]
+    check(sync == [0, 29, 58, 87, 116, 145, 174], "Motion example sync positions")
+    for (i,), r in stamps.items():
+        valid_fields(r, ("sync", i))
+        check(r["takeSHA256"] == take and r["fullSync"] in (0, 1) and r["ptsScale"] == 60_000
+              and r["ptsValue"] == 2_000 * i, f"Slide timestamp {i}")
+
+    def check_request(r, key):
+        i, p, j = r["index"], r["policy"], r["actualIndex"]
+        valid_fields(r, key)
+        target = ((i * 1_000_000 + 15) // 30, 1_000_000) if p == "rounded" else (i, 30)
+        check((r["requestValue"], r["requestScale"]) == target, f"Slide request {key}")
+        check(j in indices and r["actualScale"] > 0 and r["actualValue"] * 30 == r["actualScale"] * j,
+              f"Slide actual time {key}")
+        check((r["matchesIntendedPixels"], r["matchesReportedPixels"]) == (int(j == i), 1),
+              f"Slide image comparison {key}")
+        return j
+
+    shuffled = table(root, "slide-requests", "policy index", product(policies, indices), observed)
+    # Call order matters when comparing shuffled selection with adjacent calls.
+    order = list(indices)
+    state = 0x4669656c64416e63
+    for i in reversed(range(1, len(order))):
+        state = (state * 6364136223846793005 + 1442695040888963407) % 2**64
+        j = (state >> 32) % (i + 1)
+        order[i], order[j] = order[j], order[i]
+    check(list(shuffled) == list(product(policies, order)), "Slide shuffled call order")
+    for key, r in shuffled.items():
+        p, i = key
+        j = check_request(r, key)
+        expected = min(sync, key=lambda k: abs(k - i)) if p == "default" else i - int(p == "rounded" and i % 3 == 1)
+        check(j == expected, f"Shuffled response {key}")
+    if not rerun:
+        for p in policies:
+            shifts = [shuffled[p, i]["actualIndex"] - i for i in indices]
+            print(f"Slide {p}: {sum(d < 0 for d in shifts)} early, {sum(d > 0 for d in shifts)} late, "
+                  f"P95 {p95([abs(d) for d in shifts])} pictures.")
+
+    folder = rerun or root
+    refs = table(folder, "reference" if rerun else "slide-reference", "index", product(indices),
+                 "ptsValue ptsScale pixelSHA256 movieSHA256")
+    pixels = {}
+    for (i,), r in refs.items():
+        valid_fields(r, ("reference", i))
+        digest = r["pixelSHA256"]
+        check(r["movieSHA256"] == movie and isinstance(digest, str) and len(digest) == 64
+              and set(digest) <= set("0123456789abcdef") and digest not in pixels, f"Slide reference digest {i}")
+        check(type(r["ptsScale"]) is int and type(r["ptsValue"]) is int and r["ptsScale"] > 0
+              and r["ptsValue"] * 30 == r["ptsScale"] * i, f"Slide reference time {i}")
+        pixels[digest] = i
+
+    if not rerun:
+        # Check the entire archived mapping, even pictures never requested
+        # in pairs. New decoders may legitimately produce other pixels.
+        ordered = "".join(refs[i,]["pixelSHA256"] for i in indices)
+        check(hashlib.sha256(ordered.encode("ascii")).hexdigest() ==
+              "9084ca2b085ee09f78b3c760cd1a904bc605c3085b0ff253ffe17732d45e6ca2", "Slide reference map")
+    layout = list(product(range(1, 37), (1, 2)))
+    pairs = table(folder, "requests" if rerun else "slide-adjacent", "pair step", layout,
+                  "trial policy lifetime direction index pixelIndex pixelSHA256 movieSHA256 " + observed)
+    check(list(pairs) == layout, "Adjacent request sequence")
+    # Rotate the first policy, alternate the lifetime order and balance the directions.
+    design = []
+    for t in range(3):
+        for p in policies[t:] + policies[:t]:
+            for life in (("shared", "fresh") if t == 1 else ("fresh", "shared")):
+                directions = ("forward", "reverse") if life == "fresh" else ("reverse", "forward")
+                design.extend((t + 1, p, life, direction) for direction in directions)
+    collapsed = 0
+    for n in range(1, 37):
+        rows = [pairs[n, s] for s in (1, 2)]
+        shared(rows, "trial policy lifetime direction", n)
+        condition = tuple(rows[0][c] for c in ("trial", "policy", "lifetime", "direction"))
+        check(condition == design[n - 1], f"Slide comparison {condition} in pair {n}")
+        _, policy, _, direction = condition
+        for r, i in zip(rows, (45, 63) if direction == "forward" else (63, 45)):
+            j = check_request(r, (n, i))
+            check(r["index"] == i and r["movieSHA256"] == movie and r["pixelIndex"] == j
+                  and pixels.get(r["pixelSHA256"]) == j, f"Slide digest join {n}, {i}")
+            if not rerun or policy != "default":
+                check(j == (58 if policy == "default" else i), f"Slide request choice {n}, {i}")
+        collapsed += int(rows[0]["actualIndex"] == rows[1]["actualIndex"])
+    label = "rerun" if rerun else "archive"
+    print(f"Slide {label}: 180 distinct references, 72/72 adjacent request timestamps and digests agree, "
+          f"{collapsed}/12 default pairs returned one picture.")
+
+
+def chapters(root):
+    starts = (5, 12, 18, 23, 30, 36, 41, 46, 52, 58, 63, 70, 75, 80, 87, 95, 101, 108, 114, 120)
+    rows = table(root, "showcase-chapters", "run chapter", product(range(1, 4), range(1, len(starts))),
+                 "cut_ms timeupdate_offset_ms label_offset_ms")
+    for (_, i), r in rows.items():
+        start = starts[i - 1]
+        check(r["cut_ms"] == start * 1000 + 33, f"Wrong VP9 packet at cut {i}")
+        for field in ("timeupdate_offset_ms", "label_offset_ms"):
+            check(0 <= r[field] < 1000 * (starts[i] - start), f"Outside chapter {i} for {field}")
+    for field in ("timeupdate_offset_ms", "label_offset_ms"):
+        times = [r[field] for r in rows.values()]
+        print(f"Showcase {field}, {len(times)} cuts, median {median(times):.3f}, P95 {p95(times):.3f}, "
+              f"worst {max(times):.3f} ms on the playback clock.")
+
+
+def captured_marks(root):
+    cases = ("serial", "dot", "stroke")
+    names = " ".join(f"{name}_{channel}" for name in cases for channel in "bgra")
+    rows = table(root, "probe-pixels", "x y", product(range(305, 317), range(276, 288)), names)
+    for key, row in rows.items():
+        for k in names.split():
+            check(type(row[k]) is int and row[k] <= 255, f"Invalid channel at {key}")
+        check(all(row[name + "_a"] == 255 for name in cases), f"Unexpected alpha at {key}")
+    masks = []
+    for model, peak, point in [("dot", 170, (310, 283)), ("stroke", 194, (311, 279))]:
+        delta = {p: [abs(r[model + "_" + c] - r["serial_" + c]) for c in "bgr"] for p, r in rows.items()}
+        changed = {p for p, values in delta.items() if any(values)}
+        masks.append(changed)
+        count = sum(1 for values in delta.values() for v in values if v)
+        check(len(changed) == 43 and count == 127, f"{model} pixel count")
+        check(max(map(max, delta.values())) == max(delta[point]) == peak, f"{model} peak")
+        xs, ys = zip(*changed)
+        check((min(xs), max(xs), min(ys), max(ys)) == (307, 314, 278, 285), f"{model} bounds")
+    check(masks[0] == masks[1], "Mismatches no longer cover the same glyph")
+    print("Two captured 12 by 12 samples, same 43 pixels, peak 170 and 194 of 255.")
+
+
+def text_contexts(root):
+    cases = ("Opaque Global GlobalPin Pin Fixed HUD Blended Fade Opaque "
+             "Reflect Rotate NoAA Smooth GroupAlpha Shadow Clip SolidPin GlobalPin "
+             "SolidPin GlobalPin Global Opaque").split()
+    data = table(root, "probe-context", "policy trial", product(("color", "writer"), range(1, 23)),
+                 "condition shapes changed_shapes label_sheets changed_labels shape_peak")
+    for (policy, i), r in data.items():
+        design = 600 if i <= 9 else 520 if i <= 18 else 650
+        check(r["condition"] == cases[i - 1] and r["shapes"] == design, f"Unexpected probe context in {i}")
+        check(all(type(r[k]) is int for k in ("label_sheets", "changed_labels", "changed_shapes", "shape_peak")),
+              f"Invalid count for {policy}, {i}")
+        check(0 <= r["changed_shapes"] <= design and 0 <= r["changed_labels"] <= r["label_sheets"]
+              and r["label_sheets"] > 0, f"Inconsistent counts for {policy}, {i}")
+        check(0 <= r["shape_peak"] <= 255 and bool(r["changed_shapes"]) == bool(r["shape_peak"]),
+              f"Peak channel value for {policy}, {i}")
+        if policy == "writer":
+            check(r["changed_shapes"] == r["changed_labels"] == 0, f"Writer mismatch for {i}")
+    for policy in ("color", "writer"):
+        rows = [r for r in data.values() if r["policy"] == policy]
+        print(f"{policy} changed shape plates {total(rows, 'changed_shapes')}/{total(rows, 'shapes')}, "
+              f"letter plates {total(rows, 'changed_labels')}/{total(rows, 'label_sheets')}.")
+
+
+def probes(root):
+    cases = ("pair", "captions", "opaque", "fading", "inherited")
+    orders = (("paths", "shared", "scoped"), ("scoped", "shared", "paths"),
+              ("shared", "scoped", "paths"), ("paths", "scoped", "shared"),
+              ("scoped", "paths", "shared"), ("shared", "paths", "scoped"))
+    batches = range(1, 7)
+    positions = {}
+    for case, i in product(cases, batches):
+        pair = ("paths", "scoped") if i % 2 else ("scoped", "paths")
+        for n, policy in enumerate(orders[i - 1] if case == "captions" else pair):
+            positions[case, i, policy] = n + 1
+    for study in ("probe-contention", "probe-contention-load"):
+        rows = table(root, study, "case round renderer", positions,
+                     "position contexts draws mismatches lane0_bad changed_bytes peak overlap_ms wall_ms")
+        print(study)
+        for key, r in rows.items():
+            check(r["position"] == positions[key], f"Unexpected renderer order in {key}")
+            check(r["contexts"] == 4 and r["draws"] == 800, f"Unexpected workload in {key}")
+            check(0 < r["overlap_ms"] <= r["wall_ms"], f"No common drawing interval in {key}")
+            n, lane, changed, peak = (r[k] for k in ("mismatches", "lane0_bad", "changed_bytes", "peak"))
+            check(all(type(v) is int and v >= 0 for v in (n, lane, changed, peak)), f"Bad counts in {key}")
+            check(lane <= min(200, n) and n - lane <= 600 and n <= changed <= n * 640 * 360 * 4,
+                  f"Invalid pixel or drawing counts in {key}")
+            check((peak == 0 if n == 0 else 0 < peak <= 255), f"Invalid channel delta in {key}")
+            check(n == 0 or r["renderer"] == "paths", f"Unexpected mismatch in {key}")
+        for case in cases:
+            for model in (orders[0] if case == "captions" else ("paths", "scoped")):
+                group = [rows[case, i, model] for i in batches]
+                bad = total(group, "mismatches")
+                effects = [100 * (rows[case, i, model]["wall_ms"] / rows[case, i, "paths"]["wall_ms"] - 1)
+                           for i in batches]
+                print(f"{case} {model}, {bad}/{total(group, 'draws')} different, {total(group, 'lane0_bad')} "
+                      f"in first context, peak {max(r['peak'] for r in group)}, "
+                      f"median batch {median(r['wall_ms'] for r in group):.3f} ms, "
+                      f"paired wall change {median(effects):+.2f}% ({min(effects):+.2f} to {max(effects):+.2f}%).")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("directory", nargs="?", type=Path, default=DEFAULT, help="Measurements directory")
     parser.add_argument("--compare-tracking", type=Path, metavar="DIR",
                         help="Also compare all 15 tracking tables with separate same-name CSVs in DIR, field for field")
+    parser.add_argument("--compare-slide", type=Path, metavar="DIR",
+                        help="Check a fresh SlideProof run, allowing different default thumbnail choices")
     args = parser.parse_args()
     root = args.directory
     if args.compare_tracking:
@@ -1391,7 +1599,14 @@ def main():
     pose_timing(root)
     frame_motion(root)
     motion_inputs(root)
-    print("PASS. CSV consistency and derived metrics only. No sensor replay, pixel decode or device run.")
+    slide_requests(root)
+    if args.compare_slide:
+        slide_requests(root, rerun=args.compare_slide)
+    chapters(root)
+    captured_marks(root)
+    text_contexts(root)
+    probes(root)
+    print("PASS. Table consistency, derived metrics and Slide-60 file identity. No sensor replay, pixel decode or device run.")
 
 
 if __name__ == "__main__":
