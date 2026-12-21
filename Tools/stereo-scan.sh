@@ -3,23 +3,23 @@
 set -euo pipefail
 unset CDPATH
 usage() {
-    echo 'Usage: bash Tools/stereo-scan.sh movie.mov [--scan-only | --workers] [rounds] or movie.mov (--rows | --frame-timing)' >&2
+    echo 'Usage: bash Tools/stereo-scan.sh movie.mov [--scan-only | --workers] [rounds] or movie.mov (--rows | --frame-timing | --frame-requests)' >&2
     exit 64
 }
-(( $# >= 1 )) && [[ "$1" != --frame-timing ]] || usage
+(( $# >= 1 )) && [[ "$1" != --frame-timing && "$1" != --frame-requests ]] || usage
 movie=$1
 shift
 [[ "$movie" = /* ]] || movie="$PWD/$movie"
 mode=compare
 driver=Tools/StereoScanBenchmark.swift
 case "${1:-}" in
-    --frame-timing)
+    --frame-timing|--frame-requests)
         (( $# == 1 )) || usage
         if [[ ! -f "$movie" || ! -r "$movie" || ! -s "$movie" ]]; then
             echo 'Choose a readable, nonempty FieldAnchor movie.' >&2
             exit 66
         fi
-        mode=timing; driver=Tools/FrameTimingStudy.swift; shift ;;
+        mode=timing; report=$1; driver=Tools/FrameTimingStudy.swift; shift ;;
     --rows) mode=rows; shift; (( $# == 0 )) || usage ;;
     --scan-only) mode=scan; shift ;;
     --workers) mode=workers; shift ;;
@@ -44,7 +44,7 @@ xcrun swiftc -swift-version 6 -target "$(uname -m)-apple-macos15.0" "${flags[@]}
     BoxFieldLab/Core/Rendering/{MovieFrameTime,MoviePlayback,MovieFrame,FieldGeometry,StagePainter,TakeMovie,SpatialPhoto,StereoInspection}.swift \
     "$driver" -o "$scratch/measure"
 if [[ "$mode" == timing ]]; then
-    "$scratch/measure" "$movie"
+    "$scratch/measure" "$movie" "$report"
     exit 0
 fi
 run_trial() {

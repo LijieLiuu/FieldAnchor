@@ -32,6 +32,34 @@ import Foundation
         return result
     }
 
+    // The generator can return a Core Media 709 image. Compare visible
+    // RGBA bytes in sRGB, including alpha, using the same color conversion
+    // as the uninterrupted reader. Keep one scratch raster per pass.
+    private struct Raster {
+        private let context = CIContext(options: [.cacheIntermediates: false])
+        private let rgb: CGColorSpace
+        private let bounds: CGRect
+        private let stride: Int
+        private var pixels: Data
+
+        init(width: Int, height: Int) throws {
+            guard let rgb = CGColorSpace(name: CGColorSpace.sRGB) else { throw MovieProblem.pixels }
+            self.rgb = rgb
+            bounds = CGRect(x: 0, y: 0, width: width, height: height)
+            stride = width * 4
+            pixels = Data(count: stride * height)
+        }
+
+        mutating func digest(_ image: CIImage) throws -> SHA256.Digest {
+            guard image.extent == bounds else { throw MovieProblem.pixels }
+            pixels.withUnsafeMutableBytes {
+                context.render(image, toBitmap: $0.baseAddress!, rowBytes: stride, bounds: bounds,
+                               format: .RGBA8, colorSpace: rgb)
+            }
+            return SHA256.hash(data: pixels)
+        }
+    }
+
     // Read one untagged view from start to finish with no ranges or app timing helpers.
     // Both paths use AVFoundation and Core Image. No eye identity is implied.
     @available(macOS 26, *)
@@ -43,10 +71,7 @@ import Foundation
             kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA
         ])
         let provider = reader.outputProvider(for: output)
-        guard let rgb = CGColorSpace(name: CGColorSpace.sRGB) else { throw MovieProblem.pixels }
-        let context = CIContext(options: [.cacheIntermediates: false])
-        let bounds = CGRect(x: 0, y: 0, width: width, height: height)
-        var pixels = Data(count: width * height * 4)
+        var raster = try Raster(width: width, height: height)
         var hashes = [SHA256.Digest]()
         try reader.start()
         defer { if reader.status == .reading { reader.cancelReading() } }
@@ -54,17 +79,10 @@ import Foundation
             guard hashes.count < count,
                   sample.presentationTimeStamp == CMTime(value: Int64(hashes.count), timescale: 30),
                   case let .pixelBuffer(surface) = sample.content else { throw MovieProblem.duration }
-            try autoreleasepool {
-                try surface.withUnsafeBuffer { raw in
-                    let image = CIImage(cvPixelBuffer: raw)
-                    guard image.extent == bounds else { throw MovieProblem.pixels }
-                    pixels.withUnsafeMutableBytes {
-                        context.render(image, toBitmap: $0.baseAddress!, rowBytes: width * 4,
-                                       bounds: bounds, format: .RGBA8, colorSpace: rgb)
-                    }
-                }
-                hashes.append(SHA256.hash(data: pixels))
+            let digest = try autoreleasepool {
+                try surface.withUnsafeBuffer { try raster.digest(CIImage(cvPixelBuffer: $0)) }
             }
+            hashes.append(digest)
         }
         guard reader.status == .completed, hashes.count == count else { throw MovieProblem.duration }
         return hashes
@@ -82,12 +100,50 @@ import Foundation
         return hash.finalize()
     }
 
+    /// A separate control. Default tolerances may be appropriate for thumbnails.
+    /// Even exact tolerance cannot recover a rational timestamp lost to rounding.
+    private static func compareRequests(_ asset: AVURLAsset, order: [Int], width: Int, height: Int,
+                                        expected: [SHA256.Digest]) async throws -> [String] {
+        var output = ["policy,index,requestValue,requestScale,actualValue,actualScale,actualIndex,"
+                      + "matchesIntendedPixels,matchesReportedPixels"]
+        var raster = try Raster(width: width, height: height)
+        for policy in ["default", "rounded", "rational"] {
+            let generator = AVAssetImageGenerator(asset: asset)
+            if policy != "default" {
+                generator.requestedTimeToleranceBefore = .zero
+                generator.requestedTimeToleranceAfter = .zero
+            }
+            for index in order {
+                let start = CMTime(value: Int64(index), timescale: 30)
+                let request = policy == "rounded"
+                    ? start.convertScale(1_000_000, method: .roundHalfAwayFromZero) : start
+                let image: CGImage, actual: CMTime
+                do {
+                    (image, actual) = try await generator.image(at: request)
+                } catch {
+                    throw Failure("\(policy) image at index \(index) failed. \(error.localizedDescription)")
+                }
+                let slot = actual.convertScale(30, method: .roundHalfAwayFromZero)
+                guard actual.isNumeric, actual.epoch == 0, slot == actual, expected.indices.contains(Int(slot.value))
+                else { throw Failure("\(policy) returned an off-grid time at index \(index).") }
+                let digest = try autoreleasepool { try raster.digest(CIImage(cgImage: image)) }
+                output.append("\(policy),\(index),\(request.value),\(request.timescale),"
+                    + "\(actual.value),\(actual.timescale),\(slot.value),"
+                    + "\(digest == expected[index] ? 1 : 0),\(digest == expected[Int(slot.value)] ? 1 : 0)")
+            }
+        }
+        return output
+    }
+
     @available(macOS 26, *)
     @MainActor private static func run() async throws {
-        guard CommandLine.arguments.count == 2 else { throw Failure("Use stereo-scan.sh movie.mov --frame-timing") }
-        let file = ScopedFile(URL(fileURLWithPath: CommandLine.arguments[1]))
+        let args = CommandLine.arguments
+        guard args.count == 3, ["--frame-requests", "--frame-timing"].contains(args[2]) else {
+            throw Failure("Use stereo-scan.sh movie.mov --frame-timing or --frame-requests")
+        }
+        let file = ScopedFile(URL(fileURLWithPath: args[1]))
         guard let asset = file.movieAsset else { throw MovieProblem.unsupported }
-        _ = try await file.originalMovieStamp()
+        let stamp = try await file.originalMovieStamp()
         let (take, format) = try await TakeMovie.inspect(asset: asset)
         guard let track = try await asset.loadTracks(withMediaType: .video).first,
               let video = try await track.load(.formatDescriptions).first else { throw MovieProblem.unsupported }
@@ -95,6 +151,13 @@ import Foundation
         let count = Int(try await asset.load(.duration).convertScale(30, method: .roundTowardPositiveInfinity).value)
         guard (1...1800).contains(count) else { throw MovieProblem.duration }
         let order = shuffled(count)
+        if args[2] == "--frame-requests" {
+            let expected = try await reference(asset, count: count, width: width, height: height)
+            let rows = try await compareRequests(asset, order: order, width: width, height: height, expected: expected)
+            guard try ScopedFile.MovieStamp(file.url) == stamp else { throw StereoMovieFrame.Problem.changed }
+            print(rows.joined(separator: "\n"))
+            return
+        }
         func request(_ index: Int, interior: Bool) throws -> StereoMovieFrame {
             let start = (index * 1_000_000 + 15) / 30
             let time = interior && index == count - 1 ? take.duration : Double(start + (interior ? 7001 : 0)) / 1e6
