@@ -116,7 +116,13 @@ final class StudioFiles {
     var problem: String?
     @ObservationIgnored private var job: Task<Void, Never>?
     @ObservationIgnored private var preparingExport = false
-    @ObservationIgnored private weak var guideRequest: AppModel?
+    enum LabMedia { case movie, photo }
+
+    private struct GuideRequest {
+        weak var studio: AppModel?
+        let media: LabMedia
+    }
+    @ObservationIgnored private var guideRequest: GuideRequest?
 
     /// The visionOS target and optional desktop demo include the test movie.
     /// Open still validates its contents like any other external clip.
@@ -124,7 +130,9 @@ final class StudioFiles {
         guard #available(macOS 26, visionOS 26, *) else { return nil }
         return Bundle.main.url(forResource: "Solar-Lunar", withExtension: "mov")
     }()
-    private let timingDemoURL: URL?
+    static let labPhotoURL = Bundle.main.url(forResource: "Solar-Lunar-121", withExtension: "heic")
+    let timingDemoURL: URL?
+    let photoDemoURL: URL?
     @ObservationIgnored private weak var openingStudio: AppModel?
     @ObservationIgnored fileprivate var reviewingRecording = false
     var busy: Bool { activity != nil || importAttempt != nil || exporting || document != nil }
@@ -135,8 +143,9 @@ final class StudioFiles {
     var presentingSheet = false
     var canOpen: Bool { sheet == nil && !presentingSheet && !busy && problem == nil }
 
-    init(timingDemoURL: URL? = StudioFiles.labURL) {
+    init(timingDemoURL: URL? = StudioFiles.labURL, photoDemoURL: URL? = StudioFiles.labPhotoURL) {
         self.timingDemoURL = timingDemoURL
+        self.photoDemoURL = photoDemoURL
     }
 
     /// Acknowledge only the messages displayed when the button was pressed.
@@ -164,12 +173,16 @@ final class StudioFiles {
         }
     }
 
-    func requestTimingDemo(in studio: AppModel) {
-        guard let url = timingDemoURL, !studio.live.recordingActive, studio.issue == nil else { return }
+    func requestLab(_ media: LabMedia, in studio: AppModel) {
+        // Keep the saved HEIC on the photo route even if the bundle is
+        // misconfigured. No bundled shortcut may install a take.
+        let source = media == .photo ? photoDemoURL : timingDemoURL
+        guard let url = source, url.pathExtension.lowercased() == (media == .photo ? "heic" : "mov"),
+              !studio.live.recordingActive, studio.issue == nil else { return }
         if case .help = sheet {
             // The guide dismisses first. Never compete with the sheet being
             // dismissed or leave a latent request when this window closes.
-            guideRequest = studio
+            guideRequest = GuideRequest(studio: studio, media: media)
         } else if canOpen {
             open(url, in: studio)
         }
@@ -207,7 +220,7 @@ final class StudioFiles {
         presentExport()
         if let pending = guideRequest {
             guideRequest = nil
-            if canOpen { requestTimingDemo(in: pending) }
+            if canOpen, let studio = pending.studio { requestLab(pending.media, in: studio) }
         }
     }
 

@@ -47,6 +47,12 @@ cp -X "$bin/FieldAnchor" "$contents/MacOS/FieldAnchor"
 if [[ -n "$lab" ]]; then
     cp -X "$lab" "$contents/Resources/Solar-Lunar.mov"
     bash Tools/stereo-lab.sh --verify "$contents/Resources/Solar-Lunar.mov" "$scratch/lab-check"
+    # The published still comes from the exact 14 Mb/s movie. A different
+    # encode may pass the projection test without preserving its pixels.
+    media=BoxFieldLab/Docs/Media
+    if cmp -s "$contents/Resources/Solar-Lunar.mov" "$media/Solar-Lunar.mov"; then
+        cp -X "$media/Solar-Lunar-121.heic" "$contents/Resources/"
+    fi
 fi
 xcrun swift Tools/MakeIcon.swift "$scratch/FieldAnchor.iconset"
 iconutil -c icns -o "$contents/Resources/FieldAnchor.icns" "$scratch/FieldAnchor.iconset"

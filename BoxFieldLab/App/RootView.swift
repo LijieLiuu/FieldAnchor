@@ -357,19 +357,26 @@ private struct StudioHeader: View {
             if args.contains("--demo-windows") {
                 studio.startDemo(.probes)
                 openWindow(id: "studio")
-                files.requestTimingDemo(in: studio)
+                files.requestLab(.movie, in: studio)
             } else if args.contains("--demo-guide") {
                 studio.pause()
                 sheet = .help
+            } else if args.contains("--demo-lab-photo") {
+                guard files.photoDemoURL != nil else {
+                    studio.issue = "The saved example needs Solar-Lunar-121.heic in the app."
+                    return
+                }
+                studio.startDemo(.rotation)
+                files.requestLab(.photo, in: studio)
             } else if args.contains("--demo-lab") {
                 studio.startDemo(.rotation)
-                files.requestTimingDemo(in: studio)
+                files.requestLab(.movie, in: studio)
             } else if args.contains("--demo-native") || args.contains("--demo-timing") {
                 // Keep the Documents route for rehearsing external imports.
                 let local = URL.documentsDirectory.appendingPathComponent("Solar-Lunar.mov")
                 if args.contains("--demo-timing"), !FileManager.default.fileExists(atPath: local.path),
                    StudioFiles.labURL != nil {
-                    files.requestTimingDemo(in: studio)
+                    files.requestLab(.movie, in: studio)
                 } else {
                     files.open(local, in: studio)
                 }

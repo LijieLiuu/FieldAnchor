@@ -486,6 +486,34 @@ struct StudioSheetView: View {
         } else { Text("Rendering movies requires macOS 26 or visionOS 26 and a supported encoder.") }
     }
 
+    private var labDescription: String {
+        if files.timingDemoURL == nil {
+            return "Inspect both eyes of a saved stereo photo. Your replay stays open."
+        }
+        let timing = "Compare the movie timestamps with a 30 fps lookup, then choose Read dials."
+        if files.photoDemoURL == nil { return timing + " Your replay stays open." }
+        return timing + " The separate photo shows both eyes at 4.500 s, even with 2D movie playback. Your replay stays open."
+    }
+
+    private func labButton(_ media: StudioFiles.LabMedia, title: String, icon: String, key: Character) -> some View {
+        Button {
+            files.requestLab(media, in: studio)
+            dismiss()
+        } label: {
+            HStack {
+                Label(title, systemImage: icon)
+                Spacer()
+                #if os(macOS)
+                Text("⌘\(String(key))").font(StudioTheme.mono).foregroundStyle(StudioTheme.muted)
+                #endif
+            }
+        }
+        .disabled(studio.live.recordingActive || studio.issue != nil)
+        #if os(macOS)
+        .keyboardShortcut(KeyEquivalent(key))
+        #endif
+    }
+
     @ViewBuilder private var help: some View {
         SectionTitle("Open a paused example")
         Text("An example replaces the current take, filter and pins. Export any changes you want to keep first. Your last recording stays in memory.")
@@ -512,25 +540,18 @@ struct StudioSheetView: View {
                 #endif
             }
         }
-        if StudioFiles.labURL != nil {
-            SectionTitle("Inspect a spatial video")
-            Button {
-                files.requestTimingDemo(in: studio)
-                dismiss()
-            } label: {
-                HStack {
-                    Label("Solar & Lunar", systemImage: "film")
-                    Spacer()
-                    #if os(macOS)
-                    Text("⌘6").font(StudioTheme.mono).foregroundStyle(StudioTheme.muted)
-                    #endif
+        if files.timingDemoURL != nil || files.photoDemoURL != nil {
+            SectionTitle("Inspect a saved example")
+            LazyVGrid(columns: [GridItem(.flexible(), spacing: actionSpacing), GridItem(.flexible())],
+                      spacing: actionSpacing) {
+                if files.timingDemoURL != nil {
+                    labButton(.movie, title: "Solar & Lunar", icon: "film", key: "6")
+                }
+                if files.photoDemoURL != nil {
+                    labButton(.photo, title: "Pair 121 photo", icon: "photo", key: "7")
                 }
             }
-            .disabled(studio.live.recordingActive || studio.issue != nil)
-            #if os(macOS)
-            .keyboardShortcut("6")
-            #endif
-            Text("Compare an original frame with a 30 fps lookup. The two dials run for eight seconds at three frame rates. Your current replay stays open.")
+            Text(labDescription)
                 .font(StudioTheme.small).foregroundStyle(StudioTheme.muted).fixedSize(horizontal: false, vertical: true)
         }
         #if os(visionOS)

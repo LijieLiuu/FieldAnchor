@@ -251,7 +251,7 @@ struct StereoNativeTransportTests {
         let model = AppModel(), lab = StudioFiles(timingDemoURL: url)
         lab.sheet = .help
         lab.presentingSheet = true
-        lab.requestTimingDemo(in: model)
+        lab.requestLab(.movie, in: model)
         #expect(!lab.busy)
         lab.sheet = nil
         lab.sheetDismissed()
@@ -278,11 +278,62 @@ struct StereoNativeTransportTests {
         let model = AppModel(), lab = StudioFiles(timingDemoURL: url)
         model.startDemo(.probes)
         let identity = model.takeID
-        lab.requestTimingDemo(in: model)
+        lab.requestLab(.movie, in: model)
         await lab.waitForCurrentPreparation()
         #expect(!lab.busy && lab.sheet == nil)
         #expect(lab.problem == ExternalStereoMovie.Problem.reserved.localizedDescription)
         #expect(model.takeID == identity && model.movie == nil && model.options.probes.count == 2)
+    }
+
+    private var demoPhoto: URL {
+        URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().appendingPathComponent("BoxFieldLab/Docs/Media/Solar-Lunar-121.heic")
+    }
+
+    @Test func savedPhotoOpensAfterDismissalWithoutChangingTheSharedReplay() async throws {
+        let model = AppModel(), lab = StudioFiles(timingDemoURL: nil, photoDemoURL: demoPhoto)
+        model.startDemo(.probes)
+        let original = model.takeID, time = model.frame.time
+        lab.sheet = .help
+        lab.presentingSheet = true
+        lab.requestLab(.photo, in: model)
+        #expect(!lab.busy)
+        lab.sheet = nil
+        lab.sheetDismissed()
+        #expect(lab.busy)
+        await lab.waitForCurrentPreparation()
+        guard case let .importedPhoto(photo) = lab.sheet else {
+            Issue.record("The standalone HEIC should work without the movie")
+            return
+        }
+        let expected = try Data(contentsOf: demoPhoto)
+        #expect(photo.data == expected)
+        #expect(photo.inspection.isExternal && !photo.inspection.matches.isEmpty)
+        #expect(photo.inspection.left.width == 1280 && photo.inspection.right.height == 720)
+        #expect(model.takeID == original && model.frame.time == time && model.options.probes.count == 2)
+        #expect(!model.playing && !lab.busy && lab.problem == nil)
+    }
+
+    @Test func savedPhotoCannotReopenAClosedWindowOrInstallATake() async throws {
+        let model = AppModel(), lab = StudioFiles(photoDemoURL: demoPhoto)
+        lab.sheet = .help
+        lab.presentingSheet = true
+        lab.requestLab(.photo, in: model)
+        lab.closeWindow()
+        lab.sheetDismissed()
+        #expect(!lab.busy && lab.sheet == nil)
+        let identity = model.takeID
+        let other = StudioFiles(photoDemoURL: demoPhoto.deletingPathExtension().appendingPathExtension("json"))
+        other.requestLab(.photo, in: model)
+        #expect(!other.busy && other.sheet == nil && other.problem == nil)
+        let bad = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".heic")
+        defer { try? FileManager.default.removeItem(at: bad) }
+        try TrackingScenario.phoneLift.makeTake().encode().write(to: bad)
+        let substituted = StudioFiles(photoDemoURL: bad)
+        substituted.requestLab(.photo, in: model)
+        await substituted.waitForCurrentPreparation()
+        #expect(substituted.problem != nil && substituted.sheet == nil)
+        #expect(model.takeID == identity)
     }
 
     @Test func openingAReadOnlyMovieDoesNotPreemptAnotherWindowsTake() async throws {
