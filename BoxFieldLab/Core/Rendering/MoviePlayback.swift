@@ -203,8 +203,17 @@ final class MoviePlayback {
     var nativePosition: CMTime? {
         guard nativeEnd != nil, !closed else { return nil }
         if let pending { return pending.tick }
-        let current = player.currentTime()
-        return current.isNumeric && current.epoch == 0 ? current : landedAt
+        return Self.forwardTick(current: player.currentTime(), landedAt: landedAt)
+    }
+
+    /// On transition to rate 1, AVFoundation can restate a rational cue
+    /// in nanoseconds, just *before* its first visible picture. Until a new
+    /// seek we play only forward. Preserve the exact lower bound without
+    /// making a tick just before any other boundary count as the next one.
+    static func forwardTick(current: CMTime, landedAt: CMTime?) -> CMTime? {
+        guard current.isNumeric, current.epoch == 0 else { return landedAt }
+        if let landedAt, current < landedAt { return landedAt }
+        return current
     }
 
     private func request(_ value: Seek) {

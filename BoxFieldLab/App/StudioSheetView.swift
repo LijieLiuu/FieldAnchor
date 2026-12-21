@@ -516,7 +516,7 @@ struct StudioSheetView: View {
         Text("FieldAnchor movies use 30 images per second. The last image can be shorter. The clock can snap to a frame start. Since frame shows estimated center movement and rotation from that sample to the playhead, using the current filter at both times.")
         Text("In a FieldAnchor spatial movie, Inspect stereo frame decodes both original views. Export renders a new frame with your current filter.")
         if #available(macOS 26, visionOS 26, *) {
-            Text("Open a calibrated SDR spatial MOV to compare its two views at their original presentation times. This read-only inspector leaves the active replay in place. Other cameras have no FieldAnchor poses or depth estimates.")
+            Text("Open a calibrated SDR spatial MOV to compare its two views at their original presentation times. Play a muted preview, then pause to inspect the pair. Timing compares the left eye with a 30 fps lookup at the same instant. Peak jumps to the largest offset. This read-only inspector has no poses or depth model.")
         }
     }
 }

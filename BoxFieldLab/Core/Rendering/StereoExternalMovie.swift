@@ -300,6 +300,16 @@ struct ExternalStereoMovie: Sendable {
         return (buffers[views.leftIndex], buffers[views.rightIndex])
     }
 
+    /// Use the same indexed reader and tag validation for a timing
+    /// comparison. Only the left image is kept and no matcher is run.
+    @available(macOS 26, visionOS 26, *)
+    func leftImage(_ index: Int) async throws -> CGImage {
+        let (left, _) = try await pictures(index)
+        return try autoreleasepool {
+            try StereoMovieFrame.image(left, width: width, height: height)
+        }
+    }
+
     @available(macOS 26, visionOS 26, *)
     func decode(_ index: Int) async throws -> StereoInspection {
         let (leftBuffer, rightBuffer) = try await pictures(index)

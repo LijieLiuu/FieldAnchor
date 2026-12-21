@@ -20,6 +20,56 @@ struct StereoNativeTransportTests {
         #expect(StereoNativeTransport.sample(at: 1, times: [.zero], duration: end) == 0)
     }
 
+    @Test func equalFrameCountAndDurationCanHideHalfASecondOfDrift() {
+        var times = [CMTime]()
+        var cursor = CMTime.zero
+        for rate: Int32 in [30, 24, 40, 30] {
+            for _ in 0..<60 {
+                times.append(cursor)
+                cursor = cursor + CMTime(value: 1, timescale: rate)
+            }
+        }
+        let cadence = StereoCadence(times: times)
+        #expect(cursor == CMTime(value: 8, timescale: 1) && times.count == 240)
+        #expect(cadence.peakIndex == 120)
+        #expect(cadence.offsetMilliseconds[120] == 500)
+        #expect(cadence.offsetMilliseconds[180] == 0 && cadence.offsetMilliseconds.last == 0)
+        let query = times[cadence.peakIndex]
+        let wrong = StereoCadence.assumedIndex(at: query, count: times.count)
+        #expect(wrong == 135)
+        #expect(times[135] - query == CMTime(value: 375, timescale: 1_000))
+        #expect(StereoCadence.assumedIndex(at: cursor, count: times.count) == nil)
+    }
+
+    @Test func timingUsesFloorAtExactStartsAndKeepsAnOutOfRangeLookupEmpty() {
+        let regular = (0..<1800).map { CMTime(value: Int64($0), timescale: 30) }
+        let cadence = StereoCadence(times: regular)
+        #expect(cadence.peakIndex == 0 && cadence.offsetMilliseconds.allSatisfy { $0 == 0 })
+        for i in regular.indices {
+            let t = regular[i]
+            #expect(StereoCadence.assumedIndex(at: t, count: 1800) == i)
+            let before = t - CMTime(value: 1, timescale: 90_000)
+            #expect(StereoCadence.assumedIndex(at: before, count: 1800) == (i == 0 ? nil : i - 1))
+        }
+        let slow = [CMTime.zero, CMTime(value: 1, timescale: 10)]
+        #expect(StereoCadence.assumedIndex(at: slow[1], count: slow.count) == nil)
+        #expect(StereoCadence.assumedIndex(at: .indefinite, count: slow.count) == nil)
+        let fast = StereoCadence(times: (0..<3600).map { CMTime(value: Int64($0), timescale: 60) })
+        #expect(fast.peakIndex == 3599 && fast.offsetMilliseconds[3599] < -59_980)
+    }
+
+    @Test func switchingToNanosecondsCannotRewindANativeCue() {
+        let cue = CMTime(value: 8008, timescale: 30_000)
+        let truncated = CMTime(value: 266_933_333, timescale: 1_000_000_000)
+        let after = truncated + CMTime(value: 1, timescale: 1_000_000_000)
+        #expect(truncated < cue && after > cue)
+        #expect(MoviePlayback.forwardTick(current: truncated, landedAt: cue) == cue)
+        #expect(MoviePlayback.forwardTick(current: after, landedAt: cue) == after)
+        #expect(MoviePlayback.forwardTick(current: truncated, landedAt: .zero) == truncated)
+        #expect(MoviePlayback.forwardTick(current: .invalid, landedAt: cue) == cue)
+        #expect(MoviePlayback.forwardTick(current: .invalid, landedAt: nil) == nil)
+    }
+
     @Test func playerTicksUseNativeRationalsAroundBoundariesAndEdits() {
         // An edited first interval can be much shorter than a single tick
         // on FieldAnchor's 60 kHz output grid.
@@ -184,6 +234,8 @@ struct StereoNativeTransportTests {
         studio.seek(1.623456)
         let identity = studio.takeID
         let pair = try await clip.decode(3)
+        let left = try await clip.leftImage(3)
+        #expect((left.dataProvider?.data as Data?) == (pair.left.dataProvider?.data as Data?))
         #expect(pair.isExternal && pair.matches.allSatisfy { pair.estimatedDepth(for: $0) == nil })
         #expect(studio.movie == nil && studio.frame.time == 1.623456 && studio.takeID == identity)
         b.closeWindow()

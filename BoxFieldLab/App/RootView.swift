@@ -339,7 +339,19 @@ private struct StudioHeader: View {
             // Opt-in rehearsal hooks for simctl. Never start a hardware provider.
             let args = CommandLine.arguments
             if studio.space != .closed { return }
-            if args.contains("--demo-probes") {
+            if args.contains("--demo-native") {
+                files.open(URL.documentsDirectory.appendingPathComponent("Solar-Lunar.mov"), in: studio)
+            } else if args.contains("--demo-adaptive") {
+                studio.startDemo(.rotation)
+                var parameters = studio.parameters
+                parameters.turnModel = .adaptive
+                studio.apply(parameters)
+                studio.plotMetric = .centerError
+                studio.compareHold = true
+                studio.toggleSection()
+                studio.placeExampleProbes()
+                studio.toggleCloseUp()
+            } else if args.contains("--demo-probes") {
                 studio.startDemo(.probes)
                 await toggleSpace()
             } else if args.contains("--demo-space") || args.contains("--demo-asset") || args.contains("--demo-recovery") {

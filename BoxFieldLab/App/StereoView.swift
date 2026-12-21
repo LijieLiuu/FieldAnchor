@@ -22,7 +22,7 @@ struct StereoView: View {
     var openedAt: Double?
 
     private enum Mode: String {
-        case matches = "Matches", coverage = "Coverage", left = "Left", right = "Right"
+        case matches = "Matches", coverage = "Coverage", left = "Left", right = "Right", timing = "Timing"
         #if os(visionOS)
         case spatial = "Spatial"
         #endif
@@ -136,6 +136,7 @@ struct StereoView: View {
                     choice(.coverage)
                     choice(.left)
                     choice(.right)
+                    if external != nil { choice(.timing) }
                     #if os(visionOS)
                     if #available(visionOS 26.0, *), data != nil { choice(.spatial) }
                     #endif
@@ -143,16 +144,23 @@ struct StereoView: View {
                     Text(String(format: "%d × %d per eye", stereo.left.width, stereo.left.height))
                         .foregroundStyle(StudioTheme.muted).font(StudioTheme.small)
                 }
-                presentation(stereo, data)
-                    .frame(width: 640, height: external == nil ? 360 : 306)
-                if mode == .matches {
-                    matches(stereo)
-                } else if mode == .coverage {
-                    ScrollView {
-                        coverage(stereo)
-                    }.scrollBounceBehavior(.basedOnSize)
+                if mode == .timing, let external {
+                    if request != nil {
+                        StereoTimingView(clip: external, original: stereo.left, gate: gate, index: $index)
+                            .id(index)
+                    }
                 } else {
-                    calibration(stereo)
+                    presentation(stereo, data)
+                        .frame(width: 640, height: external == nil ? 360 : 306)
+                    if mode == .matches {
+                        matches(stereo)
+                    } else if mode == .coverage {
+                        ScrollView {
+                            coverage(stereo)
+                        }.scrollBounceBehavior(.basedOnSize)
+                    } else {
+                        calibration(stereo)
+                    }
                 }
             } else {
                 Spacer()
@@ -234,6 +242,7 @@ struct StereoView: View {
 
     @ViewBuilder private func presentation(_ pair: StereoInspection, _ bytes: Data?) -> some View {
         switch mode {
+        case .timing: EmptyView()
         case .matches, .coverage, .left, .right:
             if pair.isExternal, mode == .matches {
                 HStack(spacing: 14) {
@@ -294,15 +303,30 @@ struct StereoView: View {
                     context.stroke(rejected, with: .color(.black.opacity(0.7)), lineWidth: 3.5)
                     context.stroke(rejected, with: .color(StudioTheme.coral), lineWidth: 1.5)
                 }
-                for i in pair.matches.indices {
+                // Dense side-by-side media can contain hundreds of points.
+                // A full ring per point hides the scene. Keep the overview
+                // subtle and draw the selected pair last in both eyes.
+                let dense = mode == .matches && pair.isExternal
+                func ring(_ i: Int, radius: CGFloat) -> Path {
                     let point = right ? pair.matches[i].rightPoint : pair.matches[i].leftPoint
-                    let highlight = mode == .matches && i == selected
-                    let radius: CGFloat = highlight ? 9 : 2.7
-                    let rect = CGRect(x: point.x * scale - radius, y: point.y * scale - radius,
-                                      width: 2 * radius, height: 2 * radius)
-                    let ring = Path(ellipseIn: rect)
-                    context.stroke(ring, with: .color(.black.opacity(0.7)), lineWidth: 3.5)
-                    context.stroke(ring, with: .color(highlight ? .white : StudioTheme.amber), lineWidth: 1.5)
+                    return Path(ellipseIn: CGRect(x: point.x * scale - radius, y: point.y * scale - radius,
+                                                  width: 2 * radius, height: 2 * radius))
+                }
+                var others = Path()
+                for i in pair.matches.indices where mode != .matches || i != selected {
+                    others.addPath(ring(i, radius: dense ? 1.15 : 2.7))
+                }
+                if dense {
+                    context.stroke(others, with: .color(.black.opacity(0.55)), lineWidth: 1)
+                    context.fill(others, with: .color(StudioTheme.amber.opacity(0.78)))
+                } else {
+                    context.stroke(others, with: .color(.black.opacity(0.7)), lineWidth: 3.5)
+                    context.stroke(others, with: .color(StudioTheme.amber), lineWidth: 1.5)
+                }
+                if mode == .matches && pair.matches.indices.contains(selected) {
+                    let active = ring(selected, radius: 9)
+                    context.stroke(active, with: .color(.black.opacity(0.85)), lineWidth: 4)
+                    context.stroke(active, with: .color(.white), lineWidth: 2)
                 }
             }
             .contentShape(Rectangle())

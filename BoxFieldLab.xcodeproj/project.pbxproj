@@ -15,6 +15,7 @@
 		0F60993362212D831C1AE853 /* StereoView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BEAE9357367B8601C39D4AB3 /* StereoView.swift */; };
 		EE9958BDADC3FDD40CB81F79 /* StereoTimelineView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BAF2707873601448F4CBBB21 /* StereoTimelineView.swift */; };
 		7B10DFC14ADCD320BEEDDAB9 /* StereoNativeTransport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 601A3E3EDD3C19E03B4897AF /* StereoNativeTransport.swift */; };
+		A705A5C69FC2D322A4E22F01 /* StereoTimingView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 51A2E7F8BDDFED3F6A2B3103 /* StereoTimingView.swift */; };
 		5EACF7EF3C16720DD0674D16 /* SpatialPhoto.swift in Sources */ = {isa = PBXBuildFile; fileRef = 357FBADE45B925417F35E3AF /* SpatialPhoto.swift */; };
 		85F92AF997A9AD19626368C3 /* LiveDiagnostics.swift in Sources */ = {isa = PBXBuildFile; fileRef = 83291858A51CB7765789A86C /* LiveDiagnostics.swift */; };
 		6F0A40524C02C8B3FC0F79D8 /* MoviePortal.swift in Sources */ = {isa = PBXBuildFile; fileRef = FF32A1DBFCD0C7F2C86F6FE6 /* MoviePortal.swift */; };
@@ -60,6 +61,7 @@
 		BEAE9357367B8601C39D4AB3 /* StereoView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StereoView.swift; sourceTree = "<group>"; };
 		BAF2707873601448F4CBBB21 /* StereoTimelineView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StereoTimelineView.swift; sourceTree = "<group>"; };
 		601A3E3EDD3C19E03B4897AF /* StereoNativeTransport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StereoNativeTransport.swift; sourceTree = "<group>"; };
+		51A2E7F8BDDFED3F6A2B3103 /* StereoTimingView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StereoTimingView.swift; sourceTree = "<group>"; };
 		357FBADE45B925417F35E3AF /* SpatialPhoto.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpatialPhoto.swift; sourceTree = "<group>"; };
 		83291858A51CB7765789A86C /* LiveDiagnostics.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveDiagnostics.swift; sourceTree = "<group>"; };
 		FF32A1DBFCD0C7F2C86F6FE6 /* MoviePortal.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MoviePortal.swift; sourceTree = "<group>"; };
@@ -137,6 +139,7 @@
 				BEAE9357367B8601C39D4AB3 /* StereoView.swift */,
 				BAF2707873601448F4CBBB21 /* StereoTimelineView.swift */,
 				601A3E3EDD3C19E03B4897AF /* StereoNativeTransport.swift */,
+				51A2E7F8BDDFED3F6A2B3103 /* StereoTimingView.swift */,
 				FF32A1DBFCD0C7F2C86F6FE6 /* MoviePortal.swift */,
 				B8E12CD2C24B5A8BB31307C1 /* StudioSheetView.swift */,
 				857F5F44447D1F020F974D62 /* InspectorView.swift */,
@@ -314,6 +317,7 @@
 				0F60993362212D831C1AE853 /* StereoView.swift in Sources */,
 				EE9958BDADC3FDD40CB81F79 /* StereoTimelineView.swift in Sources */,
 				7B10DFC14ADCD320BEEDDAB9 /* StereoNativeTransport.swift in Sources */,
+				A705A5C69FC2D322A4E22F01 /* StereoTimingView.swift in Sources */,
 				5EACF7EF3C16720DD0674D16 /* SpatialPhoto.swift in Sources */,
 				85F92AF997A9AD19626368C3 /* LiveDiagnostics.swift in Sources */,
 				6F0A40524C02C8B3FC0F79D8 /* MoviePortal.swift in Sources */,
