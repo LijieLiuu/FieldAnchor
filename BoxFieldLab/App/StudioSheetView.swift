@@ -54,6 +54,9 @@ struct StudioSheetView: View {
             } else if case let .externalVideo(movie, timing) = section {
                 StereoView(frame: .external(movie), back: { dismiss() }, save: acceptPhoto, openAtPeak: timing)
                     .id(ObjectIdentifier(movie.file))
+            } else if case let .frameTiming(interval) = section {
+                StereoFrameTimingView(interval: interval, close: { dismiss() })
+                    .id(interval.id)
             } else if case let .movieFrame(selection) = section {
                 StereoMovieInspector(original: selection, close: { dismiss() }, save: acceptPhoto)
                     .id(ObjectIdentifier(selection.file))
@@ -100,7 +103,7 @@ struct StudioSheetView: View {
                     case .diagnostics: diagnostics
                     case let .export(selection): exports(selection)
                     case .help: help
-                    case .movieFrame, .time, .importedPhoto, .externalVideo: EmptyView()
+                    case .movieFrame, .frameTiming, .time, .importedPhoto, .externalVideo: EmptyView()
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -583,7 +586,8 @@ struct StudioSheetView: View {
         Text("Open a saved HEIC to inspect its original pixels without replacing your replay. Compatible external cameras show only pixel shifts.")
         Text("Pose opacity describes how strongly the estimate is drawn. It fades as the last reliable observation ages.")
         Text("FieldAnchor movies use 30 images per second. The last image can be shorter. The clock can snap to a frame start. Since frame shows estimated center movement and rotation from that sample to the playhead, using the current filter at both times.")
-        Text("In a FieldAnchor spatial movie, Inspect stereo frame decodes both original views. Export renders a new frame with your current filter.")
+        Text("Choose Frame timing (Timing beside Inspect stereo frame) to compare consecutive pictures. Changes shows absolute RGB differences at 16×. Slide between pose times without seeking.")
+        Text("With stereo decoding, Inspect stereo frame reads both views of one sample. Export renders a new frame with your current filter.")
         if #available(macOS 26, visionOS 26, *) {
             Text("Choose Freeze on a supported pair to compare the original with a reopened HEIC. Difference amplifies each channel 16×. The score uses the actual pixel change. Max detail can make the file larger.")
         Text("Open a calibrated SDR spatial MOV to compare its two views at their original presentation times. Play a muted preview, then pause to inspect the pair. Timing compares the left eye with a 30 fps lookup at the same instant. Peak jumps to the largest offset. This read-only inspector has no poses or depth model.")

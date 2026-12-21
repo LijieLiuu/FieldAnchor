@@ -95,6 +95,7 @@ struct TuningSelection: Equatable {
 
 enum StudioSheet: Identifiable {
     case tuning(TuningSelection), evaluation, diagnostics, export(ExportSelection), movieFrame(StereoMovieFrame), help
+    case frameTiming(AuthoredInterval)
     case importedPhoto(ImportedPhoto)
     case externalVideo(ExternalStereoMovie, startAtPeak: Bool = false)
     case time(takeID: UUID, seconds: Double)
@@ -110,6 +111,7 @@ enum StudioSheet: Identifiable {
         case .importedPhoto: "Saved stereo photo"
         case .externalVideo: "Spatial video"
         case .movieFrame: "Original stereo frame"
+        case .frameTiming: "Frame timing"
         case .help: "A guide to FieldAnchor"
         }
     }
@@ -124,6 +126,14 @@ enum StudioSheet: Identifiable {
         guard studio.isReplay, let movie = studio.movie, movie.format == .spatial else { return nil }
         studio.pause()
         return .movieFrame(StereoMovieFrame(file: movie.file, take: studio.replay.take, time: studio.frame.time))
+    }
+
+    @MainActor static func inspectingTiming(_ studio: AppModel) -> Self? {
+        guard studio.isReplay, let movie = studio.movie else { return nil }
+        studio.pause()
+        guard studio.movie === movie else { return nil }
+        return .frameTiming(AuthoredInterval(file: movie.file, format: movie.format,
+                                             replay: studio.replay, time: studio.frame.time))
     }
 
     /// Capture the value at the button press, before the sheet is presented.
@@ -409,16 +419,20 @@ private struct StudioHeader: View {
                     let clip = try await TakeMovie.inspect(asset: asset)
                     guard !Task.isCancelled, initialTake == studio.takeID, studio.isReplay else { return }
                     let inspectFrame = args.contains("--demo-frame")
-                    guard !inspectFrame || clip.format == .spatial else {
-                        studio.issue = "Frame inspection needs a FieldAnchor spatial movie named FieldAnchorDemo.mov."
-                        return
-                    }
-                    studio.install(PreparedReplay(clip.take), name: "Spatial replay", play: !reduceMotion && !inspectFrame,
+                    studio.install(PreparedReplay(clip.take), name: clip.format == .spatial ? "Spatial replay" : "Standard replay",
+                                   play: !reduceMotion && !inspectFrame,
                                    file: file, format: clip.format)
                     studio.originalVideo = true
                     if inspectFrame {
                         studio.seek(min(1.623456, clip.take.duration))
-                        sheet = .inspectingMovie(studio)
+                        if #available(visionOS 26, *), clip.format == .spatial,
+                           VTIsStereoMVHEVCDecodeSupported(), !args.contains("--timing-only") {
+                            sheet = .inspectingMovie(studio)
+                        } else if #available(visionOS 26, *) {
+                            sheet = .inspectingTiming(studio)
+                        } else {
+                            studio.issue = "Frame inspection needs visionOS 26 or later. The movie is paused for review."
+                        }
                     }
                 } catch {
                     guard !Task.isCancelled, initialTake == studio.takeID, studio.isReplay else { return }

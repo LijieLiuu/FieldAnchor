@@ -36,6 +36,9 @@ struct StereoReadIssue: View {
         if let issue = error as? ExternalStereoMovie.Problem {
             return issue == .frame || issue == .baseFrame
         }
+        if let issue = error as? StereoMovieFrame.Problem {
+            return issue == .frame || issue == .picture
+        }
         return !(error is MovieProblem)
     }
 

@@ -206,16 +206,30 @@ struct InspectorView: View {
                     .disabled(studio.requestedParameters == saved)
             }
         }.font(StudioTheme.mono)
-        if movie.format == .spatial, #available(macOS 26, visionOS 26, *) {
-            if Self.canInspectStereo {
-                Button { files.sheet = .inspectingMovie(studio) } label: {
-                    Label("Inspect stereo frame", systemImage: "viewfinder")
-                        .frame(maxWidth: .infinity)
-                }.buttonStyle(StudioButton(compact: true))
+        if #available(macOS 26, visionOS 26, *) {
+            let stereo = movie.format == .spatial && Self.canInspectStereo
+            HStack(spacing: 8) {
+                if stereo {
+                    Button {
+                        guard studio.movie === movie else { return }
+                        files.sheet = .inspectingMovie(studio)
+                    } label: {
+                        Label("Inspect stereo frame", systemImage: "viewfinder")
+                            .minimumScaleFactor(0.86).frame(maxWidth: .infinity)
+                    }
                     .accessibilityHint("Pauses the movie and compares the original left and right images.")
-            } else {
-                Text("This device cannot decode both eyes.").font(StudioTheme.small).foregroundStyle(StudioTheme.muted)
-            }
+                }
+                Button {
+                    guard studio.movie === movie else { return }
+                    files.sheet = .inspectingTiming(studio)
+                } label: {
+                    if stereo { Text("Timing").fixedSize() }
+                    else { Label("Frame timing", systemImage: "clock").frame(maxWidth: .infinity) }
+                }
+                .help("Compare consecutive pictures with the paused pose.")
+                .accessibilityLabel("Frame timing")
+                .accessibilityHint("Pauses the movie and compares consecutive pictures in one view.")
+            }.buttonStyle(StudioButton(compact: true))
         }
     }
 
