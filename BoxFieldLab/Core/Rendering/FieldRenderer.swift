@@ -90,8 +90,8 @@ final class FieldRenderer {
         fieldVisualSourceName = "Particle trace not loaded"
     }
 
-    func reset() {
-        occlusion.clear()
+    func reset(keepingReferenceGeometry: Bool = false) {
+        occlusion.clear(keepingGeometry: keepingReferenceGeometry)
         rootEntity.isEnabled = false
         describeInspection(nil)
         lastRaw = nil

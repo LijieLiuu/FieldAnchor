@@ -16,21 +16,34 @@ final class ReferenceOcclusion {
         let anchor: UUID
         let kind: TrackedObjectKind
     }
+    // ARKit can assign a new anchor to the same reference. Keep at most
+    // one validated mesh, scoped to this presentation and provider.
+    private struct Geometry {
+        let owner: UUID
+        let kind: TrackedObjectKind
+        let url: URL
+        let entity: ModelEntity
+        let bounds: BoundingBox
+    }
     @ObservationIgnored private var target: Target?
     @ObservationIgnored private var loading: Task<Void, Never>?
-    @ObservationIgnored private var loadedMask: (entity: ModelEntity, bounds: BoundingBox)?
+    @ObservationIgnored private var geometry: Geometry?
     private let pose = Entity()
     @ObservationIgnored private var lastPose: simd_float4x4?
 
     init() { pose.name = "Reference pose" }
 
-    func clear() {
+    /// Only anchor replacement within a running provider may keep geometry.
+    /// Never retain the old pose, an in-flight request or an enabled mask.
+    func clear(keepingGeometry: Bool = false) {
         loading?.cancel()
         loading = nil
         target = nil
-        loadedMask?.entity.removeFromParent()
-        loadedMask = nil
+        geometry?.entity.isEnabled = false
+        geometry?.entity.removeFromParent()
+        if !keepingGeometry { geometry = nil }
         pose.removeFromParent()
+        if lastPose != nil { pose.transform = Transform() }
         lastPose = nil
         if status != .idle { status = .idle }
     }
@@ -39,33 +52,37 @@ final class ReferenceOcclusion {
     /// occluder follow a forecast through a gap or cover an inspection pin.
     func update(owner: UUID?, anchorID: UUID?, frame: ReplayFrame, fieldVisible: Bool,
                 under parent: Entity, source: (TrackedObjectKind) -> URL?) {
-        guard enabled, let owner, let anchorID else {
-            if target != nil { clear() }
+        guard enabled, let owner else {
+            if target != nil || geometry != nil { clear() }
+            return
+        }
+        guard let anchorID else {
+            if target != nil || (geometry != nil && geometry?.owner != owner) {
+                clear(keepingGeometry: geometry?.owner == owner)
+            }
             return
         }
         let state = frame.state
         let next = Target(owner: owner, anchor: anchorID, kind: state.kind)
         let eligible = state.trackingState == .tracked && !frame.rejectedObservation && fieldVisible
         if target == next {
-            guard let (mask, bounds) = loadedMask else { return }
-            let aligned = Self.matches(bounds, state)
-            let current: Status = aligned ? .ready : .unavailable
-            if status != current { status = current }
-            let show = eligible && aligned
-            // The display pose may remove pitch and roll, or predict ahead.
-            // The depth mesh stays at the accepted ARKit pose, independent
-            // of both the display filter and the diagnostic raw layer.
-            if show, lastPose != state.rawWorldTransform {
-                pose.transform = Transform(matrix: state.rawWorldTransform)
-                lastPose = state.rawWorldTransform
-            }
-            if mask.isEnabled != show { mask.isEnabled = show }
+            refresh(state, eligible: eligible, under: parent)
             return
         }
-        if target != nil { clear() }
+        if target != nil { clear(keepingGeometry: true) }
+        if let geometry, geometry.owner != owner || geometry.kind != next.kind { self.geometry = nil }
         guard eligible else { return }
         target = next
-        guard let url = source(next.kind) else { status = .unavailable; return }
+        guard let url = source(next.kind) else {
+            geometry = nil
+            status = .unavailable
+            return
+        }
+        if geometry?.url == url {
+            refresh(state, eligible: true, under: parent)
+            return
+        }
+        geometry = nil
         status = .loading
         loading = Task { [weak self, weak parent] in
             guard !Task.isCancelled else { return }
@@ -84,9 +101,32 @@ final class ReferenceOcclusion {
             mask.entity.isEnabled = false
             self.pose.addChild(mask.entity)
             parent.addChild(self.pose)
-            self.loadedMask = mask
+            self.geometry = Geometry(owner: owner, kind: next.kind, url: url, entity: mask.entity, bounds: mask.bounds)
             self.status = .ready
         }
+    }
+
+    private func refresh(_ state: StabilizedTrackedState, eligible: Bool, under parent: Entity) {
+        guard let geometry else { return }
+        let mask = geometry.entity
+        let aligned = Self.matches(geometry.bounds, state)
+        let current: Status = aligned ? .ready : .unavailable
+        if status != current { status = current }
+        let show = eligible && aligned
+        // An ID change can coincide with an outlier or a different box.
+        // Revalidate bounds and apply the accepted raw pose before reattaching.
+        if show, lastPose != state.rawWorldTransform {
+            // Only the first accepted pose can follow a detach. Avoid a
+            // hierarchy lookup on every scene tick for the same anchor.
+            let detached = lastPose == nil && mask.parent == nil
+            pose.transform = Transform(matrix: state.rawWorldTransform)
+            lastPose = state.rawWorldTransform
+            if detached {
+                pose.addChild(mask)
+                parent.addChild(pose)
+            }
+        }
+        if mask.isEnabled != show { mask.isEnabled = show }
     }
 
     private static func matches(_ bounds: BoundingBox, _ state: StabilizedTrackedState) -> Bool {

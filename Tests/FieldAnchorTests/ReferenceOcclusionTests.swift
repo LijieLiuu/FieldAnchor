@@ -47,7 +47,7 @@ import Testing
         let renderer = FieldRenderer()
         let owner = UUID()
         renderer.mount(owner)
-        let id = UUID()
+        var id: UUID? = UUID()
         var requests = 0
         let display = simd_float4x4.worldUp(position: [0.22, 1.10, -0.65], yaw: 0.78)
         let transform = display * simd_float4x4(simd_quatf(angle: .pi / 6, axis: [1, 0, 0]))
@@ -124,9 +124,103 @@ import Testing
         #expect(!mask.isEnabled)
         refresh()
         #expect(mask.isEnabled && requests == 1)
+
+        // Mirror the renderer resets on removal and replacement, including
+        // multiple scene ticks with no anchor between those two events.
+        renderer.reset(keepingReferenceGeometry: true)
+        id = nil
+        for _ in 0..<5 { refresh(tracked: false) }
+        #expect(!mask.isEnabled && mask.parent == nil && parent.parent == nil)
+        #expect(parent.transform.matrix == matrix_identity_float4x4)
+        #expect(renderer.occlusion.status == .idle && requests == 1)
+        renderer.reset(keepingReferenceGeometry: true)
+        id = UUID()
+        refresh(tracked: false)
+        refresh(decision: .outlier)
+        refresh(.init(showSection: true))
+        #expect(mask.parent == nil && requests == 1)
+        refresh(offset: 0.05)
+        #expect(renderer.occlusion.status == .unavailable && !mask.isEnabled && mask.parent == nil)
+        refresh(raw: newRaw)
+        #expect(requests == 2 && renderer.occlusion.status == .ready)
+        #expect(mask.isEnabledInHierarchy && mask.parent === parent && parent.parent === renderer.rootEntity)
+        let replaced = parent.convert(position: bounds.center, to: renderer.rootEntity)
+        #expect(simd_distance(replaced, newRaw.transformPoint(center)) < 0.000001)
+        id = UUID()
+        refresh(decision: .yawRejected)
+        #expect(!mask.isEnabled && mask.parent == nil && requests == 2)
+        refresh()
+        #expect(mask.isEnabled && mask.parent === parent && requests == 3)
+
+        // A provider restart can retain the owner and even the same URL.
+        renderer.reset()
+        refresh()
+        #expect(renderer.occlusion.status == .loading && requests == 4)
         renderer.occlusion.enabled = false
         #expect(mask.parent == nil && parent.parent == nil && renderer.occlusion.status == .idle)
         renderer.unmount()
+    }
+
+    @Test func geometryCannotCrossSourceKindOwnerOrDisabledIntervals() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let box = try unpack(.phone, in: folder)
+        let file = folder.appendingPathComponent("object.usdz")
+        let other = folder.appendingPathComponent("replacement.usdz")
+        try FileManager.default.copyItem(at: file, to: other)
+        let root = Entity()
+        let occlusion = ReferenceOcclusion()
+        occlusion.enabled = true
+        let owner = UUID()
+        func update(_ who: UUID?, _ source: URL?, id: UUID? = UUID(), kind: TrackedObjectKind = .phone) {
+            let state = StabilizedTrackedState(kind: kind, timestamp: 1,
+                rawWorldTransform: matrix_identity_float4x4, displayWorldTransform: matrix_identity_float4x4,
+                rawBoundingBoxCenter: (box.min + box.max) * 0.5, rawBoundingBoxExtent: box.max - box.min,
+                trackingState: .tracked, rawTimestamp: 1, lastSeenTimestamp: 1)
+            let frame = ReplayFrame(index: 0, time: 1, state: state, decision: .corrected, reference: nil)
+            occlusion.update(owner: who, anchorID: id, frame: frame, fieldVisible: true, under: root) { _ in source }
+        }
+        func finishLoad() async throws {
+            #expect(occlusion.status == .loading && root.children.isEmpty)
+            let deadline = ContinuousClock.now + .seconds(12)
+            while occlusion.status == .loading {
+                try #require(ContinuousClock.now < deadline)
+                try await Task.sleep(for: .milliseconds(10))
+            }
+            #expect(occlusion.status == .ready && root.children.count == 1)
+            #expect(root.findEntity(named: "Reference depth mask")?.isEnabled == false)
+        }
+        update(owner, file)
+        try await finishLoad()
+        update(owner, file)
+        #expect(root.findEntity(named: "Reference depth mask")?.isEnabled == true)
+        update(owner, other)
+        try await finishLoad()
+        update(owner, other, kind: .box)
+        try await finishLoad()
+        update(UUID(), other, kind: .box)
+        #expect(occlusion.status == .loading && root.children.isEmpty)
+        await Task.yield()
+        update(owner, other, kind: .box)
+        try await finishLoad()
+        update(owner, nil, id: nil)
+        update(UUID(), nil, id: nil)
+        update(owner, other, kind: .box)
+        try await finishLoad()
+        update(owner, nil, kind: .box)
+        #expect(occlusion.status == .unavailable && root.children.isEmpty)
+        update(owner, other, kind: .box)
+        try await finishLoad()
+        occlusion.enabled = false
+        occlusion.enabled = true
+        let id = UUID()
+        update(owner, other, id: id, kind: .box)
+        #expect(occlusion.status == .loading)
+        occlusion.clear(keepingGeometry: true)
+        update(owner, file, id: id, kind: .box)
+        try await finishLoad()
+        update(nil, file)
+        #expect(occlusion.status == .idle && root.children.isEmpty)
     }
 
     @Test func unsupportedGeometryAndStaleLoadsNeverMaskTheScene() async throws {

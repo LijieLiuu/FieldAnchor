@@ -819,7 +819,9 @@ final class AppModel {
             needsLiveFit = isHardware && lastIdentity != nil
             fittedLiveCamera = nil
             clearProbes()
-            resetRendering()
+            // A new anchor can still refer to the same trained object.
+            // Provider and scene resets always discard its geometry.
+            resetRendering(keepingReferenceGeometry: isHardware)
         } else if isHardware, live.decision == .reacquired,
                   previousFilter.sample(at: timestamp).trackingState == .lost {
             // Sensor updates can span a full loss between two display ticks.
@@ -841,10 +843,10 @@ final class AppModel {
         }
     }
 
-    private func resetRendering() {
+    private func resetRendering(keepingReferenceGeometry: Bool = false) {
         previousTime = nil
         #if os(visionOS)
-        renderer.reset()
+        renderer.reset(keepingReferenceGeometry: keepingReferenceGeometry)
         #endif
     }
 
