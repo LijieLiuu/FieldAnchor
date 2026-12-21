@@ -6,7 +6,7 @@ import simd
 /// https://cvg.cit.tum.de/data/datasets/rgbd-dataset
 /// https://creativecommons.org/licenses/by/4.0/
 /// Save each unmodified pose file as fr1_<name>.txt from
-/// https://cvg.cit.tum.de/rgbd/dataset/freiburg1/rgbd_dataset_freiburg1_<name>-groundtruth.txt
+/// https://webshare.cvg.cit.tum.de/g/rgbd/dataset/freiburg1/rgbd_dataset_freiburg1_<name>-groundtruth.txt
 /// Rebase time and pose to the first optical sample and change camera axes.
 struct TUMTrajectory: Sendable {
     struct Sample: Sendable {
@@ -29,11 +29,23 @@ struct TUMTrajectory: Sendable {
     init(root: URL, name: String) throws {
         guard root.isFileURL, let file = Self.files[name] else { throw CocoaError(.fileReadInvalidFileName) }
         let url = root.appendingPathComponent("fr1_\(name).txt")
+        let rows = try Self.read(url, expected: file, ties: .reject)
+        guard let last = rows.last, (2...SpatialTake.maximumFrameCount).contains(rows.count),
+              last.timeUs <= SpatialTake.maximumDurationUs else { throw CocoaError(.fileReadCorruptFile) }
+        samples = rows
+    }
+
+    enum Ties: String { case reject, first, last }
+
+    /// The return study streams longer recordings directly. Pose-file verification,
+    /// coordinate convention and parsing are shared with the bounded replay exporter.
+    static func read(_ url: URL, expected file: (bytes: Int, sha256: String), ties: Ties) throws -> [Sample] {
         let invalid = CocoaError(.fileReadCorruptFile, userInfo: [
             NSLocalizedDescriptionKey: "Expected the unmodified TUM RGB-D file \(url.lastPathComponent)."
         ])
         let info = try url.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey])
-        guard info.isRegularFile == true, info.fileSize == file.bytes else { throw invalid }
+        guard info.isRegularFile == true, (1...5_000_000).contains(file.bytes),
+              info.fileSize == file.bytes else { throw invalid }
         let handle = try FileHandle(forReadingFrom: url)
         defer { try? handle.close() }
         guard let data = try handle.read(upToCount: file.bytes + 1), data.count == file.bytes,
@@ -65,11 +77,16 @@ struct TUMTrajectory: Sendable {
             // quaternion's vector part by C and leaves the scalar unchanged.
             let rotation = SIMD4(axes * relative.imag, relative.real)
             let pose = SpatialTake.Pose(position: SIMD3(position), rotation: SIMD4(rotation))
-            guard elapsed > (rows.last?.timeUs ?? -1), elapsed <= SpatialTake.maximumDurationUs,
-                  pose.valid else { throw invalid }
+            guard elapsed >= (rows.last?.timeUs ?? 0), pose.valid else { throw invalid }
+            if rows.last?.timeUs == elapsed {
+                switch ties {
+                case .reject: throw invalid
+                case .first: continue
+                case .last: rows.removeLast()
+                }
+            }
             rows.append(Sample(timeUs: elapsed, pose: pose))
         }
-        guard (2...SpatialTake.maximumFrameCount).contains(rows.count) else { throw invalid }
-        samples = rows
+        return rows
     }
 }

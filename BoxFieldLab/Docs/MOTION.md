@@ -4,6 +4,8 @@ At a four-sample delay, switching from **Sustained** to **Adaptive** reduced ang
 
 Six [TUM RGB-D](https://cvg.cit.tum.de/data/datasets/rgbd-dataset) optical camera trajectories drive a virtual phone. The poses and sample times were measured. Delivery, attachment, thinning and extra noise were simulated. Errors measure agreement with the optical reference. [Headset tracking and display latency need separate measurements](HARDWARE_VALIDATION_CHECKLIST.md#compare-the-three-rotation-models).
 
+[What happens after a gap?](ROTATION_RETURNS.md) Two changes to Adaptive reduced mean return error on six more recordings. A reversal with a noisy return ruled out both changes. The native application keeps the existing estimator.
+
 ## Try it on a Mac
 
 Run from the repository root with Xcode selected. [TUMTrajectory.swift](../../Tools/TUMTrajectory.swift) verifies byte counts and SHA-256 digests. The runner uses local files and requires a new directory for example takes.
@@ -12,7 +14,7 @@ Run from the repository root with Xcode selected. [TUMTrajectory.swift](../../To
 (
   set -eu
   data=$(mktemp -d)
-  base=https://cvg.cit.tum.de/rgbd/dataset/freiburg1
+  base=https://webshare.cvg.cit.tum.de/g/rgbd/dataset/freiburg1
   for name in xyz rpy desk desk2 360 plant
   do
     curl -fLsS "$base/rgbd_dataset_freiburg1_$name-groundtruth.txt" -o "$data/fr1_$name.txt"

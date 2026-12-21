@@ -1,6 +1,6 @@
 # Experiments and tradeoffs
 
-[Quick start](../../README.md) · [Release comparison](REVIEW.md) · [Estimator](README.md) · [Media](MEDIA.md) · [Device protocol](HARDWARE_VALIDATION_CHECKLIST.md)
+[Quick start](../../README.md) · [Release comparison](REVIEW.md) · [Estimator](README.md) · [Rotation after gaps](ROTATION_RETURNS.md) · [Media](MEDIA.md) · [Device protocol](HARDWARE_VALIDATION_CHECKLIST.md)
 
 A useful estimator should reduce jitter while preserving registration as reports arrive late. It also needs to fail predictably. On a synthetic moving target, stale input was often the largest source of error. During a long occlusion the biggest uncertainty was whether the target had stopped. Try **⌘2** and **⌘1** to see both cases.
 

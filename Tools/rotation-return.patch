@@ -1,0 +1,59 @@
+--- TrackingStabilizer.swift
++++ TrackingStabilizer.swift
+@@ -6,0 +7,9 @@
++}
++
++enum GapPolicy: String, CaseIterable, Sendable {
++    case original, capped, skipped, reset, memory, supported
++    static let selection: GapPolicy = {
++        let name = ProcessInfo.processInfo.environment["GAP_POLICY"] ?? "original"
++        guard let policy = GapPolicy(rawValue: name) else { preconditionFailure("Unknown return policy") }
++        return policy
++    }()
+@@ -12,0 +22,2 @@
++    var gapPolicy: GapPolicy = .selection
++    private(set) var returnCount = 0
+@@ -257,0 +269 @@
++        let previousCadence = cadence
+@@ -293 +305,17 @@
+-        let decision = correctOrientation(input.rawWorldTransform, dt: seconds, at: time)
++        var evidenceTime = seconds
++        if preservesTilt, parameters.turnModel == .adaptive, previousCadence > 0,
++           gap > max(0.1, 2.5 * previousCadence) + 3.5e-6 {
++            returnCount += 1
++            switch gapPolicy {
++            case .original: break
++            case .capped, .memory, .supported:
++                evidenceTime = min(seconds, Float(max(previousCadence, 1.0 / 30)))
++            case .skipped: evidenceTime = 0
++            case .reset:
++                adaptive = AdaptiveRotation(at: simd_quatf(input.rawWorldTransform).normalized)
++                angularVelocity = .zero
++                display = input.rawWorldTransform.replacingTranslation(nextPosition)
++                return status == .temporarilyLost ? .reacquired : .corrected
++            }
++        }
++        let decision = correctOrientation(input.rawWorldTransform, dt: seconds, evidenceTime: evidenceTime, at: time)
+@@ -413 +441 @@
+-    private mutating func correctOrientation(_ raw: simd_float4x4, dt: Float,
++    private mutating func correctOrientation(_ raw: simd_float4x4, dt: Float, evidenceTime: Float,
+@@ -417,0 +446 @@
++                    evidenceTime: evidenceTime, policy: gapPolicy,
+@@ -496 +525 @@
+-    mutating func correct(_ measured: simd_quatf, dt: Float, gain: Float,
++    mutating func correct(_ measured: simd_quatf, dt: Float, evidenceTime: Float, policy: GapPolicy, gain: Float,
+@@ -501 +530,6 @@
+-        let evidence = -expm1(-dt / 0.125)
++        // With these policies the current mix uses the full interval.
++        // Only the residual history carried to the next update can change.
++        let current = policy == .memory || policy == .supported
++        let priorQuiet = quietError
++        let priorMoving = movingError
++        let evidence = -expm1(-(current ? dt : evidenceTime) / 0.125)
+@@ -509,0 +544,6 @@
++        if current, evidenceTime < dt,
++           policy == .memory || simd_length(error) < angularDistance(moving, measured) {
++            let retain = -expm1(-evidenceTime / 0.125)
++            quietError = priorQuiet + retain * (quietAngle * quietAngle - priorQuiet)
++            movingError = priorMoving + retain * (simd_length_squared(error) - priorMoving)
++        }

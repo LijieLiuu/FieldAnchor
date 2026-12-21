@@ -32,6 +32,8 @@ The [original project](https://github.com/LijieLiuu/FieldAnchor/tree/b50b556d32c
 
 ## Decisions the experiments changed
 
+**Test the return after a gap.** The [rotation study](ROTATION_RETURNS.md) improved mean post-return angular RMS by 18.05% on six new optical recordings. A slower turn exposed a failure of a second, more conservative rule. In 12 synthetic conditions its P95 rose by more than 0.5°. Keep Adaptive v4, including its known Plant error at 11.582600 s.
+
 **Measure the attachment.** At the same replay instant a smaller angular error can put a pin farther from its reference. Errors at opposite ends of a lever arm reveal cancellation between rotation and translation. On delayed [TUM VI](FUSION_RESULTS.md) rooms 4–6, a body gyro improved angular error but worsened the single +Y endpoint. With specific force and a matched position observer, RMS at +81 mm was 0.782 mm against 10.148 mm without acceleration and 3.839 mm for two-sample velocity. The clean trial had 44,953 paired queries out of 44,958. The fused peak was 42.97 mm.
 
 The result depends on calibration, mounting and simulated transport delays of 40 ms for optical and 5 ms for IMU. A 15° mounting error raised RMS to 4.788 mm. [Overlapping outages](FUSION_OUTAGES.md) still gave a 519.73 mm peak in a follow-up. Keep this an offline study. A headset IMU measures another body.
