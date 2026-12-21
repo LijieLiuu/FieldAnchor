@@ -4,8 +4,8 @@ set -euo pipefail
 unset CDPATH
 export LC_ALL=C
 
-if [[ $# != 3 || -z "$1" || -z "$2" || -z "$3" ]]; then
-    echo 'Usage: bash Tools/verify-tracking.sh FR1_DIR TUM_VI_DIR NEW_OUTPUT_DIR' >&2
+if [[ $# != 3 && ( $# != 4 || ${4:-} != --trace ) ]] || [[ -z "$1" || -z "$2" || -z "$3" ]]; then
+    echo 'Usage: bash Tools/verify-tracking.sh FR1_DIR TUM_VI_DIR NEW_OUTPUT_DIR [--trace]' >&2
     exit 64
 fi
 fr1=$1
@@ -73,4 +73,10 @@ echo '[3/4] TUM VI rooms 1–6, tails and outages' >&2
 "$scratch/fusion" "$vi" --outages > "$out/fusion-outages.csv"
 
 echo "[4/4] Comparing exact saved fields in $out" >&2
-python3 -B Tools/audit-results.py --compare-tracking "$out"
+python3 -EBO -X utf8 Tools/audit-results.py --compare-tracking "$out"
+if [[ ${4:-} == --trace ]]; then
+    echo "Replaying nominal inputs with only the samples delivered so far" >&2
+    "$scratch/fusion" "$vi" --trace > "$scratch/trace.csv"
+    python3 -EBO -X utf8 Tools/audit-fusion-trace.py "$scratch/trace.csv" --source "$vi"
+    mv "$scratch/trace.csv" "$out/trace.csv"
+fi

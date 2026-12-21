@@ -4,7 +4,9 @@ import simd
 /// Matched queries for delayed optical updates and a second, body-mounted
 /// rate stream. The estimator sees arrivals only. Neither interpolation of
 /// the original pose nor the next gyro sample is used for scoring.
+#if !SOURCE_ORDER
 @main
+#endif
 enum FusionBenchmark {
     typealias Pose = TUMVisualInertial.Pose
 
@@ -151,17 +153,33 @@ enum FusionBenchmark {
         var rejected = [0, 0, 0]
         var poseIndex = 0
         var gyroIndex = 0
+        private var lastGyroSourceTime: Int?
+
+        struct Cursor: Equatable {
+            let poses: Int, poseTime: Int?
+            let rates: Int, rateTime: Int?
+        }
+
+        var cursor: Cursor {
+            Cursor(poses: poseIndex, poseTime: latest?.time, rates: gyroIndex, rateTime: lastGyroSourceTime)
+        }
 
         init(trial: Trial) { self.trial = trial }
 
         private mutating func advanceRates(_ gyro: [BodyRateHistory.Sample], to now: Int) {
             while gyroIndex < gyro.count, gyro[gyroIndex].time + trial.gyroLag <= now {
+                lastGyroSourceTime = gyro[gyroIndex].time
                 if let packet = trial.modify(gyro[gyroIndex]) { rates.append(packet) }
                 gyroIndex += 1
             }
         }
 
         mutating func deliver(_ poses: [Pose], _ gyro: [BodyRateHistory.Sample], through now: Int) {
+            deliver(poses, gyro, through: now) { _ in }
+        }
+
+        mutating func deliver(_ poses: [Pose], _ gyro: [BodyRateHistory.Sample], through now: Int,
+                              beforeCorrection: (Cursor) throws -> Void) rethrows {
             while poseIndex < poses.count, poses[poseIndex].time + trial.lag <= now {
                 let pose = poses[poseIndex]
                 defer { poseIndex += 1 }
@@ -170,6 +188,9 @@ enum FusionBenchmark {
                 advanceRates(gyro, to: delivery)
                 previous = latest
                 latest = pose
+                // The loop advances poseIndex on exit. This correction already consumes the pose.
+                try beforeCorrection(Cursor(poses: poseIndex + 1, poseTime: pose.time,
+                                            rates: gyroIndex, rateTime: lastGyroSourceTime))
                 let report = pose.observation(id)
                 for i in filters.indices {
                     let decision = filters[i].ingest(report, receivedAt: Double(delivery) * 1e-6)
@@ -236,6 +257,117 @@ enum FusionBenchmark {
         "kalmanCVReset", "kalmanReset", "kalmanCV", "kalman"
     ]
 
+    /// Independent arrival schedule for the nominal trace only. Neither an
+    /// ArraySlice nor a query-wide batch goes into an earlier optical correction.
+    final class Trace {
+        static let header = "room,input,query_us,pose_count,pose_us,imu_count,imu_us,visible_mask,temporary_mask,"
+            + "velocity_mm,adaptive_mm,kalmanCV_mm,kalman_mm,kalmanCV_fallback,kalman_fallback"
+
+        let label: String
+        private var poses = [Pose]()
+        private var gyro = [BodyRateHistory.Sample]()
+        private var restricted = Pipeline(trial: .nominal)
+        private var matched = 0
+        private let selected = ["velocity", "adaptive", "kalmanCV", "kalman"].map { methods.firstIndex(of: $0)! }
+
+        init(_ label: String) { self.label = label }
+
+        private func failure(_ now: Int, _ detail: String) -> NSError {
+            NSError(domain: "FusionTrace", code: 1, userInfo: [
+                NSLocalizedDescriptionKey: "Trace \(label) at \(now) us: \(detail)"
+            ])
+        }
+
+        private func supplyRates(_ samples: [BodyRateHistory.Sample], by time: Int) {
+            while gyro.count < samples.count, samples[gyro.count].time <= time - 5_000 {
+                gyro.append(samples[gyro.count])
+            }
+        }
+
+        private var expected: Pipeline.Cursor {
+            .init(poses: poses.count, poseTime: poses.last?.time, rates: gyro.count, rateTime: gyro.last?.time)
+        }
+
+        func advance(_ normal: inout Pipeline, _ optical: [Pose], _ rates: [BodyRateHistory.Sample],
+                     through now: Int) throws {
+            // Process every optical arrival separately even when a long gap
+            // leaves several reports to consume at the next scoring instant.
+            var corrections = [Pipeline.Cursor]()
+            while poses.count < optical.count, optical[poses.count].time <= now - 40_000 {
+                let pose = optical[poses.count]
+                let delivery = pose.time + 40_000
+                supplyRates(rates, by: delivery)
+                poses.append(pose)
+                restricted.deliver(poses, gyro, through: delivery)
+                guard restricted.cursor == expected else {
+                    throw failure(now, "restricted correction at \(delivery): \(restricted.cursor) vs \(expected)")
+                }
+                corrections.append(expected)
+            }
+            supplyRates(rates, by: now)
+            restricted.deliver(poses, gyro, through: now)
+            var pending = corrections.makeIterator()
+            try normal.deliver(optical, rates, through: now) { cursor in
+                let arrival = pending.next()
+                guard arrival == cursor else {
+                    throw failure(now, "full correction \(cursor) vs \(String(describing: arrival))")
+                }
+            }
+            guard pending.next() == nil, normal.cursor == expected, restricted.cursor == expected else {
+                throw failure(now, "query delivery \(normal.cursor), restricted \(restricted.cursor), expected \(expected)")
+            }
+        }
+
+        func masks(_ states: [StabilizedTrackedState]) -> (Int, Int) {
+            var visible = 0, temporary = 0
+            for (index, state) in states.enumerated() {
+                if state.hasPose { visible |= 1 << index }
+                if state.trackingState == .temporarilyLost { temporary |= 1 << index }
+            }
+            return (visible, temporary)
+        }
+
+        // No truth argument. Compare every unrounded component, even for
+        // methods whose point errors are not exported in the smaller CSV.
+        func verify(_ now: Int, _ states: [StabilizedTrackedState], _ answers: [Estimate]) throws -> String {
+            let other = restricted.filters.map { $0.sample(at: Double(now) * 1e-6) }
+            let (visible, temporary) = masks(states)
+            guard states.count == 3, other.count == 3, masks(other) == (visible, temporary),
+                  let poseTime = poses.last?.time, let rateTime = gyro.last?.time else {
+                throw failure(now, "incomplete prefix or different visibility/temporary masks")
+            }
+            if visible == 7 {
+                let prefix = restricted.estimates(now, states: other)
+                guard answers.count == 19, prefix.count == 19, methods.count == 19 else {
+                    throw failure(now, "expected 19 estimates")
+                }
+                for k in methods.indices {
+                    let a = answers[k], b = prefix[k]
+                    guard a.position == b.position, a.rotation.vector == b.rotation.vector,
+                          a.fallback == b.fallback, a.clipped == b.clipped else {
+                        throw failure(now, "estimate mismatch for \(methods[k])")
+                    }
+                }
+                matched += 1
+            } else if !answers.isEmpty {
+                throw failure(now, "unexpected unpaired estimate")
+            }
+            return "\(label),\(now),\(poses.count),\(poseTime),\(gyro.count),\(rateTime),\(visible),\(temporary)"
+        }
+
+        func emit(_ fields: String, _ answers: [Estimate], truth: Estimate) {
+            let models = selected.map { answers[$0] }
+            let errors = models.map { String(1_000 * simd_distance($0.center, truth.center)) }
+            let flags = models.suffix(2).map { $0.fallback ? "1" : "0" }
+            print(fields + "," + (errors + flags).joined(separator: ","))
+        }
+
+        func report(_ count: Int) {
+            let line = "\(label): \(matched)/\(count) paired, \(matched * methods.count) estimates checked.\n"
+            FileHandle.standardError.write(Data(line.utf8))
+        }
+    }
+
     /// Post-estimation diagnostics only. Sorting a pooled array preserves
     /// nearest-rank quantiles that cannot be combined from room summaries.
     private struct Tails {
@@ -301,7 +433,7 @@ enum FusionBenchmark {
                     var pool = methods.map { _ in Tails() }
                     for (room, data, noisy) in recordings {
                         let poses = input == "optical" ? data.optical : noisy
-                        let samples = evaluate(data, poses: poses, trial: trial, prefix: "", room: room)
+                        let samples = try evaluate(data, poses: poses, trial: trial, prefix: "", room: room)
                         emit(samples, group: String(room))
                         for k in methods.indices { pool[k].merge(samples[k]) }
                     }
@@ -313,14 +445,15 @@ enum FusionBenchmark {
 
     @discardableResult
     private static func evaluate(_ data: TUMVisualInertial, poses: [Pose], trial: Trial, prefix: String,
-                                 room: Int? = nil) -> [Tails] {
+                                 room: Int? = nil, trace: Trace? = nil) throws -> [Tails] {
         var tails = methods.map { _ in Tails() }
         var pipeline = Pipeline(trial: trial)
         var queries = 0
         var stats = methods.map { _ in Metrics() }
-        for sample in data.optical {
-            let now = sample.time
-            pipeline.deliver(poses, data.gyro, through: now)
+        for index in data.optical.indices {
+            let now = data.optical[index].time
+            if let trace { try trace.advance(&pipeline, poses, data.gyro, through: now) }
+            else { pipeline.deliver(poses, data.gyro, through: now) }
             guard now >= 1_000_000 else { continue }
             queries += 1
             let states = pipeline.filters.map { $0.sample(at: Double(now) * 1e-6) }
@@ -331,9 +464,16 @@ enum FusionBenchmark {
                 if states[model].trackingState == .temporarilyLost { stats[k].predicted += 1 }
                 stats[k].rejected = pipeline.rejected[model]
             }
-            guard states.allSatisfy(\.hasPose) else { continue }
-            let answers = pipeline.estimates(now, states: states)
-            let truth = Estimate(sample)
+            let paired = states.allSatisfy(\.hasPose)
+            let answers = paired ? pipeline.estimates(now, states: states) : []
+            if let trace {
+                let fields = try trace.verify(now, states, answers)
+                if paired { trace.emit(fields, answers, truth: Estimate(data.optical[index])) }
+                else { print(fields + ",,,,,,") }
+                continue
+            }
+            guard paired else { continue }
+            let truth = Estimate(data.optical[index])
             if let room, let last = pipeline.lastDeliverySourceTime {
                 for k in methods.indices {
                     tails[k].append(answers[k], truth: truth, room: room, now: now, age: now - last)
@@ -342,7 +482,8 @@ enum FusionBenchmark {
                 for k in methods.indices { stats[k].add(answers[k], truth) }
             }
         }
-        guard room == nil else { return tails }
+        trace?.report(queries)
+        guard room == nil, trace == nil else { return tails }
         let audits = pipeline.audits
         let firstAudit = methods.count - audits.count
         let empty = String(repeating: ",", count: InnovationAudit.header.split(separator: ",").count - 1)
@@ -361,9 +502,26 @@ enum FusionBenchmark {
         let args = CommandLine.arguments
         if args.count == 2, args[1] == "--check" { print("Gyro and position controls passed."); return }
         guard (2...3).contains(args.count),
-              args.count == 2 || ["--development", "--held-out", "--tails", "--outages"].contains(args[2])
+              args.count == 2 || ["--development", "--held-out", "--trace", "--tails", "--outages"].contains(args[2])
         else { throw CocoaError(.fileReadInvalidFileName) }
         let folder = URL(fileURLWithPath: args[1], isDirectory: true)
+        if args.last == "--trace" {
+            do {
+                print(Trace.header)
+                for room in 4...6 {
+                    let data = try TUMVisualInertial(folder: folder, room: room)
+                    let noisy = data.noisy(seed: 81_200 + UInt64(room))
+                    for (input, poses) in [("optical", data.optical), ("noisy", noisy)] {
+                        let trace = Trace("\(room),\(input)")
+                        try evaluate(data, poses: poses, trial: .nominal, prefix: "", trace: trace)
+                    }
+                }
+            } catch {
+                FileHandle.standardError.write(Data((error.localizedDescription + "\n").utf8))
+                exit(1)
+            }
+            return
+        }
         if args.last == "--tails" { try reportTails(folder); return }
         if args.last == "--outages" { try FusionOutages.report(folder); return }
         let rooms = args.count == 2 ? 1...6 : args[2] == "--development" ? 1...3 : 4...6
@@ -374,7 +532,7 @@ enum FusionBenchmark {
             let data = try TUMVisualInertial(folder: folder, room: room)
             let perturbed = data.noisy(seed: 81_200 + UInt64(room))
             for (input, poses) in [("optical", data.optical), ("noisy", perturbed)] {
-                for trial in Trial.allCases { evaluate(data, poses: poses, trial: trial, prefix: "room\(room),\(input)") }
+                for trial in Trial.allCases { try evaluate(data, poses: poses, trial: trial, prefix: "room\(room),\(input)") }
             }
         }
     }
