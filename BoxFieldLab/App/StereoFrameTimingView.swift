@@ -1,72 +1,11 @@
 import SwiftUI
 
-/// A comparison belongs to the paused take and filter, even if another
-/// window later takes over playback. Moving the local cursor never seeks.
-struct AuthoredInterval: Identifiable, Sendable {
-    let id = UUID()
-    let selection: StereoMovieFrame
-    let format: TakeMovie.Format
-    let replay: PreparedReplay
-    let first: Int64
-    let boundary: Int64
-    let paused: Int64
-    var filterName: String {
-        let params = replay.parameters
-        let preset = StabilizerPreset.matching(params)?.label ?? "Custom"
-        let orientation = params.keepsTilt(for: replay.take.kind)
-            ? (params.turnModel?.rawValue.capitalized ?? "Standard") : "Upright"
-        return preset + " · " + orientation
-    }
-
-    var number: Int { selection.timing.index + 1 }
-    var hasNext: Bool { number < selection.timing.count }
-    var last: Int64 { hasNext ? boundary - 1 : boundary }
-
-    init(file: ScopedFile, format: TakeMovie.Format, replay: PreparedReplay, time: Double) {
-        self.format = format
-        self.replay = replay
-        let frame = StereoMovieFrame(file: file, take: replay.take, time: time)
-        selection = frame
-        let t = frame.timing
-        first = ReplayTime.elapsedMicroseconds(t.poseSampleTime)
-        let next = t.index + 1
-        boundary = ReplayTime.elapsedMicroseconds(next < t.count ? MovieFrameTime.poseTime(for: next) : replay.duration)
-        paused = ReplayTime.elapsedMicroseconds(t.time)
-    }
-
-    func cursor(at fraction: Double) -> Int64 {
-        guard fraction.isFinite else { return paused }
-        return first + Int64((min(1, max(0, fraction)) * Double(last - first)).rounded())
-    }
-
-    /// Only reports strictly after frame start can change its prediction.
-    /// An event at the next picture belongs to the next inspector.
-    var lastReport: Int64? {
-        let frames = replay.take.frames
-        var i = replay.index(at: Double(last) / 1_000_000)
-        if frames[i].event == .end { i -= 1 }
-        guard i >= 0, frames[i].timeUs > first else { return nil }
-        return Int64(frames[i].timeUs)
-    }
-
-    func centerChange(at position: Int64) -> PreparedReplay.CenterChange? {
-        guard (first...last).contains(position) else { return nil }
-        return replay.centerChange(from: selection.timing.poseSampleTime,
-                                   to: Double(position) / 1_000_000)
-    }
-
-    func motion(at position: Int64) -> (centerMM: Float, degrees: Float)? {
-        guard (first...last).contains(position) else { return nil }
-        return replay.motion(from: selection.timing.poseSampleTime,
-                             to: replay.sample(at: Double(position) / 1_000_000))
-    }
-}
-
 /// Compare two consecutive pictures of one view. The untagged base layer
 /// cannot supply stereo correspondence, eye identity or depth.
 struct StereoFrameTimingView: View {
     let interval: AuthoredInterval
     let close: () -> Void
+    var phase: Binding<FrameInputExample.Phase>? = nil
     @State private var cursor: Int64?
     @State private var images: (active: CGImage, following: CGImage?)?
     @State private var failure: Error?
@@ -83,11 +22,21 @@ struct StereoFrameTimingView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 15) {
             HStack(spacing: 14) {
-                Text("Frame timing").font(.title2.bold())
-                Text(interval.format == .spatial ? "MV-HEVC  ·  2D base view" : "H.264  ·  2D")
-                    .font(StudioTheme.small).foregroundStyle(StudioTheme.muted)
+                if let phase {
+                    Text("Motion inputs").font(.title2.bold())
+                    ForEach(FrameInputExample.Phase.allCases, id: \.self) { item in
+                        Button(item.rawValue) { phase.wrappedValue = item }
+                            .buttonStyle(StudioButton(selected: phase.wrappedValue == item, compact: true))
+                            .accessibilityAddTraits(phase.wrappedValue == item ? .isSelected : [])
+                            .accessibilityHint(item == .cruise ? "Inspect steady motion." : "Inspect the end of the slide.")
+                    }
+                } else {
+                    Text("Frame timing").font(.title2.bold())
+                    Text(interval.format == .spatial ? "MV-HEVC  ·  2D base view" : "H.264  ·  2D")
+                        .font(StudioTheme.small).foregroundStyle(StudioTheme.muted)
+                }
                 Spacer()
-                if images != nil {
+                if images != nil, phase == nil {
                     Button("Inputs") { showInputs.toggle() }
                         .buttonStyle(StudioButton(selected: showInputs, compact: true))
                         .accessibilityAddTraits(showInputs ? .isSelected : [])
@@ -116,7 +65,7 @@ struct StereoFrameTimingView: View {
                     } else { terminal }
                 }
                 controls
-                if showInputs, let change = interval.centerChange(at: position) {
+                if phase != nil || showInputs, let change = interval.centerChange(at: position) {
                     inputPanel(change)
                 } else {
                     let movement = interval.motion(at: position)
@@ -250,7 +199,7 @@ struct StereoFrameTimingView: View {
     private var controls: some View {
         VStack(spacing: 6) {
             HStack {
-                Text(position == interval.paused ? "Paused pose" : "Preview pose")
+                Text(position != interval.paused ? "Preview pose" : (phase == nil ? "Paused pose" : "Report time"))
                 Spacer()
                 Text(seconds(position)).font(StudioTheme.mono)
             }
@@ -265,7 +214,8 @@ struct StereoFrameTimingView: View {
                 .accessibilityValue("\(spokenSeconds(position)), \(spokenValue(milliseconds(elapsed))) after frame start")
                 .disabled(interval.last == interval.first)
                 Button("Reset") { cursor = nil }
-                    .accessibilityLabel("Return to paused pose at \(spokenSeconds(interval.paused))")
+                    .accessibilityLabel(phase == nil ? "Return to paused pose at \(spokenSeconds(interval.paused))" :
+                                         "Return to report at \(spokenSeconds(interval.paused))")
                     .disabled(position == interval.paused)
             }
             .buttonStyle(StudioButton(compact: true))
@@ -285,37 +235,67 @@ struct StereoFrameTimingView: View {
         return VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 0) {
                 readout("Events since start", String(change.events))
-                readout("Prediction", change.predictionMM.map { String(format: "%.2f mm", $0) }, StudioTheme.cyan)
-                readout("Event effect", change.updatesMM.map { String(format: "%.2f mm", $0) }, StudioTheme.amber)
-                readout("Net center shift", change.totalMM.map { String(format: "%.2f mm", $0) })
+                if phase != nil {
+                    readout("Prediction Δx", signed(change.prediction), StudioTheme.cyan)
+                    readout("Event effect Δx", signed(change.updates), StudioTheme.amber)
+                    readout("Net center Δx", signed(change.total))
+                } else {
+                    readout("Prediction", change.predictionMM.map { String(format: "%.2f mm", $0) }, StudioTheme.cyan)
+                    readout("Event effect", change.updatesMM.map { String(format: "%.2f mm", $0) }, StudioTheme.amber)
+                    readout("Net center shift", change.totalMM.map { String(format: "%.2f mm", $0) })
+                }
             }
             HStack {
-                Text(edited ? "\(interval.filterName) (retuned)" : interval.filterName)
+                if phase != nil {
+                    Text("Simulated 60 Hz  ·  H.264 at 30 fps")
+                } else {
+                    Text(edited ? "\(interval.filterName) (retuned)" : interval.filterName)
+                }
                 Spacer()
                 Text("Pose age  \(age(change.start))  →  \(age(change.end))").monospacedDigit()
                     .accessibilityLabel("Age at frame start \(age(change.start)), age at cursor \(age(change.end))")
             }.font(StudioTheme.small)
-            if let report = interval.lastReport {
+            if let frame = interval.lastReportFrame {
+                let report = Int64(frame.timeUs)
                 HStack(spacing: 10) {
-                    Text("Last event in interval").font(StudioTheme.small)
-                    Text(seconds(report)).font(StudioTheme.mono)
+                    if phase != nil, let source = frame.sensorTimeUs {
+                        Text("Source  \(seconds(Int64(source)))  →  Arrival  \(seconds(report))")
+                            .font(StudioTheme.small).monospacedDigit()
+                            .accessibilityLabel("Sampled at \(spokenSeconds(Int64(source))). Arrived at \(spokenSeconds(report)).")
+                    } else {
+                        Text("Last event in interval").font(StudioTheme.small)
+                        Text(seconds(report)).font(StudioTheme.mono)
+                    }
                     Spacer(minLength: 0)
                     Button("1 µs before") { cursor = report - 1 }
                         .buttonStyle(StudioButton(selected: position == report - 1, compact: true))
                         .accessibilityAddTraits(position == report - 1 ? .isSelected : [])
+                        .accessibilityLabel("One microsecond before the event")
                     Button("At event") { cursor = report }
                         .buttonStyle(StudioButton(selected: position == report, compact: true))
                         .accessibilityAddTraits(position == report ? .isSelected : [])
+                        .accessibilityLabel(phase == nil ? "At event" : "At report arrival")
                 }
             } else {
                 Text("No events after frame start in this picture.")
                     .fixedSize(horizontal: false, vertical: true)
             }
-            Text((edited ? "Pictures use the saved filter. " : "") + note +
-                 (showChanges ? " RGB changes include compression and overlays." : ""))
-                .font(StudioTheme.small).foregroundStyle(StudioTheme.muted)
-                .fixedSize(horizontal: false, vertical: true)
+            if phase != nil, let p = change.prediction, let u = change.updates, let n = change.total {
+                SlideDisplacement(prediction: p.x * 1_000, effect: u.x * 1_000,
+                                  net: n.x * 1_000, showChanges: showChanges)
+            } else {
+                Text((edited ? "Pictures use the saved filter. " : "") + note +
+                     (showChanges ? " RGB changes include compression and overlays." : ""))
+                    .font(StudioTheme.small).foregroundStyle(StudioTheme.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }
+    }
+
+    private func signed(_ vector: SIMD3<Float>?) -> String? {
+        guard let vector else { return nil }
+        let mm = vector.x * 1_000
+        return abs(mm) < 0.0005 ? "0.000 mm" : String(format: "%+.3f mm", mm)
     }
 
     private func age(_ frame: ReplayFrame) -> String {
@@ -340,13 +320,15 @@ struct StereoFrameTimingView: View {
                 .monospacedDigit().foregroundStyle(color)
         }.frame(maxWidth: .infinity, alignment: .leading)
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel(name)
+            .accessibilityLabel(name.replacingOccurrences(of: "Δx", with: "change along X"))
             .accessibilityValue(spokenValue(value))
     }
 
     private func spokenValue(_ value: String?) -> String {
         guard let value else { return "Pose unavailable" }
-        return value.replacingOccurrences(of: " ms", with: " milliseconds")
+        let signed = value.hasPrefix("-") ? "minus " + value.dropFirst() :
+            value.hasPrefix("+") ? "plus " + value.dropFirst() : value
+        return signed.replacingOccurrences(of: " ms", with: " milliseconds")
             .replacingOccurrences(of: " mm", with: " millimeters")
             .replacingOccurrences(of: "°", with: " degrees")
     }
@@ -366,4 +348,63 @@ struct StereoFrameTimingView: View {
     private func spokenSeconds(_ us: Int64) -> String { String(format: "%.6f seconds", Double(us) / 1_000_000) }
     private func seconds(_ us: Int64) -> String { String(format: "%.6f s", Double(us) / 1_000_000) }
     private func milliseconds(_ us: Int64) -> String { String(format: "%.3f ms", Double(us) / 1_000) }
+}
+
+/// Only the two verified cues translate exclusively along world X.
+/// Use the same scale for both with the white dot at the net displacement.
+/// A sliver shorter than an arrowhead is a line, never an inflated arrow.
+private struct SlideDisplacement: View {
+    let prediction: Float
+    let effect: Float
+    let net: Float
+    let showChanges: Bool
+
+    var explanation: String {
+        if abs(effect) < 0.0005 { return "No new report yet. The dot follows the prediction." }
+        if effect < 0 {
+            return abs(net) < 0.1 ? "The report almost cancels the prediction." : "The report pushes back against the prediction."
+        }
+        return "The report adds to the predicted movement."
+    }
+
+    var body: some View {
+        HStack(spacing: 16) {
+            Canvas { context, size in
+                // One millimeter of left margin and room for 10 mm of travel.
+                func x(_ distance: Float) -> CGFloat { (CGFloat(distance) + 1) * size.width / 11.5 }
+                func stroke(_ a: CGPoint, _ b: CGPoint, _ color: Color, _ width: CGFloat) {
+                    var p = Path()
+                    p.move(to: a)
+                    p.addLine(to: b)
+                    context.stroke(p, with: .color(color), style: StrokeStyle(lineWidth: width, lineCap: .round))
+                }
+                func arrow(_ a: CGFloat, _ b: CGFloat, y: CGFloat, color: Color) {
+                    guard abs(b - a) >= 0.1 else { return }
+                    let tip = CGPoint(x: b, y: y)
+                    stroke(CGPoint(x: a, y: y), tip, color, 3)
+                    if abs(b - a) > 7 {
+                        for dy: CGFloat in [-4, 4] {
+                            stroke(CGPoint(x: b - (b < a ? -5 : 5), y: y + dy), tip, color, 2.5)
+                        }
+                    }
+                }
+                let a = x(0), b = x(prediction), c = x(net)
+                for mm in 0...10 {
+                    let x = x(Float(mm))
+                    stroke(.init(x: x, y: 1), .init(x: x, y: 35),
+                           .white.opacity(mm == 0 ? 0.65 : 0.13), 1)
+                }
+                stroke(.init(x: b, y: 9), .init(x: b, y: 27), .white.opacity(0.5), 1)
+                arrow(a, b, y: 9, color: StudioTheme.cyan)
+                arrow(b, c, y: 27, color: StudioTheme.amber)
+                context.fill(Path(ellipseIn: CGRect(x: c - 3.5, y: 23.5, width: 7, height: 7)), with: .color(.white))
+            }
+            .frame(width: 292, height: 36).accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(explanation).fixedSize(horizontal: false, vertical: true)
+                Text(showChanges ? "RGB differences include text and compression." : "1 mm per division  ·  White dot at net Δx")
+                    .foregroundStyle(StudioTheme.muted).fixedSize(horizontal: false, vertical: true)
+            }.font(StudioTheme.small)
+        }
+    }
 }

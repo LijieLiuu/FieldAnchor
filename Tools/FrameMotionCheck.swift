@@ -219,7 +219,7 @@ private func controls() throws {
         try controls()
         var rows = [String]()
         for scenario in TrackingScenario.allCases {
-            for hz in [30, 100] {
+            for hz in [30, 60, 100] {
                 let take = try scenario.makeTake(hz: hz, parameters: .defaults)
                 var study = Study(name: scenario.rawValue, rate: String(hz), replay: PreparedReplay(take))
                 rows.append(study.run())

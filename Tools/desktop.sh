@@ -46,6 +46,8 @@ mkdir -p "$contents/MacOS" "$contents/Resources" "$scratch/FieldAnchor.iconset"
 cp -X "$bin/FieldAnchor" "$contents/MacOS/FieldAnchor"
 cp -X BoxFieldLab/Resources/PrivacyInfo.xcprivacy "$contents/Resources/"
 plutil -lint "$contents/Resources/PrivacyInfo.xcprivacy"
+# This H.264 lab works without a stereo decoder. It never installs a take.
+cp -X BoxFieldLab/Docs/Media/Slide-60.mov "$contents/Resources/"
 if [[ -n "$lab" ]]; then
     cp -X "$lab" "$contents/Resources/Solar-Lunar.mov"
     bash Tools/stereo-lab.sh --verify "$contents/Resources/Solar-Lunar.mov" "$scratch/lab-check"

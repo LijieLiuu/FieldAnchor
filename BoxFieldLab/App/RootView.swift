@@ -96,6 +96,7 @@ struct TuningSelection: Equatable {
 enum StudioSheet: Identifiable {
     case tuning(TuningSelection), evaluation, diagnostics, export(ExportSelection), movieFrame(StereoMovieFrame), help
     case frameTiming(AuthoredInterval)
+    case motionInputs(FrameInputExample)
     case poseTiming(PoseTimeline)
     case importedPhoto(ImportedPhoto)
     case externalVideo(ExternalStereoMovie, startAtPeak: Bool = false)
@@ -113,6 +114,7 @@ enum StudioSheet: Identifiable {
         case .externalVideo: "Spatial video"
         case .movieFrame: "Original stereo frame"
         case .frameTiming: "Frame timing"
+        case .motionInputs: "Motion inputs"
         case .poseTiming: "Pose timing"
         case .help: "A guide to FieldAnchor"
         }
@@ -373,6 +375,13 @@ private struct StudioHeader: View {
             } else if args.contains("--demo-guide") {
                 studio.pause()
                 sheet = .help
+            } else if args.contains("--demo-inputs") {
+                guard files.inputDemoURL != nil else {
+                    studio.issue = "The motion example needs Slide-60.mov in the app."
+                    return
+                }
+                studio.startDemo(.probes)
+                files.requestLab(.inputs, in: studio)
             } else if args.contains("--demo-lab-photo") {
                 guard files.photoDemoURL != nil else {
                     studio.issue = "The saved example needs Solar-Lunar-121.heic in the app."

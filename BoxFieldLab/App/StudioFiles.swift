@@ -116,7 +116,7 @@ final class StudioFiles {
     var problem: String?
     @ObservationIgnored private var job: Task<Void, Never>?
     @ObservationIgnored private var preparingExport = false
-    enum LabMedia { case movie, photo }
+    enum LabMedia { case movie, photo, inputs }
 
     private struct GuideRequest {
         weak var studio: AppModel?
@@ -131,6 +131,11 @@ final class StudioFiles {
         return Bundle.main.url(forResource: "Solar-Lunar", withExtension: "mov")
     }()
     static let labPhotoURL = Bundle.main.url(forResource: "Solar-Lunar-121", withExtension: "heic")
+    static let inputExampleURL: URL? = {
+        guard #available(macOS 26, visionOS 26, *) else { return nil }
+        return Bundle.main.url(forResource: "Slide-60", withExtension: "mov")
+    }()
+    let inputDemoURL: URL?
     let timingDemoURL: URL?
     let photoDemoURL: URL?
     @ObservationIgnored private weak var openingStudio: AppModel?
@@ -143,7 +148,9 @@ final class StudioFiles {
     var presentingSheet = false
     var canOpen: Bool { sheet == nil && !presentingSheet && !busy && problem == nil }
 
-    init(timingDemoURL: URL? = StudioFiles.labURL, photoDemoURL: URL? = StudioFiles.labPhotoURL) {
+    init(timingDemoURL: URL? = StudioFiles.labURL, photoDemoURL: URL? = StudioFiles.labPhotoURL,
+         inputDemoURL: URL? = StudioFiles.inputExampleURL) {
+        self.inputDemoURL = inputDemoURL
         self.timingDemoURL = timingDemoURL
         self.photoDemoURL = photoDemoURL
     }
@@ -183,7 +190,11 @@ final class StudioFiles {
     func requestLab(_ media: LabMedia, in studio: AppModel) {
         // Keep the saved HEIC on the photo route even if the bundle is
         // misconfigured. No bundled shortcut may install a take.
-        let source = media == .photo ? photoDemoURL : timingDemoURL
+        let source = switch media {
+        case .photo: photoDemoURL
+        case .movie: timingDemoURL
+        case .inputs: inputDemoURL
+        }
         guard let url = source, url.pathExtension.lowercased() == (media == .photo ? "heic" : "mov"),
               !studio.live.recordingActive, studio.issue == nil else { return }
         if case .help = sheet {
@@ -191,7 +202,13 @@ final class StudioFiles {
             // dismissed or leave a latent request when this window closes.
             guideRequest = GuideRequest(studio: studio, media: media)
         } else if canOpen {
-            open(url, in: studio)
+            if media == .inputs {
+                inspectLocally("Opening motion example") {
+                    .motionInputs(try await FrameInputExample.open(ScopedFile(url)))
+                }
+            } else {
+                open(url, in: studio)
+            }
         }
     }
 
@@ -289,7 +306,7 @@ final class StudioFiles {
         problem = nil
         let file = ScopedFile(url)
         if ext == "heic" {
-            openPhoto(file)
+            inspectLocally("Opening stereo photo") { .importedPhoto(try await ImportedPhoto.open(file)) }
             return
         }
         openTake(.file(file), in: studio, timingDemo: timingDemo)
@@ -371,18 +388,18 @@ final class StudioFiles {
         }
     }
 
-    /// Photos belong to their own window. Opening one leaves the shared
-    /// AVPlayer, replay selection and other windows' pending take jobs alone.
-    private func openPhoto(_ file: ScopedFile) {
-        activity = "Opening stereo photo"
+    /// Saved inspections belong to their own window. They cannot pause
+    /// the shared player or supersede another window's pending take.
+    private func inspectLocally(_ title: String, load: @escaping @MainActor () async throws -> StudioSheet) {
+        activity = title
         job = Task { [weak self] in
             do {
-                let photo = try await ImportedPhoto.open(file)
+                let result = try await load()
                 try Task.checkCancellation()
                 guard let self else { return }
                 self.finishJob()
                 guard self.canOpen else { return }
-                self.sheet = .importedPhoto(photo)
+                self.sheet = result
             } catch {
                 guard !Task.isCancelled, let self else { return }
                 self.finishJob()

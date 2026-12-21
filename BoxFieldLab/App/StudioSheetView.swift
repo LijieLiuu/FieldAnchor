@@ -14,6 +14,7 @@ struct StudioSheetView: View {
     @State private var draft = StabilizerParameters.defaults
     @State private var evaluatedScenario: TrackingScenario = .hiddenStop
     @State private var sharedOnly = true
+    @State private var inputPhase = FrameInputExample.Phase.cruise
 
     @State private var photo: StereoSource?
 
@@ -57,6 +58,10 @@ struct StudioSheetView: View {
             } else if case let .poseTiming(timeline) = section {
                 PoseTimingView(timeline: timeline, close: { dismiss() })
                     .id(timeline.id)
+            } else if case let .motionInputs(example) = section {
+                let held = example.interval(for: inputPhase)
+                StereoFrameTimingView(interval: held, close: { dismiss() }, phase: $inputPhase)
+                    .id(held.id)
             } else if case let .frameTiming(interval) = section {
                 StereoFrameTimingView(interval: interval, close: { dismiss() })
                     .id(interval.id)
@@ -106,7 +111,7 @@ struct StudioSheetView: View {
                     case .diagnostics: diagnostics
                     case let .export(selection): exports(selection)
                     case .help: help
-                    case .movieFrame, .frameTiming, .poseTiming, .time, .importedPhoto, .externalVideo: EmptyView()
+                    case .movieFrame, .frameTiming, .motionInputs, .poseTiming, .time, .importedPhoto, .externalVideo: EmptyView()
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -493,12 +498,17 @@ struct StudioSheetView: View {
     }
 
     private var labDescription: String {
-        if files.timingDemoURL == nil {
-            return "Inspect both eyes of a saved stereo photo. Your replay stays open."
+        var tips = [String]()
+        if files.timingDemoURL != nil {
+            tips.append("Compare the movie timestamps with a 30 fps lookup, then choose Read dials.")
         }
-        let timing = "Compare the movie timestamps with a 30 fps lookup, then choose Read dials."
-        if files.photoDemoURL == nil { return timing + " Your replay stays open." }
-        return timing + " The separate photo shows both eyes at 4.500 s, even with 2D movie playback. Your replay stays open."
+        if files.photoDemoURL != nil {
+            tips.append("Pair 121 shows both eyes at 4.500 s, even with 2D movie playback.")
+        }
+        if files.inputDemoURL != nil {
+            tips.append("In Motion inputs, compare Cruise with Stop. One report can undo most of a prediction.")
+        }
+        return tips.joined(separator: " ") + " Your replay stays open."
     }
 
     private func labButton(_ media: StudioFiles.LabMedia, title: String, icon: String, key: Character) -> some View {
@@ -546,7 +556,7 @@ struct StudioSheetView: View {
                 #endif
             }
         }
-        if files.timingDemoURL != nil || files.photoDemoURL != nil {
+        if files.timingDemoURL != nil || files.photoDemoURL != nil || files.inputDemoURL != nil {
             SectionTitle("Inspect a saved example")
             LazyVGrid(columns: [GridItem(.flexible(), spacing: actionSpacing), GridItem(.flexible())],
                       spacing: actionSpacing) {
@@ -555,6 +565,9 @@ struct StudioSheetView: View {
                 }
                 if files.photoDemoURL != nil {
                     labButton(.photo, title: "Pair 121 photo", icon: "photo", key: "7")
+                }
+                if files.inputDemoURL != nil {
+                    labButton(.inputs, title: "Motion inputs", icon: "arrow.left.and.right", key: "8")
                 }
             }
             Text(labDescription)
@@ -589,7 +602,7 @@ struct StudioSheetView: View {
         Text("Open a saved HEIC to inspect its original pixels without replacing your replay. Compatible external cameras show only pixel shifts.")
         Text("Pose opacity describes how strongly the estimate is drawn. It fades as the last reliable observation ages.")
         Text("FieldAnchor movies use 30 images per second. The last image can be shorter. The clock can snap to a frame start. Since frame shows estimated center movement and rotation from that sample to the playhead, using the current filter at both times.")
-        Text("Choose Frame timing (Timing beside Inspect stereo frame) to compare consecutive pictures. Changes shows absolute RGB differences at 16×. Slide between pose times without seeking.")
+        Text("Choose Frame timing (Timing beside Inspect stereo frame) to compare consecutive pictures. Changes shows absolute RGB differences at 16×. Slide between pose times without seeking. Inputs shows how far the predictor would have moved without new reports.")
         Text("With stereo decoding, Inspect stereo frame reads both views of one sample. Export renders a new frame with your current filter.")
         if #available(macOS 26, visionOS 26, *) {
             Text("Choose Freeze on a supported pair to compare the original with a reopened HEIC. Difference amplifies each channel 16×. The score uses the actual pixel change. Max detail can make the file larger.")

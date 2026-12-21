@@ -69,9 +69,11 @@ struct MakeDemo {
         let selection = args.count == 3 ? args[2] : "hiddenStop"
         let turns = selection == "--turns"
         let adaptive = selection == "--adaptive"
-        let scenario = turns || adaptive ? TrackingScenario.phoneLift : TrackingScenario(rawValue: selection)
+        let inputs = selection == "--inputs"
+        let scenario = inputs ? TrackingScenario.delayedSlide :
+            (turns || adaptive ? .phoneLift : TrackingScenario(rawValue: selection))
         guard (2...3).contains(args.count), scenario != nil || selection == "--stress" else {
-            throw Failure(reason: "Pass a new output folder and optionally --stress, --turns or --adaptive (phone motion) or one of \(TrackingScenario.allCases.map(\.rawValue).joined(separator: ", ")). Append --probes for fixed grid readings.")
+            throw Failure(reason: "Pass a new output folder and optionally --stress, --inputs (60 Hz reports), --turns or --adaptive (phone motion) or one of \(TrackingScenario.allCases.map(\.rawValue).joined(separator: ", ")). Append --probes for fixed grid readings.")
         }
         let folder = URL(fileURLWithPath: args[1], isDirectory: true)
         let files = FileManager.default
@@ -81,9 +83,10 @@ struct MakeDemo {
         var settings = StabilizerParameters.defaults
         if turns { settings.turnModel = .sustained }
         if adaptive { settings.turnModel = .adaptive }
-        let take = try scenario?.makeTake(parameters: settings) ?? stressTake()
+        let take = try scenario?.makeTake(hz: inputs ? 60 : 30, parameters: settings) ?? stressTake()
         let replay = PreparedReplay(take)
-        let name = adaptive ? "phoneLift-adaptive" : turns ? "phoneLift-turns" : (scenario?.rawValue ?? "stress")
+        let name = inputs ? "delayedSlide-60Hz" :
+            (adaptive ? "phoneLift-adaptive" : turns ? "phoneLift-turns" : (scenario?.rawValue ?? "stress"))
         func url(_ suffix: String) -> URL { folder.appendingPathComponent("FieldAnchor-\(name)\(suffix)") }
         try take.encode().write(to: url(".json"), options: .atomic)
         try ReplayAnalysis.csv(replay).write(to: url(".csv"), atomically: true, encoding: .utf8)
@@ -132,7 +135,7 @@ struct MakeDemo {
                 let generator = AVAssetImageGenerator(asset: asset)
                 generator.requestedTimeToleranceBefore = .zero
                 generator.requestedTimeToleranceAfter = .zero
-                let times = scenario?.cues.map(\.time) ?? [0.0, 30.0, 59.95]
+                let times = inputs ? [1.5, 2.1] : (scenario?.cues.map(\.time) ?? [0.0, 30.0, 59.95])
                 for (i, cue) in times.enumerated() {
                     let time = MovieFrameTime(at: cue, duration: take.duration).pts
                     let sample = try await generator.image(at: time)

@@ -28,7 +28,8 @@ struct BoxFieldLabApp: App {
                         .keyboardShortcut(KeyEquivalent(Character(String(index + 1))), modifiers: [.command])
                         .disabled(!studio.files.canOpen || studio.live.recordingActive || studio.issue != nil)
                 }
-                if studio.files.timingDemoURL != nil || studio.files.photoDemoURL != nil { Divider() }
+                if studio.files.timingDemoURL != nil || studio.files.photoDemoURL != nil ||
+                    studio.files.inputDemoURL != nil { Divider() }
                 if studio.files.timingDemoURL != nil {
                     Button("Solar & Lunar Timing") { studio.files.requestLab(.movie, in: studio) }
                         .keyboardShortcut("6")
@@ -37,6 +38,11 @@ struct BoxFieldLabApp: App {
                 if studio.files.photoDemoURL != nil {
                     Button("Pair 121 Photo") { studio.files.requestLab(.photo, in: studio) }
                         .keyboardShortcut("7")
+                        .disabled(!studio.files.canOpen || studio.live.recordingActive || studio.issue != nil)
+                }
+                if studio.files.inputDemoURL != nil {
+                    Button("Motion Inputs") { studio.files.requestLab(.inputs, in: studio) }
+                        .keyboardShortcut("8")
                         .disabled(!studio.files.canOpen || studio.live.recordingActive || studio.issue != nil)
                 }
             }
