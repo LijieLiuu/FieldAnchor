@@ -37,6 +37,8 @@ struct StereoView: View {
     @State private var resultIndex: Int?
     @State private var dragging = false
     @State private var gate = StereoDecodeGate()
+    @State private var preview: NativeClipPreview?
+    @State private var previewProblem: String?
     @Environment(\.scenePhase) private var phase
 
     private var external: ExternalStereoMovie? {
@@ -45,7 +47,7 @@ struct StereoView: View {
     }
 
     private var request: Int? {
-        external != nil && (dragging || phase == .background) ? nil : index
+        external != nil && (preview != nil || dragging || phase == .background) ? nil : index
     }
     #if os(visionOS)
     @State private var status = "Preparing presentation"
@@ -75,12 +77,27 @@ struct StereoView: View {
                     Button("Done", action: back).keyboardShortcut(.cancelAction)
                 case let .external(movie):
                     Text("Spatial video").font(.title2.bold())
-                    Text("Read only  ·  MV-HEVC").font(StudioTheme.small).foregroundStyle(StudioTheme.muted)
+                    Text("Read only").font(StudioTheme.small).foregroundStyle(StudioTheme.muted)
                     Spacer()
                     Text(String(format: "%.1f°  ·  %.1f mm", movie.horizontalFOVDegrees, movie.baselineMeters * 1_000))
                         .font(StudioTheme.mono).foregroundStyle(StudioTheme.cyan)
                         .accessibilityLabel(String(format: "Horizontal field of view %.1f degrees, camera baseline %.1f millimeters",
                                                    movie.horizontalFOVDegrees, movie.baselineMeters * 1_000))
+                    if preview == nil {
+                        let restart = index + 1 == movie.timestamps.count
+                        Button {
+                            previewProblem = nil
+                            let start = restart ? 0 : index
+                            preview = NativeClipPreview(movie, start: start)
+                            stereo = nil
+                            resultIndex = nil
+                        } label: {
+                            Label(restart ? "Replay" : "Play", systemImage: restart ? "arrow.counterclockwise" : "play.fill")
+                        }
+                        .keyboardShortcut(.space, modifiers: [])
+                        .disabled(dragging || phase == .background || stereo == nil || resultIndex != index)
+                        .accessibilityHint(restart ? "Play from the first pair." : "Start a muted preview at this pair.")
+                    }
                     Button("Done", action: back).keyboardShortcut(.cancelAction)
                 case let .movie(selection):
                     let t = selection.timing
@@ -102,10 +119,18 @@ struct StereoView: View {
                     Button("Done", action: back).keyboardShortcut(.cancelAction)
                 }
             }
-            if let external {
+            if let external, preview == nil {
                 StereoNativeTransport(movie: external, index: $index, dragging: $dragging)
             }
-            if let stereo, resultIndex == index {
+            if let preview {
+                NativeClipPlayer(preview: preview) { sample, message in
+                    guard self.preview === preview else { return }
+                    index = sample
+                    self.preview = nil
+                    previewProblem = message
+                }
+                .id(ObjectIdentifier(preview))
+            } else if let stereo, resultIndex == index {
                 HStack(spacing: controlSpacing) {
                     choice(.matches)
                     choice(.coverage)
@@ -155,6 +180,10 @@ struct StereoView: View {
         .tint(StudioTheme.cyan)
         .background(StudioTheme.dark)
         .preferredColorScheme(.dark)
+        .alert("Video preview unavailable", isPresented: Binding(get: { previewProblem != nil },
+                                                               set: { if !$0 { previewProblem = nil } })) {
+            Button("OK") { previewProblem = nil }
+        } message: { Text(previewProblem ?? "") }
         .task(id: request) {
             guard let request, stereo == nil || resultIndex != request else { return }
             stereo = nil

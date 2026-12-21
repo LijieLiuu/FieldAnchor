@@ -304,7 +304,7 @@ struct StatusBadge: View {
 }
 
 #if os(macOS)
-private struct PlayerSurface: NSViewRepresentable {
+struct PlayerSurface: NSViewRepresentable {
     let player: AVPlayer
     func makeNSView(context: Context) -> NSView {
         let view = NSView()

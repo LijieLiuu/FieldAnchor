@@ -1,4 +1,4 @@
-import CoreMedia
+import AVFoundation
 import SwiftUI
 
 /// A platform decoder can finish a pending read after the view has moved on.
@@ -118,11 +118,22 @@ struct StereoNativeTransport: View {
     }
 
     nonisolated static func sample(at fraction: Double, times: [CMTime], duration: CMTime) -> Int {
-        guard times.count > 1, duration.seconds > 0, fraction.isFinite, fraction > 0 else { return 0 }
+        guard duration.seconds > 0, fraction.isFinite, fraction > 0 else { return 0 }
+        return containing(times) { $0.seconds / duration.seconds <= fraction }
+    }
+
+    /// Resolve the current player tick in rational time, including rates
+    /// that cannot be represented on the app's authored 60 kHz grid.
+    nonisolated static func sample(at tick: CMTime, times: [CMTime]) -> Int {
+        guard tick.isNumeric, tick.epoch == 0 else { return 0 }
+        return containing(times) { $0 <= tick }
+    }
+
+    nonisolated private static func containing(_ times: [CMTime], started: (CMTime) -> Bool) -> Int {
         var low = 0, high = times.count
         while low + 1 < high {
             let mid = (low + high) / 2
-            if times[mid].seconds / duration.seconds <= fraction { low = mid }
+            if started(times[mid]) { low = mid }
             else { high = mid }
         }
         return low
@@ -131,5 +142,139 @@ struct StereoNativeTransport: View {
     private func step(_ offset: Int) {
         dragging = false
         index = min(movie.timestamps.count - 1, max(0, index + offset))
+    }
+}
+
+/// A separate muted clock belongs to this inspector only. Never start or
+/// retime the currently loaded take, even in another window. A preview is
+/// disposable. Every pause goes back to an exact indexed, two-eye read.
+@MainActor @Observable
+final class NativeClipPreview {
+    let clip: ExternalStereoMovie
+    private(set) var index: Int
+    private(set) var movie: MoviePlayback?
+    private(set) var stopped = false
+    private(set) var message: String?
+
+    init(_ clip: ExternalStereoMovie, start: Int) {
+        self.clip = clip
+        self.index = start
+    }
+
+    func prepare() async throws {
+        guard !stopped, movie == nil, clip.timestamps.indices.contains(index) else { return }
+        let file = try await clip.validatedFile()
+        try Task.checkCancellation()
+        guard !stopped, movie == nil else { return }
+        guard let player = MoviePlayback(file: file, duration: clip.duration.seconds,
+                                        format: .spatial, nativeEnd: clip.duration)
+        else { throw ExternalStereoMovie.Problem.profile }
+        movie = player
+        player.cue(clip.timestamps[index])
+        player.play()
+    }
+
+    func observePosition() {
+        guard !stopped, let movie else { return }
+        movie.update(loops: false)
+        if movie.failed {
+            message = "Playback stopped. You can still inspect the decoded pairs."
+            stop()
+        } else if !movie.playing {
+            stop()
+        } else {
+            updateIndex(movie)
+        }
+    }
+
+    private func updateIndex(_ movie: MoviePlayback) {
+        guard !movie.failed, let tick = movie.nativePosition else { return }
+        let next = StereoNativeTransport.sample(at: tick, times: clip.timestamps)
+        if next != index { index = next }
+    }
+
+    func stop() {
+        guard !stopped else { return }
+        stopped = true
+        movie?.pause()
+        if let movie { updateIndex(movie); movie.close() }
+        movie = nil
+    }
+}
+
+struct NativeClipPlayer: View {
+    let preview: NativeClipPreview
+    let finished: (Int, String?) -> Void
+    @Environment(\.scenePhase) private var phase
+
+    var body: some View {
+        let clip = preview.clip
+        let index = preview.index
+        let pts = clip.timestamps[index]
+        VStack(spacing: 14) {
+            HStack {
+                Button { finish() } label: { Label("Pause and inspect", systemImage: "pause.fill") }
+                    .buttonStyle(StudioButton(prominent: true))
+                    .keyboardShortcut(.space, modifiers: [])
+                Spacer()
+                Text("Pair \(index + 1) / \(clip.timestamps.count)").monospacedDigit()
+                Text(String(format: "PTS %.6f s", pts.seconds)).font(StudioTheme.mono)
+                    .foregroundStyle(StudioTheme.cyan)
+            }
+            ZStack {
+                Color.black
+                if let movie = preview.movie {
+                    Group {
+                        #if os(visionOS)
+                        MoviePortal(movie: movie) { finish() }
+                            .id(ObjectIdentifier(movie)).offset(z: 2)
+                        #else
+                        PlayerSurface(player: movie.player)
+                        #endif
+                    }
+                    .opacity(movie.target == nil ? 1 : 0)
+                    .accessibilityLabel("Muted preview of the selected spatial video")
+                    if movie.target != nil { ProgressView("Seeking…") }
+                } else { ProgressView("Preparing video…") }
+            }
+            .frame(width: 640, height: 360)
+            .clipShape(RoundedRectangle(cornerRadius: 14))
+            ProgressView(value: pts.seconds, total: clip.duration.seconds)
+                .accessibilityLabel("Movie position")
+            if preview.movie?.waitingForMedia == true {
+                Text("Waiting for video. Pause to return to the stereo pairs.").foregroundStyle(StudioTheme.amber)
+            } else {
+                #if os(macOS)
+                Text("Muted 2D preview  ·  Pause to inspect both eyes at the player time.")
+                #else
+                Text("Muted playback  ·  Pause to inspect both eyes at the player time.")
+                #endif
+            }
+        }
+        .font(StudioTheme.body).foregroundStyle(StudioTheme.muted)
+        .task {
+            do {
+                try await preview.prepare()
+                while !Task.isCancelled && !preview.stopped {
+                    preview.observePosition()
+                    if preview.stopped { finished(preview.index, preview.message); return }
+                    // Sampling affects the label only. AVPlayer advances the
+                    // media and stop() reads the current tick synchronously.
+                    try await Task.sleep(for: .milliseconds(33))
+                }
+            } catch {
+                guard !Task.isCancelled, !preview.stopped else { return }
+                preview.stop()
+                finished(preview.index, error.localizedDescription)
+            }
+        }
+        .onChange(of: phase) { _, value in if value != .active { finish() } }
+        .onDisappear { finish() }
+    }
+
+    private func finish() {
+        guard !preview.stopped else { return }
+        preview.stop()
+        finished(preview.index, preview.message)
     }
 }

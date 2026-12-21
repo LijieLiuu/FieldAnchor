@@ -20,6 +20,87 @@ struct StereoNativeTransportTests {
         #expect(StereoNativeTransport.sample(at: 1, times: [.zero], duration: end) == 0)
     }
 
+    @Test func playerTicksUseNativeRationalsAroundBoundariesAndEdits() {
+        // An edited first interval can be much shorter than a single tick
+        // on FieldAnchor's 60 kHz output grid.
+        let stamps = [0, 1, 2, 1_001, 30_029].map { CMTime(value: Int64($0), timescale: 90_000) }
+        func sample(_ t: CMTime) -> Int { StereoNativeTransport.sample(at: t, times: stamps) }
+        for i in stamps.indices {
+            #expect(sample(stamps[i]) == i)
+            let boundary = stamps[i].convertScale(180_000, method: .default)
+            #expect(sample(boundary - CMTime(value: 1, timescale: 180_000)) == max(0, i - 1))
+        }
+        #expect(sample(.invalid) == 0)
+        #expect(sample(.indefinite) == 0)
+        #expect(sample(CMTime(value: 2, timescale: 1)) == 4)
+    }
+
+    @available(macOS 26, *)
+    @Test func indexedPreviewsDoNotRoundNativeTicksOrUseThePoseClock() async throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".mov")
+        defer { try? FileManager.default.removeItem(at: url) }
+        try await MovieIntegrityTests.write(nil, frames: [0, 2000], end: 4000, to: url)
+        let file = ScopedFile(url)
+        let end = CMTime(value: 5_999, timescale: 90_000)
+        #expect(MoviePlayback(file: file, duration: end.seconds, nativeEnd: end) == nil)
+        #expect(MoviePlayback(file: file, duration: 0.2, format: .spatial, nativeEnd: end) == nil)
+        var ticks = [CMTime]()
+        let candidate = MoviePlayback(file: file, duration: end.seconds, format: .spatial,
+                                      nativeEnd: end, issueSeek: { _, t in ticks.append(t); return true })
+        let movie = try #require(candidate)
+        defer { movie.close() }
+        #expect(movie.player.currentItem?.forwardPlaybackEndTime == end)
+        #expect(movie.player.isMuted)
+        movie.cue(.invalid)
+        movie.cue(end)
+        movie.seek(0.001)
+        #expect(movie.target == nil)
+        for tick in [1, 2, 1_001, 5_998] {
+            let pts = CMTime(value: Int64(tick), timescale: 90_000)
+            movie.cue(pts)
+            #expect(movie.nativePosition == pts)
+            try await wait { movie.target == nil }
+            #expect(ticks.last?.value == pts.value && ticks.last?.timescale == 90_000)
+        }
+        #expect(movie.issuedSeeks == 4)
+        movie.close()
+        #expect(movie.nativePosition == nil && movie.player.currentItem == nil)
+    }
+
+    @available(macOS 26, *)
+    @Test(.enabled(if: VTIsStereoMVHEVCEncodeSupported() && VTIsStereoMVHEVCDecodeSupported(),
+                   "Requires stereo MV-HEVC encoding and decoding"))
+    func previewIsMutedAndReturnsToTheSamePairOnImmediateInterruption() async throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".mov")
+        defer { try? FileManager.default.removeItem(at: url) }
+        try await ExternalStereoMovieTests.writeFixture(to: url)
+        let file = ScopedFile(url)
+        let clip = try await ExternalStereoMovie.open(file)
+        let cancelled = NativeClipPreview(clip, start: 2)
+        cancelled.stop()
+        try await cancelled.prepare()
+        #expect(cancelled.movie == nil)
+        for i in [3, 1, 4, 0] {
+            let preview = NativeClipPreview(clip, start: i)
+            try await preview.prepare()
+            let movie = try #require(preview.movie)
+            #expect(movie.playing && movie.player.isMuted && movie.file === file)
+            #expect(movie.nativePosition == clip.timestamps[i])
+            preview.stop()
+            preview.stop()
+            #expect(preview.stopped && preview.index == i)
+            #expect(movie.player.currentItem == nil && preview.movie == nil)
+        }
+        let playing = NativeClipPreview(clip, start: 1)
+        try await playing.prepare()
+        try await wait { playing.observePosition(); return playing.stopped }
+        #expect(playing.index == 4 && playing.message == nil && playing.movie == nil)
+        try Data([0]).write(to: url, options: .atomic)
+        let replaced = NativeClipPreview(clip, start: 0)
+        await #expect(throws: ExternalStereoMovie.Problem.changed) { try await replaced.prepare() }
+        #expect(replaced.movie == nil)
+    }
+
     @Test func laterUnclassifiedMoviesHoldEarlierPublicationUntilTheyResolve() {
         let pending = TakeOpenings()
         let a = StudioFiles(), b = StudioFiles(), c = StudioFiles()
