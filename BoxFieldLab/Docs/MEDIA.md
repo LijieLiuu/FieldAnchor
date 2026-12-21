@@ -25,6 +25,23 @@ If the destination refuses a completed export, **Save Again** offers the same by
 
 An object-tracking take contains no passthrough video, microphone input, device anchor UUIDs or absolute translation. The first captured position becomes the translation origin. Orientations retain their axes. Motion, timing, dimensions and orientation may still be sensitive. A spatial HEIC omits the take and event log. **A frozen movie pair can still show people, places and private information in the source pixels.** Export does not upload a file, although a selected file provider may sync it. When sharing derivatives of the [optical motion examples](MOTION.md), keep their separate `SOURCE.txt` alongside the export.
 
+### Local file access and packaging
+
+[MovieStamp](../Core/Rendering/MoviePlayback.swift) records size, modification date and a file number when available. Reopening the same selection compares the current stamp to this in-memory copy to catch many changes between indexing and playback or export. A matching stamp cannot prove content equality. FieldAnchor reads user-selected Files URLs during the lifetime of their grant. It also checks the bundled calibration clip. The Mac volume exporter sets a fixed modification date for its staging files. These checks do not send file access metadata to a service.
+
+The [privacy manifest](../Resources/PrivacyInfo.xcprivacy) lists the timestamp reasons for files in the app container (`C617.1`) and files a user explicitly selects (`3B52.1`). See Apple's [required-reason list](https://developer.apple.com/documentation/bundleresources/app-privacy-configuration/nsprivacyaccessedapitypes/nsprivacyaccessedapitypereasons) and [packaging instructions](https://developer.apple.com/documentation/bundleresources/adding-a-privacy-manifest-to-your-app-or-third-party-sdk). This project processes its recordings locally. It includes no analytics service or cross-app advertising tracker. The term *tracking* in the pose UI concerns the physical object. World sensing has a separate purpose string and permission flow.
+
+The [bundle checker](../../Tools/check-bundle.py) inspects the app's actual resources, privacy manifest and executable. For the visionOS target it also checks the reference objects, particle asset, world sensing purpose, multiple-window setting and both calibration files. For a packaged Mac build use `--with-lab` to require a particular movie. With the published movie, both builds must include the exact saved HEIC. A different encode must omit that shortcut. This does not test signing, entitlements, hardware permission dialogs or App Store review.
+
+```sh
+# Supply the .app built by the Xcode target
+python3 Tools/check-bundle.py "$VISION_APP"
+
+# Supply the .app from the desktop build that included the lab
+python3 Tools/check-bundle.py "$MAC_APP" --with-lab BoxFieldLab/Docs/Media/Solar-Lunar.mov
+codesign --verify --deep --strict "$MAC_APP"
+```
+
 ## One take, two clocks
 
 [SpatialTake.swift](../Core/Tracking/SpatialTake.swift) defines and validates the schema. Positions use meters in a right-handed XYZ frame with Y up. Orientations use XYZW quaternions. A take stores [one reference center and extent](REFERENCE_GEOMETRY.md) in object coordinates. A replay places the relative origin at (0, 1.32, −1.2) meters in the studio before optional immersive fitting.

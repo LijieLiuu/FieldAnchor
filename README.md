@@ -44,7 +44,7 @@ Use a Mac with Xcode 26 or newer selected, including Swift 6 and the macOS SDK. 
 swift run -c release FieldAnchor
 ```
 
-For a double-clickable, locally signed Mac build, run `bash Tools/desktop.sh`. It creates `.local/FieldAnchor.app`, or you can pass a new destination ending in `.app`. The script refuses to overwrite an existing app.
+For a double-clickable, locally signed Mac build, run `bash Tools/desktop.sh`. It creates `.local/FieldAnchor.app`, or you can pass a new destination ending in `.app`. The script refuses to overwrite an existing app. Use [the bundle check](BoxFieldLab/Docs/MEDIA.md#local-file-access-and-packaging) to verify the shipped media, platform resources and privacy manifest.
 
 On visionOS, open [BoxFieldLab.xcodeproj](BoxFieldLab.xcodeproj) in Xcode. Choose the **BoxFieldLab** scheme and an Apple Vision Pro simulator or a paired device. Install the visionOS SDK first. The target supports visionOS 2 and later. Select your signing team and a unique bundle identifier for a device build. The simulator supports Replay, Manual and the mixed immersive scene. Only a physical headset with a matching reference object can validate live tracking.
 

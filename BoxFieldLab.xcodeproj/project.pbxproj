@@ -52,6 +52,7 @@
 		A1000001000000000000000B /* TransformMath.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000001000000000000000B /* TransformMath.swift */; };
 		A1000001000000000000000C /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = A2000001000000000000000C /* Assets.xcassets */; };
 		A1000001000000000000000D /* ReferenceObjects in Resources */ = {isa = PBXBuildFile; fileRef = A2000001000000000000000D /* ReferenceObjects */; };
+		F12E1CA3507C981104309182 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = F104F5B6C15F26876011960B /* PrivacyInfo.xcprivacy */; };
 		A1000001000000000000000E /* EffectAssets in Resources */ = {isa = PBXBuildFile; fileRef = A2000001000000000000000F /* EffectAssets */; };
 		3F7314E231DA4517AAC09D8C /* Solar-Lunar.mov in Resources */ = {isa = PBXBuildFile; fileRef = 22D37A031CAB4C3B80283DE5 /* Solar-Lunar.mov */; };
 		4D996B0524B82E361170FEE1 /* Solar-Lunar-121.heic in Resources */ = {isa = PBXBuildFile; fileRef = 30802D9B5FF6030B7100938C /* Solar-Lunar-121.heic */; };
@@ -103,6 +104,7 @@
 		A2000001000000000000000B /* TransformMath.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TransformMath.swift; sourceTree = "<group>"; };
 		A2000001000000000000000C /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		A2000001000000000000000D /* ReferenceObjects */ = {isa = PBXFileReference; lastKnownFileType = folder; path = ReferenceObjects; sourceTree = "<group>"; };
+		F104F5B6C15F26876011960B /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		A2000001000000000000000E /* BoxFieldLab.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = BoxFieldLab.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		A2000001000000000000000F /* EffectAssets */ = {isa = PBXFileReference; lastKnownFileType = folder; path = EffectAssets; sourceTree = "<group>"; };
 		A20000010000000000000010 /* README.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = README.md; sourceTree = "<group>"; };
@@ -228,6 +230,7 @@
 			isa = PBXGroup;
 			children = (
 				A2000001000000000000000D /* ReferenceObjects */,
+				F104F5B6C15F26876011960B /* PrivacyInfo.xcprivacy */,
 				A2000001000000000000000F /* EffectAssets */,
 			);
 			path = Resources;
@@ -313,6 +316,7 @@
 			files = (
 				A1000001000000000000000C /* Assets.xcassets in Resources */,
 				A1000001000000000000000D /* ReferenceObjects in Resources */,
+				F12E1CA3507C981104309182 /* PrivacyInfo.xcprivacy in Resources */,
 				A1000001000000000000000E /* EffectAssets in Resources */,
 				3F7314E231DA4517AAC09D8C /* Solar-Lunar.mov in Resources */,
 				4D996B0524B82E361170FEE1 /* Solar-Lunar-121.heic in Resources */,
