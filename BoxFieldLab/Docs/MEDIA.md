@@ -31,7 +31,7 @@ An object-tracking take contains no passthrough video, microphone input, device 
 
 The [privacy manifest](../Resources/PrivacyInfo.xcprivacy) lists the timestamp reasons for files in the app container (`C617.1`) and files a user explicitly selects (`3B52.1`). See Apple's [required-reason list](https://developer.apple.com/documentation/bundleresources/app-privacy-configuration/nsprivacyaccessedapitypes/nsprivacyaccessedapitypereasons) and [packaging instructions](https://developer.apple.com/documentation/bundleresources/adding-a-privacy-manifest-to-your-app-or-third-party-sdk). This project processes its recordings locally. It includes no analytics service or cross-app advertising tracker. The term *tracking* in the pose UI concerns the physical object. World sensing has a separate purpose string and permission flow.
 
-The [bundle checker](../../Tools/check-bundle.py) inspects the app's actual resources, privacy manifest and executable. For the visionOS target it also checks the reference objects, particle asset, world sensing purpose, multiple-window setting and both calibration files. For a packaged Mac build use `--with-lab` to require a particular movie. With the published movie, both builds must include the exact saved HEIC. A different encode must omit that shortcut. This does not test signing, entitlements, hardware permission dialogs or App Store review.
+The [bundle checker](../../Tools/check-bundle.py) inspects the app's actual resources, privacy manifest and executable. Both packages must contain the exact [60 Hz motion example](Media/Slide-60.mov), even without the stereo timing lab. For the visionOS target it also checks the reference objects, particle asset, world sensing purpose, multiple-window setting and both calibration files. For a packaged Mac build use `--with-lab` to require a particular movie. With the published movie, both builds must include the exact saved HEIC. A different encode must omit that shortcut. This does not test signing, entitlements, hardware permission dialogs or App Store review.
 
 ```sh
 # Supply the .app built by the Xcode target
@@ -106,6 +106,8 @@ At a playhead of **1.623456 s**, frame 49 starts at **1.600000 s**. The poses ar
 
 ### Two times in one view
 
+Open [Slide-60.mov](Media/Slide-60.mov) at 2.116667 s and choose **Frame timing → Inputs**. The general inspector shows three lengths. The bundled **Motion inputs** example (⌘8 on Mac) uses the same file and shows signed displacements on its single axis. Compare the two positions before and at report delivery. [Interpret the calculation, limits and measurements](POSE_TIMING.md).
+
 On macOS 26 or visionOS 26, choose **Frame timing** for an authored H.264 movie or a spatial movie on a base-view decoder. With full stereo decoding, choose **Timing** beside **Inspect stereo frame**. Both routes compare the active picture with the next one in presentation order. This is one view at two times. Only **Inspect stereo frame** requests the two tagged views at the same time.
 
 ![Frame 49 of Hidden stop beside amplified changes to frame 50, with a model estimate of 7.0 mm since frame start](Images/FrameTiming.png)
@@ -115,6 +117,8 @@ Open the Hidden stop movie at 1.623456 s. Frame 49 is 23.456 ms old, while frame
 **Changes** shows the absolute channel differences between the two decoded sRGB pictures, amplified 16 times and clipped for display. **Peak** is the largest difference before amplification, on a 0–255 scale. Compression and the Standard movie’s annotations can contribute. A brighter patch need not mean faster motion. The estimates below come from the reconstructed poses. If either pose is unavailable the sheet shows a dash. The last picture has no successor, even when the take contains a later pose.
 
 The [single-view reader](../Core/Rendering/MovieFrame.swift) validates the original file stamp on both sides of a read. It checks the embedded take and profile, then uses a bounded AVAssetReader range and exact rational presentation timestamps for one or two pictures. An untagged MV-HEVC picture has no verified eye identity. The [timing sheet](../App/StereoFrameTimingView.swift) keeps the pictures fixed and computes a change map only on request. [Small fixtures](../../Tests/FieldAnchorTests/AuthoredPictureTests.swift) compare decoded RGBA bytes to sequential reads through a one-tick tail. [Pose tests](../../Tests/FieldAnchorTests/AuthoredIntervalTests.swift) exercise both sides of each rounded edge, loss, filter labels and window changes.
+
+For a decoder regression, keep the original movie and hash it. [Repeated H.264 exports](ENCODE_REPEATABILITY.md) can change the decoded pixels and sync positions even with identical writer inputs.
 
 The [frame request study](FRAME_REQUESTS.md) compares three generator policies and checks the indexed reader against every image in four movies. Rounding a frame start to the nearest microsecond was enough to select the previous image on 310 of 930 requests.
 

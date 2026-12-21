@@ -31,10 +31,11 @@ li p{font-size:.94rem;margin:.3em .35rem .55rem}
 button{font:600 1.04rem/1.25 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;display:flex;gap:.7rem;align-items:baseline;width:100%;text-align:left;cursor:pointer;padding:.7rem .35rem;min-height:44px;border:0;background:none;color:var(--ink)}
 li:has([aria-current]){border-color:var(--accent);background:linear-gradient(#11262d,transparent)}
 [aria-current]{color:var(--accent)}
-#problem,#missing-clip{color:var(--gold)}
-#open-challenge[hidden]{display:none}
-#open-challenge{width:fit-content;padding:.6rem 0;color:var(--gold);align-items:center;font-size:.98rem}
-#open-challenge:hover{color:white}
+#problem,.missing{color:var(--gold)}
+.extras{display:flex;flex-wrap:wrap;column-gap:1.6rem}
+.extras button[hidden]{display:none}
+.extras button{width:fit-content;padding:.6rem 0;color:var(--gold);align-items:center;font-size:.98rem}
+.extras button:hover{color:white}
 dialog{width:min(94vw,1160px,calc(165vh - 520px));min-width:min(94vw,480px);max-width:94vw;max-height:94vh;background:var(--sheet);color:var(--ink);border:1px solid #36536a;border-radius:18px;padding:clamp(.85rem,2vw,1.5rem);overscroll-behavior:contain}
 dialog::backdrop{background:#02070fde}
 dialog form{display:flex;align-items:center;justify-content:space-between;gap:.75rem;padding-bottom:.7rem}
@@ -54,7 +55,7 @@ dialog details p{margin-top:0}
 #controls button:disabled{color:var(--quiet);opacity:.58;cursor:default}
 #controls button:hover:enabled{background:#1c3648;color:white}
 @media(max-width:510px){#controls:not([hidden]){display:grid;grid-template-columns:repeat(2,1fr)}#controls button{justify-content:center}}
-@media print{#controls:not([hidden]),#open-challenge,dialog{display:none}}
+@media print{#controls:not([hidden]),.extras,dialog{display:none}}
 @media(max-width:850px),(max-height:545px){main{display:block;padding-top:1rem}#stage{position:relative;top:auto;margin-bottom:2rem}header span{margin:0}#stage nav{font-size:1rem}li p{font-size:1rem}}
 @media(max-width:520px){header{padding:.85rem 0;gap:.35rem .6rem}header span{width:100%}#now{gap:.55rem}#now span{width:100%}}
 @media print{body{background:white;color:#111}#stage,button time{position:static}video,#stage nav,svg{display:none}header,main{display:block;width:100%}li{break-inside:avoid}button,p,time,header span,[aria-current],#now span{color:#111}}
@@ -68,19 +69,23 @@ dialog details p{margin-top:0}
     <video id="film" src="FieldAnchor-Studio.webm" controls playsinline preload="auto" aria-label="FieldAnchor demonstration with on-screen explanations" aria-describedby="description"></video>
     <p id="problem" hidden>Video unavailable. Keep this page beside FieldAnchor-Studio.webm and use a browser that supports VP9 playback. The transcript below covers every scene.</p>
     <h2 id="now"><span>0:00</span>Which picture belongs here?</h2>
-    <div id="controls" role="group" aria-label="Scene controls" hidden>
+    <div id="controls" role="group" aria-label="Scene controls" aria-controls="film" hidden>
       <button id="previous" type="button">Previous</button>
       <button id="replay" type="button">Replay scene</button>
       <button id="hold" type="button">Hold final frame</button>
       <button id="next" type="button">Next</button>
     </div>
     <p id="description">The flat film combines a Mac demonstration, simulated faults, offline measurements and visionOS Simulator footage. The accompanying MOV is a separate stereo test clip.</p>
-    <button id="open-challenge" type="button" aria-haspopup="dialog" hidden>Frame 49 or 50? &nbsp;·&nbsp; 24 s close-up</button>
+    <div class="extras" role="group" aria-label="Short demonstrations">
+      <button id="open-challenge" type="button" aria-haspopup="dialog" hidden>Frame 49 or 50? &nbsp;·&nbsp; 24 s</button>
+      <button id="open-motion" type="button" aria-haspopup="dialog" hidden>Can one report undo a forecast? &nbsp;·&nbsp; 48 s</button>
+    </div>
     <nav aria-label="Local files">
       <a href="FieldAnchor-Studio.webm" download>Film</a>
       <a href="Solar-Lunar.mov" download>Stereo test clip</a>
       <a href="Solar-Lunar-121.heic" download>Pair 121</a>
       <a href="Solar-Lunar-121-Max.heic" download>Max detail</a>
+      <a href="Slide-60.mov" download>Motion example</a>
     </nav>
   </section>
   <section aria-labelledby="heading">
@@ -92,7 +97,7 @@ dialog details p{margin-top:0}
       <li><button type="button" data-seconds="12"><time datetime="PT12S">0:12</time>Two offsets</button><p>The chart measures a different offset. Pair 121 starts 500 ms after its own slot on a uniform 30 Hz grid. The timing view compares the same eye at two different times.</p></li>
       <li><button type="button" data-seconds="18"><time datetime="PT18S">0:18</time>Read the time from the pixels</button><p>The Mac inspector reads the two bright pin positions without receiving a timestamp, index or eye tag. Pair 121 is unique. In the other picture, the pins fit both pair 66 and pair 136.</p></li>
       <li><button type="button" data-seconds="23"><time datetime="PT23S">0:23</time>A second clue</button><p>The left-eye crops are 2⅔ seconds apart. The four compass rays repeat every 90°. Near the lunar pin the direction estimate shifts by 29.84°, enough to separate the two candidates.</p></li>
-      <li><button type="button" data-seconds="30"><time datetime="PT30S">0:30</time>Put the time to the test</button><p>The rays select 136. Each picture fits its own file timestamp. The fixed-rate lookup still selects a picture 375 ms late. All 15 deliberate picture or eye substitutions were flagged, but three pictures between expected times produced wrong identifications.</p></li>
+      <li><button type="button" data-seconds="30"><time datetime="PT30S">0:30</time>Put the time to the test</button><p>The rays select 136. Each picture fits its own file timestamp. The fixed-rate lookup selects a picture that starts 375 ms in the future. All 15 deliberate picture or eye substitutions were flagged, but three pictures between expected times produced wrong identifications.</p></li>
       <li><button type="button" data-seconds="36"><time datetime="PT36S">0:36</time>Two eyes, one time</button><p>The Matches view reads the left and right tags of one sample. The selected patch shifts 11 pixels horizontally and zero vertically. All 240 reverse reads of this clip matched continuous decoding.</p></li>
       <li><button type="button" data-seconds="41"><time datetime="PT41S">0:41</time>Freeze pair 121</button><p>Freeze uses the original two decoded pictures. Reopening the HEIC reveals a peak channel difference of 44 out of 255 in the left eye. The visible error map amplifies differences 16 times.</p></li>
       <li><button type="button" data-seconds="46"><time datetime="PT46S">0:46</time>The price of detail</button><p>Max detail reduces that peak to 2. Left-eye RGB PSNR rises from 41.5 to 52.7 dB. The stereo photo grows from 0.43 to 1.01 MiB. Save uses the bytes reopened for review.</p></li>
@@ -101,8 +106,8 @@ dialog details p{margin-top:0}
       <li><button type="button" data-seconds="63"><time datetime="PT63S">1:03</time>Two endings to an occlusion</button><p>Both simulated boxes share the same observations. At 2.50 seconds the stopped box has 0 mm hold error and 24 mm prediction error. If it keeps moving, the errors are 150 mm and 126 mm. Gold is the hidden reference.</p></li>
       <li><button type="button" data-seconds="70"><time datetime="PT70S">1:10</time>A false turn</button><p>A 126° rotation outlier moves a phone’s center about 81 mm while its origin barely moves. Balanced rejects the jump. Center error falls to about 0.5 mm on this example.</p></li>
       <li><button type="button" data-seconds="75"><time datetime="PT75S">1:15</time>Measure at the attachment</button><p>The same error grows with distance from the pivot. Pin A is 168 mm off under Hold and about 0.5 mm off under Balanced. The pins and modeled values stay in object coordinates.</p></li>
-      <li><button type="button" data-seconds="80"><time datetime="PT80S">1:20</time>Delayed measured motion</button><p>With four samples of simulated delay on the TUM RGB-D Freiburg 1 plant trajectory, whole-replay angular RMS drops from 1.56° under Sustained to 1.18° under Adaptive.</p></li>
-      <li><button type="button" data-seconds="87"><time datetime="PT87S">1:27</time>A second measured sensor</button><p>In the offline TUM VI experiment, 44,953 paired queries use 40 ms optical and 5 ms IMU delivery delays. RMS at an 81 mm attachment is 8.330 mm for Adaptive, 3.839 mm for optical velocity and 0.782 mm with fusion. The fused peak is still 42.97 mm.</p></li>
+      <li><button type="button" data-seconds="80"><time datetime="PT80S">1:20</time>Delayed measured motion</button><p>On the TUM RGB-D Plant trajectory, Adaptive lowers whole-replay angular RMS from 1.56° to 1.18° versus Sustained. At 11.582600 s the error rises from 2.00° to 6.20°. This was the largest disadvantage for Adaptive across the simulated deliveries. The delay was four samples.</p></li>
+      <li><button type="button" data-seconds="87"><time datetime="PT87S">1:27</time>A second measured sensor</button><p>For TUM VI rooms 4–6 with clean optical input, 44,953 offline queries use simulated 40 ms optical and 5 ms IMU delays. RMS at an 81 mm attachment is 8.330 mm for Adaptive, 3.839 mm for optical velocity and 0.782 mm with fusion. The fused peak is still 42.97 mm.</p></li>
       <li><button type="button" data-seconds="95"><time datetime="PT95S">1:35</time>Break the calibration</button><p>Rotating the assumed sensor mount by 15° increases the fused RMS to 4.788 mm, worse than optical velocity. The IMU was attached to the moving body. Headset motion cannot stand in for an independent prop.</p></li>
       <li><button type="button" data-seconds="101"><time datetime="PT101S">1:41</time>Two probes in RealityKit</button><p>In the visionOS Simulator, two synthetic probes at equal radius measure 3.906 and 1.953 in normalized units. The ideal axial magnitude is twice the equatorial magnitude.</p></li>
       <li><button type="button" data-seconds="108"><time datetime="PT108S">1:48</time>Recover the controls</button><p>In another Simulator replay, closing the studio pauses playback. A control in the immersive space restores the window. Playback waits for an explicit resume.</p></li>
@@ -112,12 +117,12 @@ dialog details p{margin-top:0}
 </main>
 <dialog id="challenge" aria-labelledby="prompt">
   <form method="dialog"><h2 id="prompt">Frame 49 or 50?</h2><button autofocus>Close</button></form>
-  <video id="closeup" src="FrameTiming.webm" controls playsinline preload="metadata" aria-label="A 24-second comparison of two frames and the motion between them" aria-describedby="transcript"></video>
-  <p id="missing-clip" hidden>Keep FrameTiming.webm beside this page. You can still answer the question and read the transcript below.</p>
+  <video id="closeup" src="FrameTiming.webm" controls playsinline preload="metadata" aria-label="A 24-second comparison of two frames and the motion between them" aria-describedby="when"></video>
+  <p id="missing-clip" class="missing" hidden>Keep FrameTiming.webm beside this page. You can still answer the question and read the transcript below.</p>
   <p id="when">Which picture is active at <strong>1.623456 s</strong> on the take clock?</p>
   <div class="answers" role="group" aria-labelledby="when">
-    <button type="button" aria-pressed="false" data-frame="49">49 &nbsp; 1.600000 s</button>
-    <button type="button" aria-pressed="false" data-frame="50">50 &nbsp; 1.633333 s</button>
+    <button type="button" aria-pressed="false" data-answer="Correct. Frame 49 has been active for 23.456 ms. Its interval ends in 9.877 ms.">49 &nbsp; 1.600000 s</button>
+    <button type="button" aria-pressed="false" data-answer="Frame 50 is closer, but starts 9.877 ms in the future. Frame 49 is still active.">50 &nbsp; 1.633333 s</button>
   </div>
   <output id="verdict" aria-live="polite">Choose a frame or play the clip to see the answer.</output>
   <details><summary>Read the close-up transcript</summary>
@@ -125,13 +130,33 @@ dialog details p{margin-top:0}
     <a href="FrameTiming.webm" download>Save the close-up</a>
   </details>
 </dialog>
+<dialog id="motion" aria-labelledby="motion-title">
+  <form method="dialog"><h2 id="motion-title">Can one report undo a forecast?</h2><button autofocus>Close</button></form>
+  <video id="motion-clip" src="MotionInputs.webm" controls playsinline preload="metadata" aria-label="A 48-second demonstration of motion prediction, correction and picture timing on Mac" aria-describedby="motion-prompt"></video>
+  <p class="missing" hidden>Keep MotionInputs.webm beside this page. The question and transcript work offline without the video.</p>
+  <p id="motion-prompt">The predicted shift is <strong>+0.985 mm</strong>. A report changes the estimate by <strong>−1.024 mm</strong>. What is the net shift along X?</p>
+  <div class="answers" role="group" aria-labelledby="motion-prompt">
+    <button type="button" aria-pressed="false" data-answer="The two shifts oppose each other. Adding their lengths loses direction. Their signed sum is −0.039 mm.">+2.009 mm</button>
+    <button type="button" aria-pressed="false" data-answer="Correct. The new estimate ends up 0.039 mm behind its position at frame start.">−0.039 mm</button>
+  </div>
+  <output aria-live="polite">Choose a shift or play the clip to compare the estimates.</output>
+  <details><summary>Read the motion transcript</summary>
+    <p id="motion-transcript">Simulated box reports arrive 60 times per second. The movie shows 30 pictures per second. At steady speed one report brings the estimate from +3.396 mm to +5.000 mm. At the stop a report sampled during deceleration arrives 40 ms later and nearly cancels the prediction. Along X, +0.985 mm − 1.024 mm = −0.039 mm. The two pictures stay fixed as the pose changes. In Requests, the starts of pictures 46 and 64 are 600 ms apart. On this Mac the default thumbnail requests both returned picture 59. With zero tolerance both returned the intended pictures and matched a continuous decode. In the TUM RGB-D Plant example, a four-sample simulated delay leaves three reports inside picture 344. At 11.462500 s, the reconstructed center has moved 100.74 mm since frame start. Prediction alone accounts for a movement of 0.03 mm. The difference between the estimates one microsecond apart across the last arrival is 88.56 mm. This comparison measures changes in estimates. It cannot tell us physical velocity.</p>
+    <p>Use Demo → Motion Inputs in the Mac app built by Tools/desktop.sh on macOS 26+ or ? → Motion inputs on visionOS 26+ to see the signed change along X and try Requests. Opening Slide-60.mov directly replaces the current replay. At 2.116667 s, Frame timing → Inputs then shows a 3D distance of 0.04 mm. Plant uses adapted optical trajectories from Sturm et al., TUM RGB-D, IROS 2012, CC BY 4.0.</p>
+    <a href="MotionInputs.webm" download>Save the motion demonstration</a>
+  </details>
+</dialog>
 <script>
 const film=document.getElementById('film'), items=Array.from(document.querySelectorAll('button[data-seconds]')), now=document.querySelector('#now');
 const controls=document.getElementById('controls'), previous=document.getElementById('previous'), next=document.getElementById('next');
 const description=document.getElementById('description');
+// The edit starts with one cover picture. WebM stores its end at
+// 33 ms. Comparing with 1/30 would mislabel every first scene packet.
+const starts=items.map((b,i)=>i ? (Number(b.dataset.seconds)*1000+33)/1000 : 0);
 let active;
 function update(){
-  const index=items.findLastIndex(b=>Number(b.dataset.seconds)<=Math.max(0,film.currentTime-1/30));
+  const time=film.currentTime;
+  const index=starts.findLastIndex(start=>start<=time);
   if(index===active||index<0)return;
   if(active!==undefined)items[active].removeAttribute('aria-current');
   active=index;
@@ -153,12 +178,22 @@ function jump(index){
   film.play().catch(()=>{});
 }
 items.forEach((b,i)=>b.addEventListener('click',()=>jump(i)));
-previous.addEventListener('click',()=>jump(active-1));
-next.addEventListener('click',()=>jump(active+1));
-document.getElementById('replay').addEventListener('click',()=>jump(active));
-document.getElementById('hold').addEventListener('click',()=>{
-  if(film.error||!Number.isFinite(film.duration))return;
+// A click can arrive after a cut and before the next cue or clock event.
+function relativeJump(offset){
+  update();
+  jump(active+offset);
+}
+previous.addEventListener('click',()=>relativeJump(-1));
+next.addEventListener('click',()=>relativeJump(1));
+document.getElementById('replay').addEventListener('click',()=>relativeJump(0));
+const hold=document.getElementById('hold');
+function hasEnd(){
+  return Number.isFinite(film.duration)&&film.duration>starts.at(-1);
+}
+hold.addEventListener('click',()=>{
+  if(film.error||!hasEnd())return;
   film.pause();
+  update();
   // At 30 fps with one cover frame, the last frame begins on the next
   // chapter's nominal whole-second mark. Seek to its midpoint.
   const after=items[active+1];
@@ -166,38 +201,65 @@ document.getElementById('hold').addEventListener('click',()=>{
   update();
 });
 function failed(){document.getElementById('problem').hidden=false;controls.hidden=true}
-function ready(){if(!film.error)controls.hidden=false}
-film.addEventListener('loadedmetadata',ready);
-if(film.readyState>=1)ready();
-film.addEventListener('timeupdate',update);
-film.addEventListener('seeked',update);
+let chaptersInstalled=false;
+function ready(){
+  if(film.error||film.readyState<1)return;
+  controls.hidden=false;
+  // WebKit may report a zero duration at loadedmetadata, followed by
+  // the actual end on durationchange. Never install a backwards final cue.
+  hold.disabled=!hasEnd();
+  if(hold.disabled||chaptersInstalled)return;
+  // Ask the media engine to wake us at chapter changes. Keep ordinary
+  // clock events for browsers without cues and for late or skipped cues.
+  if(typeof VTTCue!=='function'||typeof film.addTextTrack!=='function')return;
+  chaptersInstalled=true;
+  try{
+    const track=film.addTextTrack('chapters','Scene guide','en');
+    starts.forEach((start,i)=>{
+      track.addCue(new VTTCue(start,starts[i+1]??film.duration,items[i].lastChild.textContent));
+    });
+    track.addEventListener('cuechange',update);
+    track.mode='hidden';
+  }catch{/* Playback and the scene controls also work without a text track. */}
+}
+film.addEventListener('durationchange',ready);
+film.addEventListener('loadedmetadata',ready,{once:true});
+ready();
+for(const event of ['timeupdate','seeking','seeked','pause','ended'])film.addEventListener(event,update);
 film.addEventListener('error',failed);
 if(film.error)failed();
 update();
 
-const challenge=document.getElementById('challenge'), clip=document.getElementById('closeup');
-const trigger=document.getElementById('open-challenge'), verdict=document.getElementById('verdict');
-const choices=challenge.querySelectorAll('button[data-frame]'), invitation=verdict.textContent;
-function clipFailed(){document.getElementById('missing-clip').hidden=false}
-clip.addEventListener('error',clipFailed);
-if(clip.error)clipFailed();
-if(typeof challenge.showModal==='function')trigger.hidden=false;
-trigger.addEventListener('click',()=>{
-  film.pause();
-  clip.pause();
-  if(clip.readyState>=1)clip.currentTime=0;
-  challenge.querySelector('details').open=false;
-  choices.forEach(b=>b.setAttribute('aria-pressed','false'));
-  verdict.textContent=invitation;
-  challenge.showModal();
-  challenge.scrollTop=0;
-});
-challenge.addEventListener('close',()=>clip.pause());
-choices.forEach(choice=>choice.addEventListener('click',()=>{
-  choices.forEach(b=>b.setAttribute('aria-pressed',String(b===choice)));
-  verdict.textContent=choice.dataset.frame==='49'
-    ? 'Correct. Frame 49 has been active for 23.456 ms. Its interval ends in 9.877 ms.'
-    : 'Frame 50 is closer, but starts 9.877 ms in the future. Frame 49 is still active.';
-}));
+// Each question owns its own video, quiz state and transcript. The main
+// movie stays paused at the chosen scene, including when Escape dismisses.
+function wireQuestion(buttonID, dialogID) {
+  const trigger=document.getElementById(buttonID);
+  const dialog=document.getElementById(dialogID);
+  if(typeof dialog.showModal!=='function')return;
+  const clip=dialog.querySelector('video');
+  const choices=dialog.querySelectorAll('button[data-answer]');
+  const verdict=dialog.querySelector('output'), invitation=verdict.textContent;
+  function failed(){dialog.querySelector('.missing').hidden=false}
+  clip.addEventListener('error',failed);
+  if(clip.error)failed();
+  trigger.hidden=false;
+  trigger.addEventListener('click',()=>{
+    film.pause();
+    clip.pause();
+    if(clip.readyState>=1)clip.currentTime=0;
+    dialog.querySelector('details').open=false;
+    choices.forEach(b=>b.setAttribute('aria-pressed','false'));
+    verdict.textContent=invitation;
+    dialog.showModal();
+    dialog.scrollTop=0;
+  });
+  dialog.addEventListener('close',()=>clip.pause());
+  choices.forEach(choice=>choice.addEventListener('click',()=>{
+    choices.forEach(b=>b.setAttribute('aria-pressed',String(b===choice)));
+    verdict.textContent=choice.dataset.answer;
+  }));
+}
+wireQuestion('open-challenge','challenge');
+wireQuestion('open-motion','motion');
 </script>
 </html>

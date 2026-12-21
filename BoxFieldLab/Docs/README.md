@@ -115,7 +115,11 @@ An authored movie contains a replay. The player supplies presentation time and t
 | Vision Pro display and tracking | [ImmersiveTrackingView](../App/ImmersiveTrackingView.swift), [TrackingCoordinator](../Core/Tracking/TrackingCoordinator.swift) |
 | Physical depth alignment | [ReferenceOcclusion](../Core/Rendering/ReferenceOcclusion.swift), [mesh and lifecycle tests](../../Tests/FieldAnchorTests/ReferenceOcclusionTests.swift) |
 | Local probes, camera, clipping | [FieldGeometry](../Core/Rendering/FieldGeometry.swift), [StagePainter](../Core/Rendering/StagePainter.swift) |
+| Keeping translucent markers consistent during concurrent drawing | [Probe color study](PROBE_COLOR.md), [StagePainter](../Core/Rendering/StagePainter.swift), [controlled stress test](../../Tools/ProbeContention.swift) |
+| Which picture did the system return? | [Live requests](FRAME_REQUESTS.md#one-picture-for-two-requests), [independent native probe](../../Tools/SlideProof.swift) |
+| Distinguishing a new encode from a new decode | [Repeated movies](ENCODE_REPEATABILITY.md), [native reader](../../Tools/EncodedSamples.swift), [file comparison](../../Tools/writer_atoms.py) |
 | Returning a paused player to a pose | [MoviePlayback](../Core/Rendering/MoviePlayback.swift), [MovieFrameTime](../Core/Rendering/MovieFrameTime.swift), [pause experiment](PAUSE_SELECTION.md) |
+| Why the rendered pose changed | [Pose timing and motion experiments](POSE_TIMING.md), [accepted observations](../App/PoseTimeline.swift), [frozen checkpoints](../Core/Tracking/Replay.swift), [picture intervals](../Core/Rendering/AuthoredInterval.swift) |
 | Comparing consecutive pictures from an authored movie | [Frame timing](../App/StereoFrameTimingView.swift), [reader checks](../../Tests/FieldAnchorTests/AuthoredPictureTests.swift), [interpretation](MEDIA.md#two-times-in-one-view) |
 | Simultaneous movie reads | [Scheduling study](READER_LOAD.md), [admission tests](../../Tests/FieldAnchorTests/MovieReaderPoolTests.swift), [burst tool](../../Tools/reader-burst.sh) |
 | Original movie and still inspection | [MovieFrame](../Core/Rendering/MovieFrame.swift), [StereoInspection](../Core/Rendering/StereoInspection.swift), [StereoView](../App/StereoView.swift) |

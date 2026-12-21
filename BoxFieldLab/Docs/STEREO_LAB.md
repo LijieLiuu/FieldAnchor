@@ -1,6 +1,6 @@
 # Which picture belongs at this time?
 
-[Solar & Lunar](Media/Solar-Lunar.mov) has 240 pictures per eye in exactly eight seconds. At 4.500 s, a 30 fps lookup selects a picture **375 ms too late**. You can see why, freeze the correct pair and measure what a second encode changes. A [separate test](#find-a-single-bad-pair-in-a-saved-take) breaks stereo alignment for one frame in an otherwise ordinary export.
+[Solar & Lunar](Media/Solar-Lunar.mov) has 240 pictures per eye in exactly eight seconds. At 4.500 s, a 30 fps lookup selects a picture that starts **375 ms later**. You can see why, freeze the correct pair and measure what a second encode changes. A [separate test](#find-a-single-bad-pair-in-a-saved-take) breaks stereo alignment for one frame in an otherwise ordinary export.
 
 | Input | Clock | What the app can tell you |
 |---|---|---|

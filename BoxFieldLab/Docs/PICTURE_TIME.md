@@ -1,6 +1,6 @@
 # Can the picture identify its own time?
 
-At **4.500 s**, a fixed-rate lookup chooses a picture **375 ms late**. The file still has the correct time for each picture. Can either picture identify its time independently?
+At **4.500 s**, a fixed-rate lookup chooses a picture that starts **375 ms later**. The file still has the correct time for each picture. Can either picture identify its time independently?
 
 [The movie](Media/Solar-Lunar.mov) · [Read the detector](../Core/Rendering/StereoDialClock.swift) · [Experiment table](Measurements/picture-time.csv) · [Run it again](#reproduce)
 

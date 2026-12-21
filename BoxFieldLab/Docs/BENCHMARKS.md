@@ -1,6 +1,6 @@
 # Experiments and tradeoffs
 
-[Quick start](../../README.md) · [Release comparison](REVIEW.md) · [Estimator](README.md) · [Rotation after gaps](ROTATION_RETURNS.md) · [Media](MEDIA.md) · [Device protocol](HARDWARE_VALIDATION_CHECKLIST.md)
+[Quick start](../../README.md) · [Release comparison](REVIEW.md) · [Estimator](README.md) · [Rotation after gaps](ROTATION_RETURNS.md) · [Media](MEDIA.md) · [Repeat encodes](ENCODE_REPEATABILITY.md) · [Device protocol](HARDWARE_VALIDATION_CHECKLIST.md)
 
 A useful estimator should reduce jitter while preserving registration as reports arrive late. It also needs to fail predictably. On a synthetic moving target, stale input was often the largest source of error. During a long occlusion the biggest uncertainty was whether the target had stopped. Try **⌘2** and **⌘1** to see both cases.
 
@@ -151,6 +151,10 @@ The last variant required speed ≤0.55 m/s and a step ≤min(0.20 m, 2.5 m/s ×
 
 The newer [Adaptive experiment](MOTION.md) measured **0.945°** and **1.060°** respectively at the same cadence and delay. Use [the recorded conditions](Measurements/adaptive-mocap.csv) to check worst cases, leverage and sparse updates. [Sensor fusion](FUSION_RESULTS.md) uses a different dataset and a body IMU. Comparing RMS directly between those studies would mix a new sensor with a change of reference, motion and delay.
 
+## How much of a shift came from input?
+
+[Pose and frame experiments](POSE_TIMING.md) test the counterfactual directly. What would the same predictor do at the same cursor if no more observations had arrived since frame start? The chronological replay and checkpoint reader matched at 123,444 sampled ticks. On six optical trajectories under Adaptive rotation, 204 of the 4,798 end-of-picture comparisons with both displacements ≥1 mm had a negative dot product. In 44 cases the net shift was shorter than both contributions. [Signed evidence for a single correction](Measurements/motion-inputs.csv) uses separate, controlled synthetic motion. Neither experiment is a registration benchmark against physical ground truth.
+
 ## What should occlude the field?
 
 An axis-aligned box in object space is inexpensive but hides pixels outside the actual silhouette. [ReferenceStudy.swift](../../Tools/ReferenceStudy.swift) projects the three shipped meshes and two box sizes into 50 pinhole views per object. Cameras lie on a Fibonacci sphere at three times the longest side, aimed at the bounding center. The rasterizer uses two-sided triangles, inverse depth interpolation, one sample per pixel, 1,024 × 1,024 images and a focal length of 2,252.8 px. The [pooled results](Measurements/reference.csv) count excess as a share of box pixels and misses as a share of mesh pixels. Depth is mean absolute axial error at shared pixels in mm.
@@ -178,6 +182,10 @@ The filter costs more per observation. Median time over twelve batches of 10,000
 | Each version's defaults | 4.794 | 0.664 |
 
 [Core Graphics preview](Measurements/preview.csv) alternates direct and cached drawing with a fixed camera. All 480 direct and cached bitmap pairs matched byte for byte. These were 240 Device RGB window pairs and 240 sRGB eye pairs, all with diagnostic overlays. At 1632 × 1032 the median fell from **14.85 to 5.71 ms** and P95 from 15.45 to 6.41 ms. At 1280 × 720 the left and right medians fell from 9.19 and 8.95 to 4.06 and 3.94 ms. Camera changes invalidate the cache. Wall time includes the context flush. A synthetic workload dominated by concurrent ellipse fills exposed color contamination in 399 of 7,800 images. Synchronizing path and particle drawing brought this to zero in the repeated check. In full frames the issue was intermittent (2 of 7,200 pairs across 100 earlier cold launches). The lock only coordinates FieldAnchor draws.
+
+### Does a faded label have the same color under load?
+
+[Probe color under contention](PROBE_COLOR.md) isolates a small change at the edge of a disappearing field. A separate context drawing dots or strokes could change the ink inside a single letter. The study includes a negative control, the added drawing cost, a pixel map and the serial comparison after the fix. A camera sweep alone missed it.
 
 ### Responsiveness during edits
 

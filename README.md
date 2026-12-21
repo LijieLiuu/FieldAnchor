@@ -2,7 +2,7 @@
 
 FieldAnchor attaches an ideal dipole field to a tracked object. Use the same motion on Mac and visionOS to ask two questions. **Where should the attachment be now? Which stereo picture actually belongs there?** The app pairs an ARKit and RealityKit tracking scene with a SwiftUI replay editor, an AVFoundation media pipeline and a stereo inspector.
 
-[Watch the two-minute showcase](BoxFieldLab/Docs/Media/FieldAnchor-Studio.webm) · [Frame 49 or 50? (24 s)](BoxFieldLab/Docs/Media/FrameTiming.webm) · [Scene guide and live demo](BoxFieldLab/Docs/SHOWCASE.md) · [Engineering review](BoxFieldLab/Docs/REVIEW.md)
+[Watch the two-minute showcase](BoxFieldLab/Docs/Media/FieldAnchor-Studio.webm) · [Frame 49 or 50? (24 s)](BoxFieldLab/Docs/Media/FrameTiming.webm) · [One report changes the prediction (48 s)](BoxFieldLab/Docs/Media/MotionInputs.webm) · [Scene guide and live demo](BoxFieldLab/Docs/SHOWCASE.md) · [Engineering review](BoxFieldLab/Docs/REVIEW.md)
 
 ![Two decoded pictures and their times in the FieldAnchor inspector](BoxFieldLab/Docs/Images/Timing.png)
 
@@ -10,7 +10,7 @@ FieldAnchor attaches an ideal dipole field to a tracked object. Use the same mot
 
 ### Start with the timing demo
 
-For the offline film, open [Watch.html](BoxFieldLab/Docs/Media/Watch.html) from a local checkout. Choose any of 20 scenes, use **Hold final frame** to read a result, or try **Frame 49 or 50?** to make your own selection before viewing the answer. GitHub displays the source of the HTML page.
+For the offline film, open [Watch.html](BoxFieldLab/Docs/Media/Watch.html) from a local checkout. Choose any of 20 scenes, use **Hold final frame** to read a result, or try either short question before watching its answer. GitHub displays the source of the HTML page.
 
 - **Mac, macOS 26+.** From the repository root run `swift run -c release FieldAnchor`, then **Open** [Solar-Lunar.mov](BoxFieldLab/Docs/Media/Solar-Lunar.mov) from `BoxFieldLab/Docs/Media`. Choose **Timing → Peak**. When the inspector says **2D only**, choose **Peak** directly. No encoder or sample download is needed.
 - **visionOS 26+.** Run the Xcode target. To see playback alongside the inspector, choose **? → Open another window** first, where available. Then choose **? → Solar & Lunar** in one window. The built-in movie opens at its peak offset.
@@ -29,6 +29,14 @@ lab=$(mktemp -d)
 bash Tools/desktop.sh --with-lab BoxFieldLab/Docs/Media/Solar-Lunar.mov "$lab/FieldAnchor.app"
 open "$lab/FieldAnchor.app"
 ```
+
+### Can a single report undo a forecast?
+
+Choose **Demo → Motion Inputs** (⌘8) in a Mac bundle from `Tools/desktop.sh` or **? → Motion inputs** on visionOS. The example needs macOS 26 or visionOS 26 and works with a 2D decoder. Try **Stop → 1 µs before → At event**. Picture 64 stays fixed. One simulated report turns a **+0.985 mm** prediction into a **−0.039 mm** net shift along X. Compare that with **Cruise**, where the report adds to the prediction. [Reproduce the experiment or inspect the original MOV](BoxFieldLab/Docs/POSE_TIMING.md).
+
+![A 60 Hz report arriving after the end of a slide almost cancels predicted motion inside picture 64](BoxFieldLab/Docs/Images/MotionInputs.png)
+
+Choose **Requests**. The starts of Cruise and Stop are **600 ms apart**. On the test Mac, default thumbnail generation returned picture **59** twice. Select **Zero tolerance** to ask for both starts precisely. The panel measures the actual replies on your system. [See the two pictures and check their pixels](BoxFieldLab/Docs/FRAME_REQUESTS.md#one-picture-for-two-requests).
 
 ### Then break the prediction
 
@@ -50,7 +58,7 @@ On visionOS, open [BoxFieldLab.xcodeproj](BoxFieldLab.xcodeproj) in Xcode. Choos
 
 ## Five built-in examples
 
-Open **?** on either platform, or use the Mac **Demo** menu. Shortcuts **⌘1–5** replace the current take, filter and pins with a paused example using the Balanced filter. Export any edits you want to keep first. The optional **⌘6** and **⌘7** inspectors preserve the take.
+Open **?** on either platform, or use the Mac **Demo** menu. Shortcuts **⌘1–5** replace the current take, filter and pins with a paused example using the Balanced filter. Export any edits you want to keep first. The saved inspectors **⌘6–8** preserve the take when included in the app bundle.
 
 | Mac | Example | Try this |
 |---|---|---|
@@ -63,6 +71,8 @@ Open **?** on either platform, or use the Mac **Demo** menu. Shortcuts **⌘1–
 ![Equal-radius probes on a plane through a synthetic field, with contours at doubling values](BoxFieldLab/Docs/Images/Probes.jpg)
 
 **Space** toggles playback. **Left** and **Right** step by event in a replay. Select the clock or use **⌘G** to go to a specific time in seconds with up to six decimal places. Drag to orbit, pinch to zoom and reset with the viewfinder. **Evaluate** runs ten synthetic scenarios across three presets. **Shared samples** compares presets at the same visible instants in the same tracking state. A hard interval hidden by one filter can drop out for all three. Check sample counts and lost time alongside RMS.
+
+**Why is this pose 103.456 ms old?** In **Delivery delay** (⌘2), go to **4.523456** with **⌘G** and choose [**Pose timing**](BoxFieldLab/Docs/POSE_TIMING.md#which-observation-is-the-renderer-using) (⌘I). The accepted position was sampled at 4.420000 s and arrived at 4.500000 s. Choose **Compare poses** to step across the next event using one camera. Closing the sheet preserves your original time.
 
 For a closer look, choose **Close-up** (the magnifying glass in a small window). The replay pauses and the camera frames this instant. Orbit or zoom independently of the overview. Switch filters to compare them with the same framing. Choose **Overview**, play or move the playhead to return. The inspection camera only affects the preview.
 
@@ -79,7 +89,7 @@ The [offline inertial study](BoxFieldLab/Docs/FUSION_RESULTS.md) adds a second m
 1. Start **Hidden stop** with **⌘1**. Choose **Export** and save a **Spatial** QuickTime movie, or choose **Standard** for annotated H.264.
 2. **Open** the exported movie. AVPlayer drives the playhead. Switch between the **Original** and the **Reconstruction**. On Mac the live player shows a 2D preview.
 3. Choose the clock (**⌘G**), enter **1.623456** and press **Go**. Frame 49 was authored at 1.600000 s. The model estimates 7.0 mm of movement in the intervening 23.456 ms.
-4. Choose **Frame timing** (or **Timing** beside **Inspect stereo frame**). Frame 50 starts in **9.877 ms**. It’s closer, but frame 49 is still active. Move the slider and watch the estimates change while the images stay fixed. **Reset** returns to the paused pose. [**Changes** reveals small pixel differences](BoxFieldLab/Docs/MEDIA.md#two-times-in-one-view).
+4. Choose **Frame timing** (or **Timing** beside **Inspect stereo frame**). Frame 50 starts in **9.877 ms**. It’s closer, but frame 49 is still active. Move the slider and watch the estimates change while the images stay fixed. **Reset** returns to the paused pose. **Inputs** attributes the whole 7.04 mm to continued prediction. [**Changes** reveals small pixel differences](BoxFieldLab/Docs/MEDIA.md#two-times-in-one-view).
 5. For the spatial export on a stereo-capable device, **Inspect stereo frame** decodes both views of the original MV-HEVC sample. **Scan movie** checks the entire timeline. **Inspect pair** returns to the selected original. **Freeze** makes a still from the selected pair. The Export panel independently renders a new still at the playhead.
 6. Use **Go to time → Use frame start → Go** to align the two times. Change the filter, then **Restore original filter**. The encoded images stay the same.
 
@@ -99,9 +109,12 @@ bash Tools/verify.sh
 bash Tools/verify.sh --stress
 bash Tools/verify.sh --turns
 bash Tools/verify.sh --adaptive
+bash Tools/verify.sh --inputs
 python3 Tools/audit-results.py
 python3 Tools/audit-picture-time.py
 python3 Tools/audit-returns.py
+python3 -BO Tools/encode-study.py
+python3 -BO Tools/reordering-study.py
 ```
 
 The Python audits check stored measurements and derived claims without a codec or headset. The [rotation study](BoxFieldLab/Docs/ROTATION_RETURNS.md) explains why a change that reduced mean angular RMS by 18.05% after a gap failed the release criteria. With the 18 original local data files, [rebuild all 15 tracking tables](BoxFieldLab/Docs/MOTION.md#rebuild-the-tracking-evidence). The [picture-time study](BoxFieldLab/Docs/PICTURE_TIME.md#reproduce) also has an independent run from generated pixels. The verification script runs release tests, renders temporary media, checks color and timing, compares the embedded take with the sidecar and decodes every available eye. Stress mode adds concurrent exports and a 60-second take with 8,192 events. The [fixed-probe demo](BoxFieldLab/Docs/MEDIA.md#what-moves-with-the-object) compares a moving pair with cells anchored to the exported grid. With a standalone Godot 4 executable in `PATH` or `GODOT_BIN` it also checks the macOS volume archive in an isolated project. Without Godot it reports that step as skipped.
@@ -113,6 +126,9 @@ To keep the generated files for inspection, run `bash Tools/demo.sh FieldAnchorS
 - [Engineering review](BoxFieldLab/Docs/REVIEW.md) traces the decisions, rejected alternatives and validation gaps back to the [plan](BoxFieldLab/Docs/ENGINEERING_PLAN.md).
 - [Architecture and estimator](BoxFieldLab/Docs/README.md) covers timing, recovery, field attachment and the source map.
 - [Media and data formats](BoxFieldLab/Docs/MEDIA.md) covers the stereo rig, screen-space checks, file limits and Godot handoff.
+- [Which picture came back?](BoxFieldLab/Docs/FRAME_REQUESTS.md#one-picture-for-two-requests) compares the live result to independent decoded pixels.
+- [Can I reproduce the same picture?](BoxFieldLab/Docs/ENCODE_REPEATABILITY.md) separates drawing, encoding, sample order and pixel identity.
+- [Why did the A change color?](BoxFieldLab/Docs/PROBE_COLOR.md) follows one intermittent rendering failure to a controlled test.
 - [Experiments and tradeoffs](BoxFieldLab/Docs/BENCHMARKS.md) includes commands, workloads and failure cases.
 - [Hardware validation](BoxFieldLab/Docs/HARDWARE_VALIDATION_CHECKLIST.md) separates the simulator and Mac evidence from headset checks.
 - [Third-party notices](BoxFieldLab/Docs/THIRD_PARTY_NOTICES.md) covers the upstream box reference license and benchmark credits.

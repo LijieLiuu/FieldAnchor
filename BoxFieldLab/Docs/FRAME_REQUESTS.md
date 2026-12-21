@@ -4,6 +4,57 @@
 
 In a FieldAnchor movie, **use the pose clock to find the index, then use the index to request the exact media time**. A thumbnail request at a rounded pose time can be a whole picture early, even when both tolerances are zero.
 
+## One picture for two requests
+
+Select **Demo → Motion Inputs** (⌘8) in the packaged Mac app on macOS 26+ or **? → Motion inputs** on visionOS 26+, then **Requests**. Opening the movie directly skips this experiment. This example uses the supplied [Slide-60.mov](Media/Slide-60.mov). Switch between **Default** and **Zero tolerance**. Each switch makes a fresh pair of asynchronous calls. Look at the clocks burned into the pictures as well as the returned times. **Back** restores the selected phase, pose cursor and difference view.
+
+| | Cruise | Stop |
+|---|---:|---:|
+| Requested picture, numbered from 1 | 46 | 64 |
+| Requested presentation start | 45/30 s | 63/30 s |
+| Later report in the [motion inspector](POSE_TIMING.md) | 1.516667 s | 2.116667 s |
+| Default result on the test Mac | 59 | 59 |
+| Returned minus requested | +433⅓ ms | −166⅔ ms |
+| Zero tolerance on both sides | 46 | 64 |
+
+![Two requests 600 ms apart returned the same thumbnail on the test Mac](Images/DefaultRequest.png)
+
+[Compare the zero-tolerance result](Images/ExactRequest.png). The two default thumbnails both depict the moment 58/30 s into this movie. The offsets above are **signed differences in movie time**. They do not measure decode speed. The requests use picture starts, which are 16.667 ms before the two report arrivals. Both starts happen to have an exact microsecond representation, so this comparison isolates tolerance.
+
+The [live experiment](../Core/Rendering/PictureRequests.swift) holds one reader slot for two consecutive requests, checks file identity before and after, and rejects off-grid replies. It uses the actual timestamps, even if the decoder chooses differently. The [view](../App/PictureRequestsView.swift) discards the previous comparison on a switch and suppresses completions after cancellation. An in-progress system call can keep its slot until it returns. No player seek is involved. Apple describes [the extra decoding that precision can require](https://developer.apple.com/documentation/avfoundation/creating-images-from-a-video-asset). Ordinary playback and the adjacent-picture inspector do not rely on a generator's default selection.
+
+### Verify the returned pixels
+
+This follow-up used one specific encoding on an M2 Pro with macOS 26.7.3. An uninterrupted reader produced [180 distinct frame digests](Measurements/slide-reference.csv). A [separate native probe](../../Tools/SlideProof.swift) requested the two pictures consecutively, before doing any conversion or hashing. For each policy we used a fresh generator per call or one shared within the pair, requested both orders and repeated each combination three times. Each pair used a new asset in one process. System caches may persist between pairs.
+
+| [Adjacent requests](Measurements/slide-adjacent.csv) | Pairs | Intended pictures | Pictures at reported time |
+|---|---:|---:|---:|
+| Default, rational starts | 12 | 0 / 24 | 24 / 24 |
+| Zero tolerance, rounded starts | 12 | 24 / 24 | 24 / 24 |
+| Zero tolerance, rational starts | 12 | 24 / 24 | 24 / 24 |
+
+Both calls in every default pair returned 116000/60000 s. We looked up each SHA-256 in the reference set independently of the returned time. The hashes cover 1280 × 720 packed sRGB RGBA8 pixels normalized by Core Image. The two paths share Apple decoding and color frameworks. This establishes agreement in that representation. It cannot establish physical color accuracy or what a viewer saw on a particular display.
+
+In a [separate shuffled pass](Measurements/slide-requests.csv) the two default requests were 42 calls apart. Across the entire movie default selection was early 89 times and late 84 times. All 180 choices matched the nearest [observed full-sync time](Measurements/slide-sync.csv). Zero tolerance with rounded times gave 60 early pictures. Rational starts hit all 180 targets. Every one of the 540 returned images matched the reference at its reported time. This extends the [earlier keyframe study](#why-index-43-can-move-by-900-ms) to the motion example. The framework does not promise to choose the nearest sync picture.
+
+### Recreate this control
+
+From the repository root on macOS 26 or later with Xcode installed, run the following commands. A second run here reproduced the four CSVs byte for byte. The `--compare-slide` option reads the new `reference.csv` and `requests.csv` from the adjacent-pair experiment. It checks the identities and exact selections while allowing different default choices. The last two scans produce the shuffled run and sync map separately. The optional `cmp` commands check whether those files also reproduce the archived observations. A difference is a reason to inspect the results.
+
+```bash
+d=$(mktemp -d)
+movie=BoxFieldLab/Docs/Media/Slide-60.mov
+xcrun swiftc -swift-version 6 -warnings-as-errors -O -parse-as-library \
+  -target "$(uname -m)-apple-macos26.0" -module-cache-path "$d/modules" \
+  Tools/SlideProof.swift -o "$d/slide-proof"
+"$d/slide-proof" "$movie" "$d/results"
+python3 -BO Tools/audit-results.py --compare-slide "$d/results"
+bash Tools/stereo-scan.sh "$movie" --frame-sync > "$d/slide-sync.csv"
+bash Tools/stereo-scan.sh "$movie" --frame-requests > "$d/slide-requests.csv"
+cmp "$d/slide-sync.csv" BoxFieldLab/Docs/Measurements/slide-sync.csv
+cmp "$d/slide-requests.csv" BoxFieldLab/Docs/Measurements/slide-requests.csv
+```
+
 ## Two small counterexamples
 
 **Frame 2.** The writer samples the pose at 33,333 µs. The second image starts at 1/30 s, or 33,333⅓ µs. A request at 33,333 µs is still inside the first media interval. A zero-tolerance generator returned the first picture on each of four test movies. For the same index, `CMTime(value: 1, timescale: 30)` returned the second picture.
@@ -20,7 +71,7 @@ Apple documents [the default generator tolerance and the cost of precision](http
 | Zero tolerances, rounded pose time | 930 | 620 | 310 | 310 | 1 / 1 |
 | Zero tolerances, rational start | 930 | 0 | 0 | 0 | 0 / 0 |
 
-Each row covers all 240 frames of Hidden stop and all 225 of Phone lift in H.264 and MV-HEVC at 1280 × 720. The 95th percentile uses nearest rank over absolute frame errors. The largest miss was a request for index 224 of the H.264 phone movie that returned 203, **700 ms early**. Default tolerances allow flexibility. The exact miss counts depend on this encoding, platform and decoder. [Re-encoding changed 197 answers without changing the total](#why-frame-43-can-move-by-900-ms).
+Each row covers all 240 frames of Hidden stop and all 225 of Phone lift in H.264 and MV-HEVC at 1280 × 720. The 95th percentile uses nearest rank over absolute frame errors. The largest miss was a request for index 224 of the H.264 phone movie that returned 203, **700 ms early**. Default tolerances allow flexibility. The exact miss counts depend on this encoding, platform and decoder. [Re-encoding changed 197 answers without changing the total](#why-index-43-can-move-by-900-ms).
 
 Why are 620 returned times different from the rounded request, but only 310 images wrong? One third of these timestamps round down, one third round up and one third are exact. Every index with remainder 1 after division by 3 returned the preceding picture. The upward-rounded times fell inside the intended interval. Comparing the returned time only with the submitted time would flag both groups. Compare it with the intended **frame start**.
 
@@ -77,9 +128,9 @@ Use the two movie folders from the rehearsal kit or make new test files. The [de
 
 For the four timing rounds, start with Hidden stop H.264, Phone lift MV-HEVC, Hidden stop MV-HEVC and Phone lift H.264. Move the first file to the end each round. Reuse the same four movies. The archived timing rows add the trial, order, take, format and input file digest. The request rows add the take and format. The Python audit checks the **archived** tables with integer arithmetic. A regenerated movie may have different bytes, sync points and performance.
 
-## Why frame 43 can move by 900 ms
+## Why index 43 can move by 900 ms
 
-Request index **43** at exactly 43/30 s with the default image generator. In two H.264 exports of the same Hidden stop take, one generator returned **56** and the other returned **29**. Their sample starts are **900 ms apart**. Both files still had 231 misses out of 240, so the totals hid the difference.
+Request zero-based index **43** (**picture 44** in the app) at exactly 43/30 s with the default image generator. In two H.264 exports of the same Hidden stop take, one generator returned **56** and the other returned **29**. Their sample starts are **900 ms apart**. Both files still had 231 misses out of 240, so the totals hid the difference.
 
 | H.264 export | Full-sync samples around 43 | Distances from 43 | Default | Zero tolerances, rational |
 |---|---|---|---|---|
@@ -89,6 +140,8 @@ Request index **43** at exactly 43/30 s with the default image generator. In two
 An [AVSampleCursor](https://developer.apple.com/documentation/avfoundation/avsamplecursor) reads the sync flags from the sample table without asking the generator for a picture. The right sync sample moved two frames, taking the midpoint from 42.5 to 43.5. Across the 240 requests, 43 results stayed put, 184 moved by two frames and 13 moved by 27. The compressed movie's identity belongs in the experiment.
 
 **Hypothesis.** On these constant-rate exports, the default result will be the nearest full-sync sample to the requested start, preferring the earlier sample at a tie. All 1,860 choices on the four original and four fresh movies fit this explanation. These are the discovery files. We [fixed the rule](https://github.com/LijieLiuu/FieldAnchor/commit/6652539) before looking at a different scene.
+
+A [separate repeat-encode experiment](ENCODE_REPEATABILITY.md#the-same-index-moved-again) captured the visible input to the H.264 writer. With identical inputs it reproduced the two choices at index 43. It also checked each compressed payload against the QuickTime sample tables.
 
 ### Try to break the prediction
 
