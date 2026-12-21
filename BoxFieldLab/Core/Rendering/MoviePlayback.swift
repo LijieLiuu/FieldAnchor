@@ -210,15 +210,24 @@ final class MoviePlayback {
         onFailure()
     }
 
-    var time: Double {
+    /// A transient missing tick cannot move a playing movie back to its
+    /// original cue. A new seek clears progress before changing timebases.
+    private func position(_ tick: CMTime) -> CMTime? {
+        tick.isNumeric && tick.epoch == 0 ? tick : progress?.position
+    }
+
+    var time: Double { time(at: nil) }
+
+    /// Only share an observation within its display update. Explicit edits
+    /// and pauses still read the player at the moment of the action.
+    func time(at observed: CMTime?) -> Double {
         if let target { return target }
         if !playing, let heldTime { return heldTime }
-        let current = player.currentTime()
+        guard let current = position(observed ?? player.currentTime()) else { return heldTime ?? 0 }
         if let heldTime, let landedAt, current == landedAt { return heldTime }
-        let position = current.isNumeric ? current : (progress?.position ?? .zero)
         let seconds = nativeEnd == nil
-            ? MovieFrameTime.replayTime(at: position, duration: duration)
-            : position.seconds
+            ? MovieFrameTime.replayTime(at: current, duration: duration)
+            : current.seconds
         return min(duration, max(heldTime ?? 0, seconds))
     }
 
@@ -254,8 +263,8 @@ final class MoviePlayback {
     }
 
     /// Teardown, natural end and system interruptions must never re-seek.
-    private func stopClock() {
-        if playing { heldTime = time }
+    private func stopClock(at observed: CMTime? = nil) {
+        if playing { heldTime = time(at: observed) }
         playing = false
         player.pause()
         if target == nil { clearProgress() }
@@ -282,10 +291,13 @@ final class MoviePlayback {
 
     /// Use the player's timeline to select the pair for inspection. This
     /// timestamp does not assert what a physical display has presented.
-    var nativePosition: CMTime? {
+    var nativePosition: CMTime? { nativePosition(at: nil) }
+
+    func nativePosition(at observed: CMTime?) -> CMTime? {
         guard nativeEnd != nil, !closed else { return nil }
         if let pending { return pending.tick }
-        return Self.forwardTick(current: player.currentTime(), landedAt: landedAt)
+        let tick = position(observed ?? player.currentTime()) ?? .invalid
+        return Self.forwardTick(current: tick, landedAt: landedAt)
     }
 
     /// On transition to rate 1, AVFoundation can restate a rational cue
@@ -359,30 +371,43 @@ final class MoviePlayback {
         }
     }
 
-    func update(loops: Bool, at now: ContinuousClock.Instant = .now) {
-        guard !closed, !failed else { return }
+    /// Read pause status first. If the player reaches the end during this
+    /// observation, checking an older tick against a newer pause could lose a loop.
+    private static func observe(_ player: AVPlayer, _ item: AVPlayerItem) -> (paused: Bool, tick: CMTime) {
+        let paused = item.status == .readyToPlay && player.timeControlStatus == .paused && player.rate == 0
+        return (paused, player.currentTime())
+    }
+
+    /// Return the same moving tick for the pose or indexed picture. A seek,
+    /// stop, loop or failure takes precedence over any sampled position.
+    @discardableResult
+    func update(loops: Bool, at now: ContinuousClock.Instant = .now,
+                observe: @MainActor (AVPlayer, AVPlayerItem) -> (paused: Bool, tick: CMTime) = MoviePlayback.observe)
+        -> CMTime? {
+        guard !closed, !failed else { return nil }
         guard let item = player.currentItem, player.status != .failed, item.status != .failed else {
             fail()
-            return
+            return nil
         }
-        if target != nil { watch(nil, at: now); return }
-        guard playing else { return }
-        let current = player.currentTime()
+        if target != nil { watch(nil, at: now); return nil }
+        guard playing else { return nil }
+        let (paused, tick) = observe(player, item)
+        let current = position(tick) ?? .invalid
         if reachedEnd(current) {
             if loops { request(Seek(position: 0, tick: .zero)) }
             else {
-                stopClock()
+                stopClock(at: current)
                 heldTime = duration
             }
-        } else if item.status == .readyToPlay,
-                  player.timeControlStatus == .paused, player.rate == 0 {
-            // AVFoundation can pause an item without reporting failure. Keep
-            // waiting during a stall or seek, but stop the display clock on a
-            // real interruption and leave resumption to the person watching.
-            stopClock()
+        } else if paused {
+            // A system pause is distinct from buffering. Leave resumption
+            // to the person watching.
+            stopClock(at: current)
         } else {
             watch(current.isNumeric ? current : nil, at: now)
+            return current
         }
+        return nil
     }
 
     func close() {

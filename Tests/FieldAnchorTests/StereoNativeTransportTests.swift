@@ -123,7 +123,11 @@ struct StereoNativeTransportTests {
             let pts = CMTime(value: Int64(tick), timescale: 90_000)
             movie.cue(pts)
             #expect(movie.nativePosition == pts)
+            let next = CMTime(value: min(5_998, pts.value + 1), timescale: 90_000)
+            #expect(movie.nativePosition(at: next) == pts)
             try await wait { movie.target == nil }
+            #expect(movie.nativePosition(at: next) == next)
+            #expect(movie.nativePosition(at: .invalid) == pts)
             #expect(ticks.last?.value == pts.value && ticks.last?.timescale == 90_000)
         }
         #expect(movie.issuedSeeks == 4)

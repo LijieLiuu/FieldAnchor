@@ -186,19 +186,19 @@ final class NativeClipPreview {
 
     func observePosition() {
         guard !stopped, let movie else { return }
-        movie.update(loops: false)
+        let observed = movie.update(loops: false)
         if movie.failed {
             message = Message("Playback stopped. You can still inspect individual frames.")
             stop()
         } else if !movie.playing {
             stop()
         } else {
-            updateIndex(movie)
+            updateIndex(movie, observed: observed)
         }
     }
 
-    private func updateIndex(_ movie: MoviePlayback) {
-        guard !movie.failed, let tick = movie.nativePosition else { return }
+    private func updateIndex(_ movie: MoviePlayback, observed: CMTime? = nil) {
+        guard !movie.failed, let tick = movie.nativePosition(at: observed) else { return }
         let next = StereoNativeTransport.sample(at: tick, times: clip.timestamps)
         if next != index { index = next }
     }

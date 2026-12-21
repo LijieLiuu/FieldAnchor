@@ -180,24 +180,97 @@ struct MovieTransportTests {
             try await waitFor {
                 movie.target == nil && player.status == .readyToPlay && player.currentItem?.status == .readyToPlay
             }
-            // Schedule a real future start to hold the media clock steady.
-            // Advance only the display's observation times to simulate a delay.
-            let tick = player.currentTime()
-            player.automaticallyWaitsToMinimizeStalling = false
+            // Starting the timebase and scheduling a new anchor are asynchronous.
+            // Feed the same observation through the stall threshold, then
+            // require a real moving AVPlayer to lift the warning.
+            let tick = MovieFrameTime.seekTime(for: 0.111111, duration: replay.duration)
+            movie.setRate(0.1)
             movie.play()
-            let host = CMClockGetTime(CMClockGetHostTimeClock()) + CMTime(value: 1, timescale: 1)
-            player.setRate(0.25, time: tick, atHostTime: host)
             let start = ContinuousClock.now
-            movie.update(loops: false, at: start)
-            movie.update(loops: false, at: start + .seconds(2))
-            #expect(movie.waitingForMedia && movie.playing && !movie.failed)
-            movie.setRate(0.5)
-            try await waitFor { player.currentTime() > tick }
-            movie.update(loops: false, at: start + .seconds(3))
+            for ms in [0, 1_499, 1_500] {
+                let sample = movie.update(loops: false, at: start + .milliseconds(ms)) { _, _ in (false, tick) }
+                #expect(sample == tick)
+                #expect(movie.time(at: sample) == 0.111111)
+                #expect(movie.time(at: .invalid) == 0.111111)
+                #expect(movie.waitingForMedia == (ms == 1_500))
+                #expect(movie.playing && !movie.failed)
+            }
+            let threshold = tick + CMTime(value: 1, timescale: 1_000)
+            try await waitFor { player.currentTime() > threshold }
+            #expect(movie.waitingForMedia)
+            let advanced = movie.update(loops: false, at: start + .seconds(3))
+            let resumed = try #require(advanced)
+            #expect(resumed > threshold)
             #expect(!movie.waitingForMedia && movie.playing && !movie.failed)
             movie.pause()
+            try await waitFor { movie.target == nil }
             movie.update(loops: false, at: start + .seconds(9))
             #expect(!movie.waitingForMedia && !movie.playing)
+        }
+    }
+
+    @available(macOS 26, *)
+    @Test func invalidTicksHoldOneSelectionUntilProgressOrANewSeek() async throws {
+        try await withMovie { url, replay in
+            let movie = try #require(MoviePlayback(file: ScopedFile(url), duration: replay.duration))
+            defer { movie.close() }
+            movie.play()
+            let start = ContinuousClock.now
+            let a = CMTime(value: 1, timescale: 10)
+            let b = CMTime(value: 2, timescale: 10)
+            movie.update(loops: false, at: start) { _, _ in (false, a) }
+            for (ms, missing) in [(100, CMTime.invalid), (800, .indefinite), (1_500, .positiveInfinity)] {
+                let tick = movie.update(loops: false, at: start + .milliseconds(ms)) { _, _ in (false, missing) }
+                #expect(tick == a && movie.time(at: tick) == 0.1)
+                #expect(movie.waitingForMedia == (ms == 1_500))
+            }
+            movie.update(loops: false, at: start + .seconds(2)) { _, _ in (false, b) }
+            #expect(!movie.waitingForMedia && movie.time(at: .invalid) == 0.2)
+            movie.update(loops: false, at: start + .seconds(3)) { _, _ in (true, .invalid) }
+            #expect(!movie.playing && movie.time == 0.2)
+
+            movie.seek(0.033333)
+            #expect(movie.time(at: b) == 0.033333)
+            try await waitFor { movie.target == nil }
+            movie.play()
+            let missing = movie.update(loops: false) { _, _ in (false, .invalid) }
+            #expect(movie.time(at: missing) == 0.033333)
+        }
+    }
+
+    @available(macOS 26, *)
+    @Test func observationAtEndWinsOverThePlayersAutomaticPause() async throws {
+        try await withMovie { url, replay in
+            let movie = try #require(MoviePlayback(file: ScopedFile(url), duration: replay.duration))
+            defer { movie.close() }
+            let end = MovieFrameTime.timestamp(replay.duration)
+            movie.play()
+            let sample = movie.update(loops: true) { _, _ in (true, end) }
+            #expect(sample == nil && movie.playing && movie.time == 0 && movie.target == 0)
+            let pending = movie.update(loops: true) { _, _ in
+                Issue.record("A pending loop must own the playhead.")
+                return (false, end)
+            }
+            #expect(pending == nil && movie.time(at: end) == 0)
+            try await waitFor { movie.target == nil }
+            let stopped = movie.update(loops: false) { _, _ in (true, end) }
+            #expect(stopped == nil && !movie.playing && movie.time == replay.duration)
+            #expect(movie.issuedSeeks == 1)
+        }
+    }
+
+    @available(macOS 26, *)
+    @Test func movingFrameAndInterruptionUseTheObservedMediaTick() async throws {
+        try await withMovie { url, replay in
+            let movie = try #require(MoviePlayback(file: ScopedFile(url), duration: replay.duration))
+            defer { movie.close() }
+            let instant = CMTime(value: 100_000_001, timescale: 1_000_000_000)
+            movie.play()
+            let moving = movie.update(loops: false) { _, _ in (false, instant) }
+            #expect(moving == instant && movie.time(at: moving) == 0.1)
+            let interrupted = movie.update(loops: true) { _, _ in (true, instant) }
+            #expect(interrupted == nil && !movie.playing && movie.time == 0.1)
+            #expect(!movie.failed && movie.issuedSeeks == 0)
         }
     }
 

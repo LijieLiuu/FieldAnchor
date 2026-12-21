@@ -880,8 +880,9 @@ final class AppModel {
     func tick(at now: Double, force: Bool = false) {
         guard !suspended else { return }
         if isReplay {
-            movie?.update(loops: transport.loops)
-            let time = movie?.time ?? transport.time(at: now)
+            let observed = movie?.update(loops: transport.loops)
+            // Failure can detach the movie synchronously during update.
+            let time = movie?.time(at: observed) ?? transport.time(at: now)
             if movie == nil && time >= replay.duration && !transport.loops && playing {
                 transport.pause(at: now)
             }
