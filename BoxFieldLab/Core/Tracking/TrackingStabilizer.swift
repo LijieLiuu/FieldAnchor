@@ -27,12 +27,14 @@ struct TrackingStabilizer: Sendable {
     // Body-local angular rate. Upright objects use only the Y component.
     private var angularVelocity = SIMD3<Float>.zero
     private var turnAgreement: Float = 0
+    private var adaptive = AdaptiveRotation()
     private static let maxAngularRate: Float = 5
     // Converting an absolute clock to relative microseconds can put an
     // exact boundary one floating-point step to either side. Resolve ties
     // within half a replay tick. Keep event ordering and identity exact.
     private static let tick = 1e-6
     private static let halfTick = tick / 2
+    private static let maxSpeed: Float = 3
     // An interval uses two rounded event times. Allow one microsecond
     // at the gate's rate plus the pose rebase/rotation round-trip error.
     private static let maxJumpSpeed: Float = 2.5
@@ -42,6 +44,7 @@ struct TrackingStabilizer: Sendable {
     private var angularResponse: Float {
         let speed = simd_length(angularVelocity)
         guard preservesTilt else { return ramp(speed, 0.15, 0.5) }
+        if parameters.turnModel == .adaptive { return adaptive.authority }
         let response = ramp(speed, 0.1, 1)
         guard parameters.turnModel == .sustained else { return response }
         return max(response, ramp(turnAgreement, 0.7, 0.9))
@@ -130,18 +133,39 @@ struct TrackingStabilizer: Sendable {
         // between reports. Explicit loss still uses the shorter deadline.
         let resetAfter = missing ? 0.25 : min(0.5, max(0.25, cadence * 2.5))
         // A learned threshold adds up to 2.5 ticks of interval error.
-        let adaptive = resetAfter > 0.25 + Self.halfTick && resetAfter < 0.5 - Self.halfTick
-        let resetSlack = adaptive ? 3.5 * Self.tick : Self.halfTick
+        let learnedDeadline = resetAfter > 0.25 + Self.halfTick && resetAfter < 0.5 - Self.halfTick
+        let resetSlack = learnedDeadline ? 3.5 * Self.tick : Self.halfTick
         var resetMotion = acquired || status == .lost || dt > resetAfter + resetSlack
-        // A single near-half-turn on a symmetric object returning from a
-        // short gap is ambiguous. Wait one report only when it exceeds the
-        // modeled turn rate. Allow longer or smaller turns immediately.
-        if resetMotion, status == .temporarilyLost, !preservesTilt, pendingJump == nil,
-           abs(shortestAngleDifference(from: display.yawRadians, to: input.rawWorldTransform.yawRadians))
-                > max(parameters.yawFlipThresholdRadians, .pi * 0.875, Self.maxAngularRate * Float(dt)) + Self.angleSlack {
-            pendingJump = (input, receivedAt ?? time)
-            eventTime = time
-            return .outlier
+        // Check the *new* pair of reports, independently of the old motion.
+        func rotationJump(from old: simd_float4x4, after seconds: Double) -> Bool {
+            preservesTilt && angularDistance(simd_quatf(old), simd_quatf(input.rawWorldTransform)) >
+                0.4 + Self.maxJumpTurnRate * Float(seconds) + Self.angleSlack
+        }
+        func corroborated(requireHeading: Bool = false) -> Bool {
+            guard let prior = pendingJump?.observation else { return false }
+            let elapsed = time - prior.timestamp
+            let travel = simd_distance(input.rawWorldTransform.translation, prior.rawWorldTransform.translation)
+            guard travel < 0.04 + Float(elapsed) * Self.maxJumpSpeed + Self.distanceSlack,
+                  !rotationJump(from: prior.rawWorldTransform, after: elapsed) else { return false }
+            if !requireHeading { return true }
+            let delta = shortestAngleDifference(from: prior.rawWorldTransform.yawRadians,
+                                                to: input.rawWorldTransform.yawRadians)
+            return abs(delta) <= .pi / 8 + Self.maxAngularRate * Float(elapsed) + Self.angleSlack
+        }
+        // Discard stale velocity without giving the first report after a
+        // short gap unlimited travel. Allow the full tracked speed plus
+        // one noise margin in any direction. Hard loss starts a new track.
+        if resetMotion, status == .temporarilyLost, let last {
+            let travel = simd_distance(input.rawWorldTransform.translation, last.rawWorldTransform.translation)
+            let tooFar = travel > 0.05 + Self.maxSpeed * Float(dt + Self.tick) + 0.5e-6
+            let ambiguous = !preservesTilt &&
+                abs(shortestAngleDifference(from: display.yawRadians, to: input.rawWorldTransform.yawRadians))
+                    > max(parameters.yawFlipThresholdRadians, .pi * 0.875, Self.maxAngularRate * Float(dt)) + Self.angleSlack
+            if (tooFar || ambiguous) && !corroborated(requireHeading: ambiguous) {
+                pendingJump = (input, receivedAt ?? time)
+                eventTime = time
+                return .outlier
+            }
         }
 
         // A single implausible jump must not create a velocity impulse. Relock
@@ -166,19 +190,10 @@ struct TrackingStabilizer: Sendable {
                 let reverse = -simd_dot(recentVelocity, residual) / max(delta, 1e-6)
                 bound = max(bound, min(returnLimit, 0.05 + 3 * reverse * Float(dt)))
             }
-            // Test rotation separately for 6-DoF targets. The upright path
-            // handles symmetry below without discarding valid translation.
-            func rotationJump(from old: simd_float4x4, after seconds: Double) -> Bool {
-                preservesTilt && angularDistance(simd_quatf(old), simd_quatf(input.rawWorldTransform)) >
-                    0.4 + Self.maxJumpTurnRate * Float(seconds) + Self.angleSlack
-            }
             // Rebasing a relative recording can move an exact 50 mm step
             // across the gate. Resolve submicrometer ties consistently.
             if delta > bound + 0.5e-6 || rotationJump(from: display, after: dt) {
-                guard let prior = pendingJump?.observation,
-                      simd_distance(input.rawWorldTransform.translation, prior.rawWorldTransform.translation) <
-                        0.04 + Float(time - prior.timestamp) * Self.maxJumpSpeed + Self.distanceSlack,
-                      !rotationJump(from: prior.rawWorldTransform, after: time - prior.timestamp) else {
+                guard corroborated() else {
                     pendingJump = (input, receivedAt ?? time)
                     eventTime = time
                     return .outlier
@@ -237,6 +252,9 @@ struct TrackingStabilizer: Sendable {
             turnCandidate = nil
             display = preservesTilt ? input.rawWorldTransform :
                 .worldUp(position: position, yaw: input.rawWorldTransform.yawRadians)
+            if preservesTilt && parameters.turnModel == .adaptive {
+                adaptive = AdaptiveRotation(at: simd_quatf(display).normalized)
+            }
             return acquired ? .acquired : .reacquired
         }
 
@@ -341,7 +359,7 @@ struct TrackingStabilizer: Sendable {
         let alpha = baseAlpha + maneuver * baseAlpha * (1 - baseAlpha)
         let beta = baseBeta + maneuver * baseBeta * max(0, 1 - baseBeta)
         position = prior + residual * alpha
-        velocity = limit(velocity + residual * (beta / max(dt, 0.0005)), length: 3)
+        velocity = limit(velocity + residual * (beta / max(dt, 0.0005)), length: Self.maxSpeed)
         // Smooth the bandwidth control signal independently of the actual
         // velocity, so one noisy difference cannot switch to fast-motion gains.
         smoothedVelocity += (velocity - smoothedVelocity) * velocityGain
@@ -367,6 +385,12 @@ struct TrackingStabilizer: Sendable {
     private mutating func correctOrientation(_ raw: simd_float4x4, dt: Float,
                                              at time: TimeInterval) -> TrackingDecision {
         if preservesTilt {
+            if parameters.turnModel == .adaptive {
+                let corrected = adaptive.correct(simd_quatf(raw).normalized, dt: dt,
+                    gain: parameters.yawLerpFactor, rate: &angularVelocity, limit: Self.maxAngularRate)
+                display = simd_float4x4(corrected)
+                return .corrected
+            }
             let from = simd_quatf(display).normalized
             let to = simd_quatf(raw).normalized
             let relative = from.inverse * to
@@ -422,6 +446,61 @@ struct TrackingStabilizer: Sendable {
         angularVelocity.y += (rate - angularVelocity.y) * weight(mix(0.25, 0.55, response), dt: dt)
         display = .worldUp(position: .zero, yaw: previous + step)
         return .corrected
+    }
+}
+
+/// Compare two one-step predictions on SO(3). A quiet reference rejects
+/// stationary jitter. A body-rate predictor follows deliberate rotation.
+/// Both see only accepted orientations. Their errors are measured before
+/// correction, so the higher-gain model cannot win by fitting this report.
+private struct AdaptiveRotation: Sendable {
+    private var quiet: simd_quatf
+    private var moving: simd_quatf
+    private var quietError: Float = 0
+    private var movingError: Float = 0
+    private(set) var authority: Float = 0
+
+    init(at orientation: simd_quatf = .init(ix: 0, iy: 0, iz: 0, r: 1)) {
+        quiet = orientation
+        moving = orientation
+    }
+
+    mutating func correct(_ measured: simd_quatf, dt: Float, gain: Float,
+                          rate: inout SIMD3<Float>, limit maxRate: Float) -> simd_quatf {
+        let prior = moving * Self.rotation(rate * dt)
+        let error = Self.rotationVector(prior.inverse * measured)
+        let quietAngle = angularDistance(quiet, measured)
+        let evidence = -expm1(-dt / 0.125)
+        quietError += evidence * (quietAngle * quietAngle - quietError)
+        movingError += evidence * (simd_length_squared(error) - movingError)
+        // Keep the denominator above a small noise floor (radians squared).
+        // At low cadence even the first movement can be substantial. Reuse
+        // the full-orientation maneuver band while evidence catches up.
+        let advantage = quietError / max(0.00003, movingError)
+        authority = max(ramp(advantage, 3, 6), ramp(quietAngle, 0.07, 0.15))
+
+        let scale = min(1.3, max(0.75, sqrt(0.16 / gain)))
+        let interval = dt / (0.018 * scale)
+        let alpha = -expm1(-interval)
+        let half = -expm1(-interval / 2)
+        let beta = min(1, 2 * half * half)
+        moving = (prior * Self.rotation(error * alpha)).normalized
+        rate = limit(rate + error * (beta / max(dt, 0.0005)), length: maxRate)
+        quiet = simd_slerp(quiet, measured, -expm1(-dt / (0.22 * scale))).normalized
+        return simd_slerp(quiet, moving, authority).normalized
+    }
+
+    // Right increments are expressed in the tracked body's coordinates.
+    private static func rotationVector(_ q: simd_quatf) -> SIMD3<Float> {
+        let length = simd_length(q.imag)
+        let scale = length > 1e-6 ? 2 * atan2(length, abs(q.real)) / length : 2
+        return q.imag * (q.real < 0 ? -scale : scale)
+    }
+
+    private static func rotation(_ vector: SIMD3<Float>) -> simd_quatf {
+        let angle = simd_length(vector)
+        if angle > 1e-6 { return simd_quatf(angle: angle, axis: vector / angle) }
+        return simd_quatf(vector: SIMD4(vector * 0.5, 1))
     }
 }
 

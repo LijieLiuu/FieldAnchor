@@ -168,6 +168,7 @@ struct FieldAttachmentSpec: Sendable {
 /// No explicit model means the original response in version 1 and 2 takes.
 enum TurnModel: String, Sendable, Codable {
     case sustained
+    case adaptive
 }
 
 struct StabilizerParameters: Sendable, Equatable, Codable {

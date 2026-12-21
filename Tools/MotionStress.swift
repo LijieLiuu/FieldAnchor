@@ -272,13 +272,18 @@ private struct Score {
 private enum MotionStress {
     static let presets = StabilizerPreset.allCases
     // Leave the original columns and bytes alone for existing experiments.
-    static let turns = CommandLine.arguments.dropFirst().contains("--turns")
-    static let extraHeader = turns ? ",turn_model" : ""
-    static let extraField = turns ? ",sustained" : ""
+    static let model: TurnModel? = {
+        let options = CommandLine.arguments.dropFirst()
+        if options.contains("--turns") { return .sustained }
+        if options.contains("--adaptive") { return .adaptive }
+        return nil
+    }()
+    static let extraHeader = model == nil ? "" : ",turn_model"
+    static let extraField = model.map { "," + $0.rawValue } ?? ""
 
     static func estimator(_ preset: StabilizerPreset) -> TrackingStabilizer {
         var parameters = preset.parameters
-        if turns { parameters.turnModel = .sustained }
+        parameters.turnModel = model
         return TrackingStabilizer(parameters: parameters)
     }
 
@@ -286,14 +291,36 @@ private enum MotionStress {
         let args = CommandLine.arguments.dropFirst()
         let sparse = args.contains("--sparse")
         let attachment = args.contains("--attachment")
-        let values = args.filter { $0 != "--attachment" && $0 != "--sparse" && $0 != "--turns" }
-        let trials: UInt64 = sparse ? 30 : 12
+        let gaps = args.contains("--rotation-gaps")
+        let flags = ["--attachment", "--sparse", "--turns", "--adaptive", "--rotation-gaps"]
+        let values = args.filter { !flags.contains($0) }
+        let trials: UInt64 = sparse || gaps ? 30 : 12
         guard Set(args).count == args.count, values.count <= 1,
+              !args.contains("--turns") || !args.contains("--adaptive"),
+              !gaps || (!sparse && !attachment && model == nil),
               let seed = UInt64(values.first ?? "1"), seed <= UInt64.max - trials else {
-            FileHandle.standardError.write(Data("Usage: bash Tools/motion-stress.sh [first-seed] [--sparse] [--attachment] [--turns]\n".utf8))
+            let usage = """
+            Usage: bash Tools/motion-stress.sh [first-seed] [--sparse] [--attachment] [--turns | --adaptive]
+                   bash Tools/motion-stress.sh [first-seed] --rotation-gaps
+
+            """
+            FileHandle.standardError.write(Data(usage.utf8))
             exit(2)
         }
         let seeds = seed..<(seed + trials)
+        if gaps {
+            print("motion,hz,gap,model,first_seed,trials,total,paired,visible,temporary,outliers,"
+                + "angle_rms_deg,angle_p95_deg,angle_peak_deg,center_rms_mm,center_p95_mm,center_peak_mm")
+            let center = try TrackingScenario.phoneLift.makeTake(hz: 1).center
+            for motion in Motion.standard where motion.sixDOF {
+                for hz in [5, 8, 15, 30, 60, 90] {
+                    for gap in [false, true] {
+                        recovery(motion, hz: hz, seeds: seeds, center: center, gap: gap)
+                    }
+                }
+            }
+            return
+        }
         if attachment {
             let names = presets.map(\.rawValue)
             let coverage = names.map { "\($0)_visible" }
@@ -308,6 +335,75 @@ private enum MotionStress {
                 if attachment { try centers(motion, hz: hz, seeds: seeds, sparse: sparse) }
                 else { run(motion, hz: hz, seeds: seeds, sparse: sparse) }
             }
+        }
+    }
+
+    /// Vary only explicit visibility. Keep the 3D noise, dropped packets,
+    /// source times and delayed duplicates identical across the two runs.
+    /// Outliers include warm-up. Coverage counts display times after warm-up.
+    static func recovery(_ motion: Motion, hz: Int, seeds: Range<UInt64>, center: Vector, gap: Bool) {
+        let duration = 12
+        let models: [TurnModel?] = [nil, .sustained, .adaptive]
+        let labels = ["hold", "balanced", "balancedTurns", "balancedAdaptive"]
+        var angles = labels.map { _ in Score() }
+        var points = angles
+        var visible = labels.map { _ in 0 }
+        var temporary = visible
+        var outliers = visible
+        for seed in seeds {
+            let stream = motion.stream(hz: hz, seed: seed, duration: duration, sparse: false)
+            var filters = models.map { model in
+                var settings = StabilizerParameters.defaults
+                settings.turnModel = model
+                return TrackingStabilizer(parameters: settings)
+            }
+            var held: RawTrackedObservation?
+            var cursor = 0
+            var poses: [simd_float4x4] = []
+            for i in 0..<(90 * duration) {
+                let t = Double(i) / 90
+                while cursor < stream.count, stream[cursor].received <= t {
+                    let packet = stream[cursor]
+                    cursor += 1
+                    let event = packet.observation
+                    let hidden = gap && event.timestamp.truncatingRemainder(dividingBy: 2) >= 1.6
+                    if !hidden && event.timestamp > (held?.timestamp ?? -.infinity) { held = event }
+                    for j in filters.indices {
+                        let decision = hidden ? filters[j].miss(at: event.timestamp)
+                            : filters[j].ingest(event, receivedAt: packet.received)
+                        if decision == .outlier { outliers[j + 1] += 1 }
+                    }
+                }
+                guard i >= 90 else { continue }
+                poses.removeAll(keepingCapacity: true)
+                if let held {
+                    visible[0] += 1
+                    poses.append(held.rawWorldTransform)
+                }
+                for j in filters.indices {
+                    let state = filters[j].sample(at: t)
+                    if state.trackingState == .temporarilyLost { temporary[j + 1] += 1 }
+                    guard state.trackingState == .tracked || state.trackingState == .temporarilyLost else { continue }
+                    visible[j + 1] += 1
+                    poses.append(state.displayWorldTransform)
+                }
+                guard poses.count == labels.count else { continue }
+                let q = motion.orientation(t)
+                let reference = motion.truth(t) + q.act(center)
+                for k in labels.indices {
+                    let error = angularDistance(simd_quatf(poses[k]).normalized, q)
+                    angles[k].errors.append(Double(error) * 180 / .pi)
+                    points[k].add(poses[k].transformPoint(center) - reference)
+                }
+            }
+        }
+        let total = seeds.count * (duration - 1) * 90
+        let paired = angles[0].errors.count
+        precondition(paired > 0 && visible.allSatisfy { (paired...total).contains($0) })
+        for k in labels.indices {
+            print("\(motion.rawValue),\(hz),\(gap),\(labels[k]),\(seeds.lowerBound),\(seeds.count),"
+                + "\(total),\(paired),\(visible[k]),\(temporary[k]),\(outliers[k]),"
+                + angles[k].summary + "," + points[k].summary)
         }
     }
 

@@ -6,6 +6,7 @@ import simd
 /// See BoxFieldLab/Docs/MOTION.md for data credits and reproduction.
 @main
 private enum MotionBenchmark {
+    private static let adaptive = CommandLine.arguments.last == "--adaptive"
     typealias Pose = SpatialTake.Pose
     typealias Sample = TUMTrajectory.Sample
     typealias Matrix = simd_float4x4
@@ -100,14 +101,19 @@ private enum MotionBenchmark {
         var noLead = StabilizerParameters.defaults
         noLead.predictionLeadTime = 0
         let presets = StabilizerPreset.allCases
-        let turns = presets.map { preset in
-            var p = preset.parameters
-            p.turnModel = .sustained
-            return p
-        }
-        let filters = ([noLead] + presets.map(\.parameters) + turns).map { PreparedReplay(clip, parameters: $0) }
         let baselines = ["hold", "velocity", "limited"]
-        let methods = baselines + ["noLead"] + presets.map(\.rawValue) + presets.map { $0.rawValue + "Turns" }
+        var settings = [noLead] + presets.map(\.parameters)
+        var methods = baselines + ["noLead"] + presets.map(\.rawValue)
+        let models: [TurnModel] = adaptive ? [.sustained, .adaptive] : [.sustained]
+        for model in models {
+            for preset in presets {
+                var p = preset.parameters
+                p.turnModel = model
+                settings.append(p)
+                methods.append(preset.rawValue + (model == .sustained ? "Turns" : "Adaptive"))
+            }
+        }
+        let filters = settings.map { PreparedReplay(clip, parameters: $0) }
         var errors = methods.map { _ in Errors() }
         var visible = methods.map { _ in 0 }
         var ages: [Int] = [], delays: [Int] = []
@@ -158,7 +164,7 @@ private enum MotionBenchmark {
 
     static func main() {
         do {
-            let args = CommandLine.arguments
+            let args = CommandLine.arguments.dropLast(adaptive ? 1 : 0)
             guard (2...3).contains(args.count) else { throw CocoaError(.fileReadInvalidFileName) }
             let root = URL(fileURLWithPath: args[1], isDirectory: true)
             let phone = try TrackingScenario.phoneLift.makeTake(hz: 1)

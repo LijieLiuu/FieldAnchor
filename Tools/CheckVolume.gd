@@ -49,11 +49,11 @@ func valid_take_format(take: Dictionary) -> bool:
         return false
     var turn: Variant = take.parameters.get("turnModel")
     var timing: Variant = take.get("timing")
-    if turn not in [null, "sustained"]:
+    if turn not in [null, "sustained", "adaptive"]:
         return false
     var expected := 1 if timing == null else 2
     if turn != null:
-        expected = 3
+        expected = 4 if turn == "adaptive" else 3
     if take.get("version") != expected:
         return false
     var clocks := ["simulated"] if take.source == "synthetic" else ["provider", "aligned"]

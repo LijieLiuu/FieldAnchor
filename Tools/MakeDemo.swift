@@ -68,9 +68,10 @@ struct MakeDemo {
         if includeProbes { args.removeLast() }
         let selection = args.count == 3 ? args[2] : "hiddenStop"
         let turns = selection == "--turns"
-        let scenario = turns ? TrackingScenario.phoneLift : TrackingScenario(rawValue: selection)
+        let adaptive = selection == "--adaptive"
+        let scenario = turns || adaptive ? TrackingScenario.phoneLift : TrackingScenario(rawValue: selection)
         guard (2...3).contains(args.count), scenario != nil || selection == "--stress" else {
-            throw Failure(reason: "Pass a new output folder and optionally --stress, --turns (phone motion) or one of \(TrackingScenario.allCases.map(\.rawValue).joined(separator: ", ")). Append --probes for fixed grid readings.")
+            throw Failure(reason: "Pass a new output folder and optionally --stress, --turns or --adaptive (phone motion) or one of \(TrackingScenario.allCases.map(\.rawValue).joined(separator: ", ")). Append --probes for fixed grid readings.")
         }
         let folder = URL(fileURLWithPath: args[1], isDirectory: true)
         let files = FileManager.default
@@ -79,9 +80,10 @@ struct MakeDemo {
         if selection == "--stress" { try await stressWriters(in: folder) }
         var settings = StabilizerParameters.defaults
         if turns { settings.turnModel = .sustained }
+        if adaptive { settings.turnModel = .adaptive }
         let take = try scenario?.makeTake(parameters: settings) ?? stressTake()
         let replay = PreparedReplay(take)
-        let name = turns ? "phoneLift-turns" : (scenario?.rawValue ?? "stress")
+        let name = adaptive ? "phoneLift-adaptive" : turns ? "phoneLift-turns" : (scenario?.rawValue ?? "stress")
         func url(_ suffix: String) -> URL { folder.appendingPathComponent("FieldAnchor-\(name)\(suffix)") }
         try take.encode().write(to: url(".json"), options: .atomic)
         try ReplayAnalysis.csv(replay).write(to: url(".csv"), atomically: true, encoding: .utf8)
@@ -91,7 +93,7 @@ struct MakeDemo {
         guard results.count == ValidationResult.pairCount, failed.isEmpty else {
             throw Failure(reason: "Evaluation incomplete or failed. See Evaluation.csv. \(failed.joined(separator: ", "))")
         }
-        print("Synthetic evaluation (standard presets, sustained turns off)   \(results.count)/\(ValidationResult.pairCount) passed")
+        print("Synthetic evaluation (standard presets, standard rotation)   \(results.count)/\(ValidationResult.pairCount) passed")
         // Use the same high-contrast stereo pose as the fifth guided example.
         let instant = scenario == .phoneLift ? 2.9 : 1.6
         if SpatialPhoto.isSupported {

@@ -14,7 +14,7 @@ private struct Failure: LocalizedError {
 
 private struct Timeline: Decodable {
     struct Parameters: Decodable {
-        enum TurnModel: String, Decodable { case sustained }
+        enum TurnModel: String, Decodable { case sustained, adaptive }
         let turnModel: TurnModel?
     }
     struct Event: Decodable {
@@ -60,7 +60,11 @@ struct InspectMovie {
             }
         }
         let take = try JSONDecoder().decode(Timeline.self, from: data)
-        let version = take.parameters.turnModel == nil ? (take.timing == nil ? 1 : 2) : 3
+        let version = switch take.parameters.turnModel {
+        case .none: take.timing == nil ? 1 : 2
+        case .sustained: 3
+        case .adaptive: 4
+        }
         guard take.version == version,
               items[0].key as? String == "com.fieldanchor.spatial-take.v\(take.version)",
               ["synthetic", "arkit"].contains(take.source), (2...8192).contains(take.frames.count),

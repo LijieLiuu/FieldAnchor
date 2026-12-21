@@ -7,7 +7,8 @@ case "$*" in
     "") scenario=delayedSlide ;;
     --stress) scenario=--stress ;;
     --turns) scenario=--turns ;;
-    *) echo 'Usage: bash Tools/verify.sh [--stress | --turns]' >&2; exit 64 ;;
+    --adaptive) scenario=--adaptive ;;
+    *) echo 'Usage: bash Tools/verify.sh [--stress | --turns | --adaptive]' >&2; exit 64 ;;
 esac
 folder=$(mktemp -d "${TMPDIR:-/tmp}/field-anchor-verify.XXXXXXXX")
 trap 'rm -rf "$folder"' EXIT

@@ -2,11 +2,13 @@
 # Local TUM RGB-D ground truth only. See TUMTrajectory.swift for the expected filenames.
 set -euo pipefail
 unset CDPATH
-if [[ $# -lt 1 || $# -gt 2 || ! -d "$1" ]]; then
-    echo "Usage: bash Tools/mocap.sh <pose directory> [new output directory]" >&2
+paths=$#
+if [[ $# -gt 0 && "${!#}" == "--adaptive" ]]; then paths=$((paths - 1)); fi
+if [[ $paths -lt 1 || $paths -gt 2 || ! -d "$1" || ( $paths -eq 2 && "$2" == --* ) ]]; then
+    echo "Usage: bash Tools/mocap.sh <pose directory> [new output directory] [--adaptive]" >&2
     exit 64
 fi
-if [[ $# -eq 2 && ( -z "$2" || -e "$2" || -L "$2" ) ]]; then
+if [[ $paths -eq 2 && ( -z "$2" || -e "$2" || -L "$2" ) ]]; then
     echo "Choose a new output directory." >&2
     exit 64
 fi

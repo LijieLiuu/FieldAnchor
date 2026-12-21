@@ -4,7 +4,7 @@ import simd
 /// Relative, right-handed, Y-up poses in meters with XYZW unit quaternions.
 /// V1 uses the source clock for everything. V2 separately preserves when the
 /// app received each update. Both clocks are relative to the first delivery.
-/// V3 records an explicit turn model with either clock layout, selected by timing.
+/// V3 records sustained turns, V4 adaptive rotation. Both preserve either clock layout.
 /// Camera pixels, world origin, absolute timestamps and ARKit UUIDs are never encoded.
 struct SpatialTake: Codable, Sendable, Equatable {
     enum Source: String, Codable { case synthetic, arkit }
@@ -70,8 +70,11 @@ struct SpatialTake: Codable, Sendable, Equatable {
     var duration: Double { frames.last?.seconds ?? 0 }
 
     private static func formatVersion(timing: Timing?, parameters: StabilizerParameters) -> Int {
-        if parameters.turnModel != nil { return 3 }
-        return timing == nil ? 1 : 2
+        switch parameters.turnModel {
+        case .adaptive: 4
+        case .sustained: 3
+        case nil: timing == nil ? 1 : 2
+        }
     }
 
     init(source: Source, kind: TrackedObjectKind, center: SIMD3<Float>, extent: SIMD3<Float>,
