@@ -36,6 +36,58 @@ struct SensorClockRecoveryTests {
         }
     }
 
+    @Test(arguments: [0.30, 1.0, 29.999])
+    func anUnusableReplacementClockNeedsTwoSecondsOfEvidence(lead: Double) {
+        var clock = SensorClock()
+        #expect(clock.time(sensor: 1, received: 501) == 501)
+        for tick in 0...10 {
+            let t = 502 + Double(tick) / 5
+            #expect(clock.time(sensor: t + lead, received: t) == nil)
+            #expect(!clock.didRealign && clock.offset == 500)
+            #expect(clock.needsRestart == (tick == 10))
+        }
+    }
+
+    @Test(arguments: [0.001, 0.019, 0.021])
+    func crossingTheEpochThresholdCannotStallTheStream(jitter: Double) {
+        for initial in [1.0, 501] {
+            var clock = SensorClock()
+            #expect(clock.time(sensor: initial, received: 501) == 501)
+            for tick in 1...15 {
+                let t = 501 + Double(tick) / 5
+                let receipt = t + (tick.isMultiple(of: 2) ? -jitter : jitter)
+                #expect(clock.time(sensor: t + 30, received: receipt) == nil)
+                #expect(!clock.didRealign && clock.offset == 501 - initial)
+                if clock.needsRestart { break }
+            }
+            #expect(clock.needsRestart)
+        }
+    }
+
+    @Test func aValidMappedReportClearsPriorFutureRejections() {
+        var clock = SensorClock()
+        for start in [501.0, 503, 505] {
+            #expect(clock.time(sensor: start - 500, received: start) == start)
+            for tick in 1..<10 {
+                let t = start + Double(tick) / 5
+                #expect(clock.time(sensor: t + 1, received: t) == nil)
+                #expect(!clock.needsRestart && !clock.didRealign)
+            }
+        }
+    }
+
+    @Test func aSettlingLeadNearTheLimitDoesNotConsumeTheAutomaticRestart() {
+        var clock = SensorClock()
+        #expect(clock.time(sensor: 500, received: 500) == 500)
+        for tick in 0...54 {
+            let t = 501 + Double(tick) / 60
+            let lead = 0.210 - 0.061 * Double(tick) / 54
+            let value = clock.time(sensor: t + lead, received: t)
+            #expect(value == (tick == 54 ? t + lead : nil))
+            #expect(!clock.needsRestart && !clock.didRealign)
+        }
+    }
+
     @Test func shortFutureSpikesCannotInterruptAnActiveRecording() throws {
         var clock = SensorClock()
         var live = LiveTracking(parameters: .defaults)
@@ -55,7 +107,8 @@ struct SensorClockRecoveryTests {
         #expect(live.recording?.frames.map(\.timeUs) == [0, 500_000, 1_000_000, 1_500_000])
     }
 
-    @Test func borderlineFutureReportsAtFiveHertzNeedSustainedRejection() {
+    @Test(arguments: [0.151, 0.175, 0.190])
+    func borderlineFutureReportsAtFiveHertzNeedSustainedRejection(lead: Double) {
         var clock = SensorClock()
         #expect(clock.time(sensor: 100, received: 100) == 100)
         for start in [101.0, 102, 103] {
@@ -69,7 +122,7 @@ struct SensorClockRecoveryTests {
         }
         for tick in 0...10 {
             let t = 104 + Double(tick) / 5
-            #expect(clock.time(sensor: t + 0.151, received: t) == nil)
+            #expect(clock.time(sensor: t + lead, received: t) == nil)
             #expect(clock.needsRestart == (tick == 10))
         }
     }

@@ -19,6 +19,7 @@ struct SensorClock: Sendable {
     mutating func pause() -> Bool {
         guard !paused else { return false }
         paused = true
+        rejection = nil
         suspect = nil
         didRealign = false
         return true
@@ -46,6 +47,7 @@ struct SensorClock: Sendable {
         var count: Int
     }
     private var suspect: Discontinuity?
+    private var rejection: Discontinuity?
     private static let epochDistance = 30.0
     private static let futureLimit = 0.15
     private static let futureJitter = 0.020
@@ -55,6 +57,20 @@ struct SensorClock: Sendable {
         didRealign = false
         let difference = received - sensor
         guard difference.isFinite, !paused, !needsRestart else { return nil }
+        let accepted = align(sensor: sensor, received: received, difference: difference)
+        // Jitter can change the rejection reason on every tick near the
+        // epoch boundary. This separate run can only request a fresh stream.
+        // It can never confirm a new offset or admit a rejected pose.
+        if accepted == nil, !needsRestart, sensor + (offset ?? 0) > received + Self.futureLimit {
+            needsRestart = Self.confirmed(.future, sensor: sensor, received: received,
+                                          suspect: &rejection, mappedEpoch: mappedEpoch)
+        } else {
+            rejection = nil
+        }
+        return accepted
+    }
+
+    private mutating func align(sensor: Double, received: Double, difference: Double) -> Double? {
         if let resumeBoundary {
             // Even a previously shared clock can stop during a long pause.
             // It can then advance past the old high-water mark while staying
@@ -85,17 +101,10 @@ struct SensorClock: Sendable {
             return nil
         }
         if mapped > received + Self.futureLimit {
-            // Sustained impossible timestamps on a shared clock leave the
-            // caller with no events at all. Give a transient skew time to
-            // settle, but never turn the rejected reports into a new epoch.
-            guard mappedEpoch else {
-                needsRestart = confirmed(.future, sensor: sensor, received: received)
-                return nil
-            }
             // A late first delivery can bias an inferred offset. Require the
             // same evidence of sustained progress as a full provider restart.
             // A burst of distinct updates must not retime a good segment.
-            guard sensor + candidate <= received + Self.futureLimit else {
+            guard mappedEpoch, sensor + candidate <= received + Self.futureLimit else {
                 suspect = nil
                 return nil
             }
@@ -111,6 +120,11 @@ struct SensorClock: Sendable {
     }
 
     private mutating func confirmed(_ transition: Transition, sensor: Double, received: Double) -> Bool {
+        Self.confirmed(transition, sensor: sensor, received: received, suspect: &suspect)
+    }
+
+    private static func confirmed(_ transition: Transition, sensor: Double, received: Double,
+                                  suspect: inout Discontinuity?, mappedEpoch: Bool = false) -> Bool {
         // Require distinct increasing reports whose source and delivery
         // intervals agree over at least 20 ms. A burst drained all at once
         // or two isolated spikes must not terminate a recording.
@@ -130,25 +144,28 @@ struct SensorClock: Sendable {
             var minimumSpan = 0.020
             switch transition {
             case .future:
-                // Near the 150 ms limit, several low-rate reports can fail
-                // from scheduling jitter alone. Require two full seconds of
-                // rejection unless both ends clear the jitter margin.
-                let lead = min(run.sensor - run.received, sensor - received)
-                minimumSpan = lead > Self.futureLimit + Self.futureJitter ? 0.5 : 2
+                // A mapped source can resume in its original epoch. Use
+                // the fast path only for a shared clock where both ends
+                // clear the limit by the full peak-to-peak jitter margin.
                 tolerance = 2 * Self.futureJitter
+                let lead = min(run.sensor - run.received, sensor - received)
+                minimumSpan = !mappedEpoch && lead > Self.futureLimit + tolerance + 1e-9 ? 0.5 : 2
             case .resumeRestart:
                 // Don't widen the jitter allowance as a long queue drains.
                 tolerance = 0.010
             default:
                 tolerance = max(0.010, 0.3 * span)
             }
-            if span <= (transition == .future ? 3 : 1), error <= tolerance {
+            if span <= (transition == .future ? 3 : 1), error <= tolerance + 1e-9 {
                 run.latestSensor = sensor
                 run.latestDelivery = received
                 run.count += 1
                 suspect = run
                 return run.count >= 3 && span >= minimumSpan - 1e-9
             }
+            // An outlying delivery can disagree with both its neighbors.
+            // Don't count it. Reseed after a second without comparable ticks.
+            if transition == .future, span <= 3, received - run.latestDelivery <= 1 { return false }
         }
         suspect = Discontinuity(transition: transition, sensor: sensor, received: received,
                                 latestSensor: sensor, latestDelivery: received, count: 1)

@@ -64,6 +64,8 @@ import Foundation
         realignmentChallenge()
         futureChallenge()
         futureJitterChallenge()
+        boundaryChallenge()
+        settlingChallenge()
     }
 
     private static func batchChallenge(freshFirst: Bool) {
@@ -185,13 +187,13 @@ import Foundation
     private static func futureChallenge() {
         var trials = 0, restarts = 0, early = 0, blocked = 0
         for rate in [5, 24, 30, 60, 90, 120] {
-            for skew in [0.151, 0.25, 0.5, 1, 2, 29.9] {
+            for skew in [0.151, 0.175, 0.190, 0.191, 0.25, 0.5, 1, 2, 29.9] {
                 var clock = SensorClock()
                 precondition(clock.time(sensor: 100, received: 100) == 100)
                 precondition(clock.pause())
                 clock.resume(at: 140)
                 trials += 1
-                let confirmation = skew <= 0.170 ? 2 * rate : (rate + 1) / 2
+                let confirmation = skew <= 0.190 ? 2 * rate : (rate + 1) / 2
                 for tick in 0...(3 * rate) {
                     let dt = Double(tick) / Double(rate)
                     if tick == confirmation {
@@ -237,5 +239,56 @@ import Foundation
             }
             print([Int(lead * 1_000), trials, requests, early].map(String.init).joined(separator: ","))
         }
+    }
+
+    private static func boundaryChallenge() {
+        var trials = 0, stalled = 0, requests = 0
+        for first in [1.0, 501, 1_001] {
+            for lead in [0.151, 0.170, 0.30, 1, 29.999, 30, 30.001, 30.040, 30.041, 31] {
+                for swing in [0.0, 0.001, 0.019, 0.021] {
+                    var clock = SensorClock()
+                    precondition(clock.time(sensor: first, received: 501) == 501)
+                    var delivered = false
+                    for tick in 1...150 {
+                        let t = 501 + Double(tick) / 5
+                        let delivery = t + (tick.isMultiple(of: 2) ? -swing : swing)
+                        if clock.time(sensor: t + lead, received: delivery) != nil { delivered = true }
+                        if clock.needsRestart { break }
+                    }
+                    trials += 1
+                    if clock.needsRestart { requests += 1 }
+                    if !delivered && !clock.needsRestart { stalled += 1 }
+                }
+            }
+        }
+        print("boundary_trials,no_output_or_request,requests")
+        print("\(trials),\(stalled),\(requests)")
+    }
+
+    private static func settlingChallenge() {
+        var short = 0, shortRequests = 0, long = 0, longRequests = 0
+        for rate in [5, 7, 15, 24, 30, 60, 75, 90, 120] {
+            for startMS in stride(from: 155, through: 600, by: 5) {
+                for durationMS in stride(from: 550, through: 1_200, by: 25) {
+                    var clock = SensorClock()
+                    precondition(clock.time(sensor: 500, received: 500) == 500)
+                    let ticks = rate * durationMS / 1_000
+                    for tick in 0...ticks {
+                        let t = 501 + Double(tick) / Double(rate)
+                        let leadMS = Double(startMS) + Double((149 - startMS) * tick) / Double(ticks)
+                        _ = clock.time(sensor: t + leadMS / 1_000, received: t)
+                    }
+                    if durationMS <= 900 {
+                        short += 1
+                        if clock.needsRestart { shortRequests += 1 }
+                    } else {
+                        long += 1
+                        if clock.needsRestart { longRequests += 1 }
+                    }
+                }
+            }
+        }
+        print("settle_550_900_ms,requests,settle_925_1200_ms,requests")
+        print("\(short),\(shortRequests),\(long),\(longRequests)")
     }
 }

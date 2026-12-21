@@ -11,7 +11,12 @@
 
 ## Smaller timing failures
 
-The clock rejects a shared timestamp more than 150 ms ahead even when the difference is too small to infer another epoch. If such reports keep advancing, the coordinator can use its existing single automatic restart. The clock requires at least three independent reports. Both ends of the run must exceed the cutoff by more than 20 ms to qualify after half a second. Otherwise it waits for two seconds of uninterrupted rejection. This separate check allows at most three seconds of evidence and 40 ms of span disagreement, corresponding to ±20 ms arrival jitter. Any valid report clears the run. Persistent trouble on a replacement subscription still needs manual intervention.
+The clock rejects a shared timestamp more than 150 ms ahead even when the difference is too small to infer another epoch. An established offset can also make a new source unusable. For example, after mapping 1 s to 501 s, a replacement provider 300 ms ahead of the host fails under both the old offset and the shared clock. Jitter near a 30 s lead can switch the reason for rejection every tick.
+
+The clock tracks a separate run of rejected future reports across these switches. It can only request the coordinator's single automatic restart. It cannot change the offset or admit a pose. A pause, an accepted report or a rejection outside the future window clears the run. Strong evidence for an epoch change can still act independently.
+
+- Require at least three independent increasing reports in a window of at most three seconds. Allow 40 ms disagreement between source and delivery spans, corresponding to ±20 ms arrival jitter. An inconsistent tick within a second of a matching tick contributes no evidence and leaves the run intact. A longer run of mismatches starts a new window.
+- For a shared clock, both ends must lead by more than 190 ms to request a restart after half a second. That leaves a full 40 ms of possible jitter above the 150 ms cutoff. Otherwise, including any inferred offset, wait for two seconds of sustained rejection. Persistent trouble on a replacement subscription still needs manual intervention.
 
 Slow delivery alone does not justify a clock reset. A continuously detected object arriving past its configured loss duration for at least half a second shows a dismissible warning. Fresh updates and explicit loss clear that warning. The first pose of a recording must still be tracked on delivery, matching the Record button's check. A late pose leaves the request armed until its original two-second deadline. After capture starts, delayed reports within the take format's limits retain their original timestamps, including intervals when the pose has already expired.
 
@@ -26,7 +31,7 @@ The [probe](../../Tools/ClockRecovery.swift) measures restart requests by the cl
 | False requests in original controls | 0 / 1,080 | 0 / 1,080 |
 | Pre-resume packets admitted or next healthy report blocked in controls | 0 | 0 |
 | Jittered conflicts detected by reports 5, 8 and 20 out of 30,000 | 0, 0, 0 | 28,598, 29,614, 30,000 |
-| Future timestamps requesting restart, six rates and six skews | 0 / 36 | 36 / 36 |
+| Future timestamps requesting restart, six rates and nine skews | 0 / 54 | 54 / 54 |
 | Requests with nominal leads through 150 ms and jitter | 0 / 75,000 | 0 / 75,000 |
 | Requests within one second at a 500 ms lead and jitter | 0 / 15,000 | 15,000 / 15,000 |
 
@@ -42,7 +47,22 @@ The batch challenge repeats each case both before and after a fresh anchor. It d
 
 **Tradeoff.** Applying the new post-pause check without grouping triggered 14 rapid drains and detected only 10 of 38 genuine batched conflicts. Grouping with the normal proportional tolerance triggered 40 of 107 other old queues and detected 29,251 jittered conflicts within five reports. The fixed 10 ms allowance reduced those false requests to 27 at the cost of slower confirmation under jitter. A queue released near source cadence can still mimic a changed epoch and consume the coordinator's automatic restart. Sparse updates, intermittent valid timestamps and larger jitter can delay or prevent detection. Device validation should exercise backgrounding, reconnects, recording boundaries and restart failures.
 
-The future-timestamp trials use 5–120 Hz with fixed leads from 151 ms to 29.9 s. A healthy report immediately before the confirmation threshold passed in all 36 controls. The jitter trials run three seconds at five rates with ±4, ±10 or ±20 ms noise. In an exploratory version with only a half-second threshold, 257 of 1,000 trials at 5 Hz, 149 ms lead and ±10 ms noise requested a restart. The longer wait near the cutoff prevents those requests in this sweep. These are development cases, so other timing distributions may behave differently.
+The future-timestamp trials use 5–120 Hz with fixed leads from 151 ms to 29.9 s, including 175, 190 and 191 ms. A healthy report in place of the threshold-crossing packet passed in all 54 controls. The jitter trials run three seconds at five rates with ±4, ±10 or ±20 ms noise. In an exploratory version with only a half-second threshold, 257 of 1,000 trials at 5 Hz, 149 ms lead and ±10 ms noise requested a restart. The longer wait near the cutoff prevents those requests in this sweep. These are development cases, so other timing distributions may behave differently.
+
+### Rejection across epoch boundaries
+
+The intermediate version `dd1280a` already detected persistent future reports on a shared clock. It could stall with an inferred offset, or when the rejection reason alternated. Its fast path used a 20 ms margin.
+
+| Challenge | Original `ff51e51` | Intermediate `dd1280a` | Revised |
+| --- | ---: | ---: | ---: |
+| No output and no request in 30 s, 120 streams | 48 | 35 | 0 |
+| Requested a restart in the same streams | 68 | 82 | 117 |
+| Restart before lead settles, 550–900 ms, 12,150 streams | 0 | 103 | 0 |
+| Restart before lead settles, 925–1,200 ms, 9,720 streams | 0 | 777 | **133** |
+
+The boundary probe starts with offsets of +500, 0 and −500 s. It tries ten new leads from 151 ms to 31 s, including both sides of 30 s, with alternating delivery offsets of 0, ±1, ±19 and ±21 ms. It sends up to 150 reports at 5 Hz. An output only shows that the stream advanced. A request only shows that the clock asked for recovery. Neither establishes tracking accuracy or a successful restart.
+
+The settling probe starts with a shared clock and decreases the lead linearly from 155–600 ms to 149 ms over a whole number of ticks at nine rates. The larger margin protects short recoveries at the cost of waiting up to two seconds for persistent 171–190 ms leads. Slowly settling clocks can still consume a restart before the next usable timestamp.
 
 ### Inferred offsets
 
@@ -59,16 +79,18 @@ At ±4 ms, all streams recovered by report five. Higher jitter can still delay r
 
 ## Reproduce
 
-Run from the repository root on macOS with Xcode. The comparison extracts the same standalone clock type from each revision to isolate it from app changes. The first file is the version before the fix.
+Run from the repository root on macOS with Xcode. The comparison extracts the standalone clock type from each revision to isolate it from app changes.
 
 ```sh
 set -eu
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/fieldanchor-clock.XXXXXXXX")
 sourceFile=BoxFieldLab/Core/Tracking/LiveTracking.swift
 git show "ff51e51:$sourceFile" > "$scratch/old.swift"
+git show "dd1280a:$sourceFile" > "$scratch/intermediate.swift"
 sed '/^enum SensorEvent/,$d' "$scratch/old.swift" > "$scratch/before.swift"
+sed '/^enum SensorEvent/,$d' "$scratch/intermediate.swift" > "$scratch/middle.swift"
 sed '/^enum SensorEvent/,$d' "$sourceFile" > "$scratch/after.swift"
-for version in before after; do
+for version in before middle after; do
     xcrun swiftc -swift-version 6 -warnings-as-errors -O \
         -module-cache-path "$scratch/modules" "$scratch/$version.swift" \
         Tools/ClockRecovery.swift -o "$scratch/$version"
