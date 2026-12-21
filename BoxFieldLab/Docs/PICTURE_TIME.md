@@ -1,0 +1,20 @@
+# Can the picture identify its own time?
+
+## Test plan
+
+A sample can have the expected PTS and still contain the wrong picture. In the original [Solar & Lunar](STEREO_LAB.md) experiment, the two pin positions at each known time check projection and scheduling. At pairs 66 and 136 the pin positions repeat to within 0.011 pixel even though the pictures are 2⅔ seconds apart. The 30 Hz counterfactual at 4.500 s lands on one of those pairs. A correct metadata read and a low pin residual could both miss a substitution.
+
+**Priority and cost.** High demonstration value, medium effort. Use the existing Metal scene, decoded sRGB pictures and a known schedule. Read a time from one picture without supplying its sample index, PTS, eye tag, or any neighboring picture. Compare against container metadata only after identification. Keep this an opt-in check of a specific calibration signal, separate from playback, stereo decoding and the pose filter. Mark a weak or contradictory observation as unresolved.
+
+**Development set.** Both 6 and 14 Mb/s target movies and their 240-pair geometry tables were available during design. A forced nearest match of the four centroid coordinates against both projections made two wrong choices in 480 observations at each bitrate. A 0.50 px bound per pin, requiring a unique candidate, removes those errors but leaves four ambiguous views. Checking adjacent pictures would assume a continuity that a single substituted image can violate.
+
+**Locked decision rule for the compression check.** Require the full original 1280 × 720 frame. Measure each white pin independently from pixels brighter than 230 in all three sRGB channels in its half, with 100–750 contributing pixel centers. Ignore any unused byte. Require both measured centers within 0.50 px of the projection for the same candidate. Estimate the lunar compass direction modulo 90° with the fourth circular harmonic in a fixed 72–83 px annulus about its measured center. Weight a pixel by `max(0, min(R,G,B) − 100)`. Require normalized strength ≥ 0.35, at least 100 contributing pixels and an angular difference ≤ 10°. Accept exactly one candidate among all 480 projections. The four rays repeat every quarter turn. A 90° change to the engraving alone should pass this test.
+
+**Validation before publishing results.**
+
+- Keep an unseen 3 Mb/s target encode of the same scene for a compression check. No change to trajectory, camera, visibility or rendering. Report accepted correct, wrong and unresolved separately. Aim for zero wrong and at least 95% accepted at this setting. This is a new compression level on one synthetic scene, not a new distribution of natural videos.
+- Render a fault movie at the same valid timestamps. Duplicate and exchange pictures, swap eye contents, alter one eye only, challenge the 66/136 alias and rotate the engraving. Compare a metadata-only check, a pin-only check and a pin-plus-direction check on the same decodes. Require every deliberate frame or eye substitution to be detected or explicitly unresolved. Count false warnings on all unaffected views. Keep faulty pairs out of stereo presentation.
+- Include featureless, ambiguous, missing, clipped and weak observations. Confirm cancellation, file selection, readable feedback, and lack of false “verified” labels. A base view can supply one picture's time but does not prove system eye ordering.
+- Check median and P95 time on a Mac separately from decoding. Aim for under 5 ms P95 on the demonstration machine, with no per-movie pixel cache. Compare the result to independent observations and preserve the old forward-projection and byte-parity checks.
+
+The main risks are accidental use of the queried timestamp, data-dependent bias in a hand-designed detector and assuming every motion is invertible. Retain negative cases and a manual exit. A successful lookup tests this clock's discrete pose and compass. It cannot guarantee arbitrary image integrity, physical synchrony, stereo comfort or the time a viewer saw a frame.
