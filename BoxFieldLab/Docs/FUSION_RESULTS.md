@@ -12,6 +12,10 @@ Scoring starts at one second, at recorded optical times. In the nominal trial th
 
 The [pose-only freeze](https://github.com/LijieLiuu/FieldAnchor/commit/14a8b4bd677e44a84851bcb25cf6b34aca19af22) preceded the [gyro protocol](https://github.com/LijieLiuu/FieldAnchor/commit/8a242cd7204becf0c7becd738dbb42c962f9a5e7). Position estimation was added [after gyro development](https://github.com/LijieLiuu/FieldAnchor/commit/2bae564ae748ed8a6f55979e6fe1f35444777bb2). Rooms 1–3 informed model selection. Rooms 4–6 were reserved for the [frozen fusion comparison](https://github.com/LijieLiuu/FieldAnchor/commit/3bca6cf807822ab1cb9ca93c0cce0035d9ab400d). This is a within-dataset test on three additional trajectories. The [subsequent tail analysis](https://github.com/LijieLiuu/FieldAnchor/commit/8c77b40dd0bc0ba7c700729ffb84a761d3af77fe) and overlapping-outage experiments reuse those recordings.
 
+### Test the mounting and time conventions first
+
+A retrospective [reference-frame check](IMU_ALIGNMENT.md) compares the gyro with finite rotations in rooms 1–3. Reversing the sign, changing axes or shifting by ±10 ms worsened agreement in every development room. The acceleration comparison accounts for the weighting of consecutive optical secant velocities. It checks implementation conventions against already aligned files. The delayed evaluation below remains causal after the supplied alignment.
+
 ## What improved
 
 In rooms 4–6, the three optical filters all had a pose at 44,953 of 44,958 queries per input. All methods use this intersection, including 25 temporary-loss queries and any fallbacks. RMS pools squared errors by sample count. P95 uses nearest rank on pooled samples. Point errors are in millimeters.
