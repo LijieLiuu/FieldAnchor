@@ -270,6 +270,9 @@ def stereo(root):
                       and 0 < r["depth_labels"] <= r["matched"] <= r["attempted"], name)
                 close(r["elapsed_ms"] / r["pairs"], r["ms_per_pair"], name)
         if name == "scan":
+            scan = group[0]
+            frames = photos(root, "stop", scan["pairs"], (width, width * 9 // 16, 12000, 54000, 196))
+            check(all(total(frames, "movie_" + k) == scan[k] for k in ("attempted", "matched")), "Hidden Stop scan")
             times = [median(r["elapsed_ms"] for r in group if r["method"] == m) for m in methods]
             print(f"240-pair scan medians, isolated / serial / parallel {times[0]:.1f} / {times[1]:.1f} / {times[2]:.1f} ms, "
                   f"{times[0]/times[2]:.2f}× vs isolated")
@@ -425,6 +428,98 @@ def dials(root, lab):
           f"absolute X/Y residual P95 {residuals[0]:.4f}/{residuals[1]:.4f} px")
 
 
+def psnr(mse):
+    return 10 * math.log10(255**2 / mse) if mse else math.inf
+
+
+def photo_scores(r, key):
+    # PSNR is nonlinear. Compare pooled eye MSE, never average decibels.
+    mse = (r["left_mse"] + r["right_mse"]) / 2
+    for side in ("left_", "right_", ""):
+        error = r[side + "mse"] if side else mse
+        db = r[side + "psnr_db"]
+        if side:
+            check(0 <= error <= 255**2 and r[side + "bias"]**2 <= error + 1e-12, key)
+        if error:
+            close(db, psnr(error), (key, side), 1e-9)
+        else:
+            check(db == "", key)  # Infinite PSNR.
+
+    def inverse(db):
+        if db == "":
+            return 0
+        check(db >= 0, key)
+        return 255**2 * 10**(-db / 10)
+
+    swapped = (inverse(r["left_swapped_db"]) + inverse(r["right_swapped_db"])) / 2
+    for control, error in [("swap", swapped), ("neighbor", inverse(r["neighbor_psnr_db"]))]:
+        tied = math.isclose(mse, error, rel_tol=1e-12)  # dB round trip
+        result = "tie" if tied else "selected" if mse < error else "control"
+        check(r[control + "_result"] == result, (key, control))
+    return mse
+
+
+def photos(root, source, count, profile, parity=None):
+    """Check every quality against one selected pair. Return one source row per frame."""
+    levels = (.8, .95, 1)
+    data = table(root, "still-" + source, "index quality", product(range(count), levels))
+    shared(data.values(), "platform", source)
+    for q in levels:
+        shared([data[i, q] for i in range(count)], "chroma", (source, q))
+    fields = "width height movie_baseline_um movie_hfov_mdeg movie_shift_1e4".split()
+    errors = {q: [] for q in levels}
+    for i in range(count):
+        group = [data[i, q] for q in levels]
+        shared(group, "movie_attempted movie_matched movie_median_abs_dy_px movie_review pts_value pts_timescale", (source, i))
+        movie = group[0]
+        if parity is not None:
+            previous = parity[i,]
+            shared([previous, movie], "pts_value pts_timescale", (source, i))
+            check(all(movie["movie_" + k] == previous[k] for k in ("attempted", "matched")), (source, i))
+        else:
+            # Authored Hidden Stop follows a 30 Hz grid. The scan has aggregate counts only.
+            check((movie["pts_value"], movie["pts_timescale"]) == (i, 30), (source, i))
+
+        for j, r in enumerate(group):
+            q = r["quality"]
+            key = source, i, q
+            check(r["count"] == count and r["order"] == (j - i) % len(levels)
+                  and r["neighbor_index"] == (i - 1 if i else 1) and r["metric"] == "sRGB8_Y709"
+                  and r["source"] == ("external" if parity is not None else "authored"), key)
+            check(tuple(r[k] for k in fields) == profile and r["photo_shift_1e4"] == r["movie_shift_1e4"]
+                  and 0 < r["bytes"] <= 16 * 1024**2 and min(r["encode_ms"], r["reopen_ms"]) > 0
+                  and r["chroma"] in ("4:2:0", "4:2:2", "4:4:4", "unknown"), key)
+            close(r["photo_baseline_um"], r["movie_baseline_um"], key, 1)
+            focal = r["width"] / (2 * math.tan(math.radians(r["movie_hfov_mdeg"] / 2000)))
+            check(0 <= r["max_intrinsic_error_px"] < .001, key)
+            close(r["photo_focal_px"], focal, key, r["max_intrinsic_error_px"] + 1e-10)
+            for k in ("movie_", "photo_"):
+                n, dy, review = r[k + "matched"], r[k + "median_abs_dy_px"], r[k + "review"]
+                check(all(isinstance(v, int) for v in (r["identical_matches"], n, r[k + "attempted"]))
+                      and 0 <= r["identical_matches"] <= n <= r[k + "attempted"]
+                      and (review == "false" or (review == "true" and n >= 8)), key)
+                step = 1 if n % 2 else .5  # Median of integer pixel offsets.
+                check((0 <= dy <= 3 and dy % step == 0) if n else dy == "", key)
+            if r["identical_matches"] == r["movie_matched"] == r["photo_matched"]:
+                check(r["photo_median_abs_dy_px"] == r["movie_median_abs_dy_px"]
+                      and r["photo_review"] == r["movie_review"], key)
+            errors[q].append(photo_scores(r, key))
+
+    def counts(field):
+        return "/".join(str(sum(r[field] == label for r in data.values())) for label in ("tie", "control"))
+
+    db = " / ".join(f"{psnr(math.fsum(errors[q]) / count):.2f}" for q in levels)
+    same = " / ".join(str(sum(data[i, q]["identical_matches"] for i in range(count))) for q in levels)
+    frames = [data[i, 1] for i in range(count)]
+    matched = total(frames, "movie_matched")
+    margins = [r["psnr_db"] - r["neighbor_psnr_db"] for r in frames if "" not in (r["psnr_db"], r["neighbor_psnr_db"])]
+    weakest = f"{min(margins):+.3f} dB" if margins else "unavailable"
+    print(f"Still {source}, {count} pairs at .8 / .95 / 1. Pooled PSNR (dB) {db}, same matches {same} of {matched}, "
+          f'ties/losses neighbor {counts("neighbor_result")}, swapped {counts("swap_result")}. '
+          f"Quality 1 minimum finite neighbor margin {weakest}")
+    return frames
+
+
 def playback(root):
     for source, n, size in [("lab", 240, 3686400), ("sample", 122, 6553600)]:
         data = table(root, "timing-" + source, "pass index primary", product(range(2), range(n), ("matched", "timing")))
@@ -450,8 +545,13 @@ def playback(root):
         check(r["base_indexed"] == "equal" and (r["pts_value"], r["pts_timescale"]) == (clocks[s][i], scale)
               and (r["right_equal"], r["left_equal"]) == (("true", "false") if s == "right" else ("false", "true")), (s, i))
     parity = []
-    for name, s in [("spatial-sample", "apple"), ("solar-6-parity", "lab6"), ("solar-14-parity", "lab14")]:
-        for (i,), r in table(root, name, "index", product(range(len(clocks[s])))).items():
+    solar = (1280, 720, 11000, 50000, 140)
+    for name, s, label, profile in [("spatial-sample", "apple", "apple", (1280, 1280, 11800, 46900, 200)),
+                                   ("solar-6-parity", "lab6", "solar-6", solar),
+                                   ("solar-14-parity", "lab14", "solar-14", solar)]:
+        reference = table(root, name, "index", product(range(len(clocks[s]))))
+        photos(root, label, len(reference), profile, reference)
+        for (i,), r in reference.items():
             shared([base[s, i], r], "pts_value pts_timescale", (s, i))
             parity.append(r)
     ends = [25999, 26820, 27899, 28030, 28150]
