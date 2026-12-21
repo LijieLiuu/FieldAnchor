@@ -43,6 +43,60 @@ struct ProviderPauseTests {
         #expect(clock.time(sensor: 99.99, received: resumed + 0.010) == nil)
     }
 
+    @Test(arguments: [100.04, 100.09, 100.15])
+    func leadingTimestampCannotReclaimThePreviousObject(stamp: Double) throws {
+        // A stamp slightly ahead of the host can still be in the future when
+        // the session resumes. The provider can repeat it on either side.
+        let old = UUID(), next = UUID()
+        var live = LiveTracking(parameters: .defaults)
+        var clock = SensorClock()
+        func deliver(_ sensor: Double, _ received: Double, _ id: UUID) {
+            guard let time = clock.time(sensor: sensor, received: received) else { return }
+            live.consume(.update(observation(time, id: id)), receivedAt: received)
+        }
+        deliver(stamp, 100, old)
+        try #require(live.filter.activeID == old)
+        let paused = clock.pause()
+        try #require(paused)
+        live.clearSource(at: 100.01, parameters: .defaults)
+        clock.resume(at: 100.04)
+        deliver(stamp, 100.041, old)
+        #expect(live.filter.activeID == nil && live.count == 0)
+        deliver(stamp.nextUp, 100.042, next)
+        #expect(live.filter.activeID == next && live.decision == .acquired)
+        deliver(stamp, 100.043, old)
+        deliver(100.20, 100.20, next)
+        #expect(live.filter.activeID == next && live.count == 2)
+        #expect(!clock.needsRestart && !clock.didRealign && !clock.mappedEpoch)
+    }
+
+    @Test func resumeKeepsThePriorMaximumButAllowsSimultaneousNewEvents() {
+        var clock = SensorClock()
+        let stamp = 100.09
+        #expect(clock.time(sensor: stamp, received: 100) == stamp)
+        // Neither a later delivery of an older report nor a rejected spike
+        // should change the last usable sensor maximum.
+        #expect(clock.time(sensor: 100.03, received: 100.001) == 100.03)
+        #expect(clock.time(sensor: 102, received: 100.002) == nil)
+        for host in [100.04, 100.05] {
+            _ = clock.pause()
+            clock.resume(at: host)
+            #expect(clock.time(sensor: host, received: host) == nil)
+            #expect(clock.time(sensor: stamp.nextDown, received: host) == nil)
+            #expect(clock.time(sensor: stamp, received: host) == nil)
+        }
+        let next = stamp.nextUp
+        // Two different anchors may share a new provider tick.
+        #expect(clock.time(sensor: next, received: 100.06) == next)
+        #expect(clock.time(sensor: next, received: 100.061) == next)
+        #expect(clock.time(sensor: stamp, received: 100.062) == nil)
+        _ = clock.pause()
+        clock.resume(at: 100.3)
+        #expect(clock.time(sensor: 100.3.nextDown, received: 100.3) == nil)
+        #expect(clock.time(sensor: 100.3, received: 100.3) == 100.3)
+        #expect(!clock.needsRestart && !clock.didRealign)
+    }
+
     @Test func startupAndRepeatedPausesDoNotRetimestampOldReports() {
         var clock = SensorClock()
         clock.resume(at: 100) // No preceding pause. A valid report in flight is usable.

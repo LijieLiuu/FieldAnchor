@@ -28,7 +28,11 @@ struct SensorClock: Sendable {
     mutating func resume(at now: Double) {
         guard paused, now.isFinite else { return }
         paused = false
-        resumeBoundary = now
+        // A timestamp already accepted on a shared clock can still lead
+        // the host after a short pause. Freeze the lower bound here so a
+        // duplicate cannot seed a new acquisition. Keep equality with a
+        // later host boundary and allow multiple anchors at a new tick.
+        resumeBoundary = max(now, newestSensor.nextUp)
         awaitingFreshReport = true
         // The first delivery can bias an inferred offset. A host-time
         // cutoff on that stream could admit an old anchor as new.

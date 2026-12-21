@@ -174,6 +174,11 @@ final class TrackingCoordinator {
                 @unknown default: break
                 }
             }
+            // Without session events we cannot observe a permission change
+            // or a matching resume. Cancellation and replaced sessions own
+            // their own teardown, just as for the anchor stream above.
+            guard let self, self.session === current, !Task.isCancelled else { return }
+            self.fail("The ARKit session event stream ended. Restart tracking.")
         }
     }
 

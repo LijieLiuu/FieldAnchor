@@ -4,10 +4,31 @@
 
 ## Policy
 
-- Pause clears pending evidence. Resume establishes a host-time boundary. A clock that was already mapped to another epoch still requires a new subscription immediately.
+- Pause clears pending evidence. On a shared clock, resume requires a timestamp at least as new as the host boundary and strictly newer than the pre-pause sensor maximum. A clock that was already mapped to another epoch still requires a new subscription immediately.
 - Until the first accepted report, an absolute source-to-receipt difference over 30 s requires sustained evidence before requesting a fresh stream. The clock rejects every conflicting packet, including the one that confirms the transition. It never stamps these poses with delivery time.
 - Epoch changes need at least three increasing, distinct reports spanning 20 ms to 1 s. All transitions count at most one delivery per 5 ms. This groups bursts without destroying evidence from a provider that delivers several anchors together. For a resuming clock, source and delivery spans must agree within 10 ms. Widening that tolerance with elapsed time admits more draining queues.
 - The first accepted report clears the pending state and restores normal handling of post-boundary reports. Late reports keep their source timestamps for downstream age checks. Pre-boundary packets stay blocked. A large rollback from before the boundary still needs the stricter confirmation because a queue can drain after a fresh report. Duplicate running events leave the boundary unchanged.
+
+## When the sensor is ahead at resume
+
+The shared-clock policy tolerates a lead of up to 150 ms. In a [regression test](../../Tests/FieldAnchorTests/ProviderPauseTests.swift), the clock accepted object A at sensor time 100.090 s and receipt time 100.000 s. A pause cleared the filter. At resume, 100.040 s, a duplicate of A was **newer than the host boundary**. It acquired the empty filter and kept B from taking over, even when B later reported at 100.200 s.
+
+The new inclusive floor is `max(resumeHost, newestSensor.nextUp)`. Freezing it once keeps a second anchor at the first new tick eligible. Updating the floor on each report would suppress legitimate same-time removal and takeover. Only accepted clock samples advance the sensor maximum. A rejected spike cannot force the clock far into the future.
+
+| Independent alternatives from the same paused state | [Prior clock](https://github.com/LijieLiuu/FieldAnchor/blob/86454d45fbdd9e310930345c403fa026b2114bd5/BoxFieldLab/Core/Tracking/LiveTracking.swift) | Frozen floor |
+|---|---:|---:|
+| Exact replay of the last timestamp admitted | 1,984 | 0 |
+| Previous representable timestamp admitted | 1,860 | 0 |
+| New reading timestamped precisely at resume blocked | 0 | 1,984 |
+| First timestamp satisfying both requirements blocked | 0 | 0 |
+| Second event at that eligible timestamp blocked | 0 | 0 |
+| Restart requested | 0 | 0 |
+
+The [probe](../../Tools/ClockRecovery.swift) crosses four host origins with 33 leads (−10 through 150 ms) and 41 gaps (0 through 200 ms), both in 5 ms steps. That makes **5,412 deterministic cases** per alternative. The existing conflict, backlog, jitter and settling counts were unchanged in the comparison with `86454d4`.
+
+**Tradeoff.** When two observations share a timestamp, time alone cannot distinguish a queued duplicate from a new measurement. We prefer waiting for evidence that the source clock advanced. A genuine one-shot event at or behind the former maximum may be lost. The allowed lead bounds the timestamp overlap, with no wall-time guarantee if new reports stop. A timestamp rejected before the pause is outside this guarantee and can become eligible later. Neither the lead distribution nor this failure has been measured on a physical headset.
+
+The [coordinator](../Core/Tracking/TrackingCoordinator.swift) also stops an active session if its [session event stream](https://developer.apple.com/documentation/arkit/arkitsession) ends unexpectedly. Permission and running-state updates would otherwise be unavailable. Session identity and cancellation checks keep an old stream's termination from stopping a replacement.
 
 ## Smaller timing failures
 
@@ -87,10 +108,12 @@ scratch=$(mktemp -d "${TMPDIR:-/tmp}/fieldanchor-clock.XXXXXXXX")
 sourceFile=BoxFieldLab/Core/Tracking/LiveTracking.swift
 git show "ff51e51:$sourceFile" > "$scratch/old.swift"
 git show "dd1280a:$sourceFile" > "$scratch/intermediate.swift"
+git show "86454d4:$sourceFile" > "$scratch/previous.swift"
 sed '/^enum SensorEvent/,$d' "$scratch/old.swift" > "$scratch/before.swift"
 sed '/^enum SensorEvent/,$d' "$scratch/intermediate.swift" > "$scratch/middle.swift"
+sed '/^enum SensorEvent/,$d' "$scratch/previous.swift" > "$scratch/short.swift"
 sed '/^enum SensorEvent/,$d' "$sourceFile" > "$scratch/after.swift"
-for version in before middle after; do
+for version in before middle short after; do
     xcrun swiftc -swift-version 6 -warnings-as-errors -O \
         -module-cache-path "$scratch/modules" "$scratch/$version.swift" \
         Tools/ClockRecovery.swift -o "$scratch/$version"

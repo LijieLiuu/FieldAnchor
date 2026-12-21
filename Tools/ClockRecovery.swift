@@ -66,6 +66,43 @@ import Foundation
         futureJitterChallenge()
         boundaryChallenge()
         settlingChallenge()
+        shortPauseChallenge()
+    }
+
+    // A shared sensor may briefly lead the host. Probe both adjacent
+    // representable times and the cost if a new source reports host time.
+    private static func shortPauseChallenge() {
+        var trials = 0, repeated = 0, earlier = 0, delayed = 0
+        var blocked = 0, sameTick = 0, requests = 0
+        for origin in [1.0, 100, 12_345, 1_000_000] {
+            for leadMS in stride(from: -10, through: 150, by: 5) {
+                let last = origin + Double(leadMS) / 1_000
+                for gapMS in stride(from: 0, through: 200, by: 5) {
+                    let resume = origin + Double(gapMS) / 1_000
+                    var clock = SensorClock()
+                    precondition(clock.time(sensor: last, received: origin) == last)
+                    precondition(clock.pause())
+                    clock.resume(at: resume)
+                    trials += 1
+                    // Start each alternative from the same resumed state.
+                    var old = clock
+                    if old.time(sensor: last, received: resume) != nil { repeated += 1 }
+                    var older = clock
+                    if older.time(sensor: last.nextDown, received: resume) != nil { earlier += 1 }
+                    var fresh = clock
+                    if fresh.time(sensor: resume, received: resume) == nil { delayed += 1 }
+                    let first = last >= resume ? last.nextUp : resume
+                    let delivery = resume + 0.001
+                    if clock.time(sensor: first, received: delivery) != first { blocked += 1 }
+                    if clock.time(sensor: first, received: delivery + 0.001) != first { sameTick += 1 }
+                    if clock.needsRestart || fresh.needsRestart || old.needsRestart || older.needsRestart {
+                        requests += 1
+                    }
+                }
+            }
+        }
+        print("short_pauses,repeated_passed,earlier_passed,host_at_resume_blocked,first_blocked,twin_blocked,restarts")
+        print([trials, repeated, earlier, delayed, blocked, sameTick, requests].map(String.init).joined(separator: ","))
     }
 
     private static func batchChallenge(freshFirst: Bool) {
