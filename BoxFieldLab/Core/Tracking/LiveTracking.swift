@@ -33,7 +33,10 @@ struct SensorClock: Sendable {
         let mapped = sensor + (offset ?? 0)
         guard mapped.isFinite else { return nil }
         let rollback = sensor < newestSensor - Self.epochDistance && mapped < received - Self.epochDistance
-        let ahead = !mappedEpoch && mapped > received + Self.epochDistance
+        // A transition back to a usable shared clock follows the three-
+        // report realignment below. A different inferred epoch would have
+        // to assign a new offset and must first leave this subscription.
+        let ahead = mapped > received + Self.epochDistance && abs(difference) > Self.epochDistance
         if rollback || ahead {
             futureCount = 0
             lastFuture = -.infinity
@@ -67,6 +70,9 @@ struct SensorClock: Sendable {
         // Require distinct increasing reports whose source and delivery
         // intervals agree over at least 20 ms. A burst drained all at once
         // or two isolated spikes must not terminate a recording.
+        // Multiple anchors in one provider tick can share a timestamp.
+        // Ignore these without either confirming or breaking a valid run.
+        if suspect?.latestSensor == sensor { return }
         if var run = suspect, sensor > run.latestSensor, received > run.latestDelivery {
             let span = received - run.received
             let error = abs((sensor - run.sensor) - span)
