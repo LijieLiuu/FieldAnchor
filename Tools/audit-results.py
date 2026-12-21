@@ -38,7 +38,7 @@ def number(value):
     return x
 
 
-def table(root, name, columns, expected, measures=None):
+def table(root, name, columns, expected, measures=None, convert=number):
     """Join by experiment IDs, never file order. Validate the complete design, including empty results."""
     rows = {}
     with (root / (name + ".csv")).open(encoding="utf-8", newline="") as source:
@@ -49,13 +49,13 @@ def table(root, name, columns, expected, measures=None):
             check(set(header) == set(columns.split() + measures.split()), f"{name}: unexpected columns")
         for raw in data:
             check(None not in raw and None not in raw.values(), f"{name}:{data.line_num}: row width")
-            row = {k: number(v) for k, v in raw.items()}
+            row = {k: convert(v) for k, v in raw.items()}
             key = tuple(row[k] for k in columns.split())
             check(key not in rows, f"{name}: duplicate {key}")
             rows[key] = row
     if isinstance(expected, int):
         check(len(rows) == expected, f"{name}: expected {expected} IDs, found {len(rows)}")
-    else:
+    elif expected is not None:
         difference = set(expected) ^ rows.keys()
         check(not difference, f"{name}: missing or unexpected ID {next(iter(difference), '')}")
     return rows
@@ -90,7 +90,27 @@ def fusion(root):
                   ((g, *c) for g in (1, 2, 3, 4, 5, 6, 123, 456) for c in cases))
     for room, signal, trial in product(rooms, INPUTS, conditions):
         group = [runs[room, signal, trial, method] for method in methods]
-        shared(group, "paired queries", (room, signal, trial))
+        key = room, signal, trial
+        shared(group, "paired queries pose_delay_us gyro_delay_us", key)
+        pose = {"zero": 0, "short": 20000, "long": 80000}.get(trial, 40000)
+        gyro = 35000 if trial == "late" else 5000
+        check(group[0]["pose_delay_us"] == pose and group[0]["gyro_delay_us"] == gyro, key)
+        # Removing specific force must preserve the attitude and support mask.
+        shared([runs[(*key, m)] for m in ("kalmanCV", "kalman")],
+               "fallback fallback_point_sse_mm2 angle_rms_deg angle_p95_deg angle_peak_deg updates lag_pairs", key)
+        if trial == "zero" and signal == "optical":
+            check(group[0]["point_peak_mm"] == group[0]["angle_peak_deg"] == 0, key)
+        if trial == "late":
+            check(runs[(*key, "kalman")]["fallback"] == group[0]["paired"], key)
+            shared([runs[(*key, "kalman")], runs[(*key, "adaptive")]],
+                   "point_rms_mm point_p95_mm point_peak_mm angle_rms_deg origin_rms_mm symmetric_rms_mm", key)
+            # A delayed IMU invalidates the forecast, not the earlier optical corrections.
+            shared([runs[(*key, "kalman")], runs[room, signal, "nominal", "kalman"]],
+                   "updates nis_sum above95 above99 lag_pairs lag_xy lag_xx lag_yy", key)
+        if trial in ("mount", "clock", "bias", "forceBias", "outage", "late"):
+            for m in ("adaptive", "velocity"):
+                shared([runs[(*key, m)], runs[room, signal, "nominal", m]],
+                       "paired point_rms_mm angle_rms_deg origin_rms_mm", key)
         for r in group:
             check(0 <= r["fallback"] <= r["paired"] <= r["visible"] <= r["queries"], f"Coverage {room}")
     for key, row in tails.items():
@@ -128,20 +148,104 @@ def fusion(root):
         close(peak["age_ms"] * 1000, tail["peak_optical_age_us"], method)
         check(all(peak[k] == tail["peak_" + k] for k in ("room", "query_us", "fallback")), f"Peak ID {signal} {method}")
     for signal in INPUTS:
-        adaptive, cv, fused = [ref[signal, m]["point_rms"] for m in ("adaptive", "kalmanCV", "kalman")]
-        check(fused <= .8 * min(adaptive, cv), f"Frozen 20% criterion {signal}")
-        print(f"Held-out {signal}, 44,953/44,958 paired. Adaptive / CV / fused point RMS (mm) "
-              f'{adaptive:.3f} / {cv:.3f} / {fused:.3f}, fused P95 {ref[signal, "kalman"]["point_p95"]:.3f}')
+        arms = ("velocity", "adaptive", "kalmanCV", "kalman")
+        velocity, adaptive, cv, fused = [ref[signal, m]["point_rms"] for m in arms]
+        nominal = [runs[room, signal, "nominal", "kalman"] for room in rooms[3:]]
+        gains = [1 - r["point_rms_mm"] / runs[r["room"], signal, "nominal", m]["point_rms_mm"]
+                 for r in nominal for m in ("adaptive", "kalmanCV")]
+        check(fused <= .8 * min(adaptive, cv) and min(gains) >= .2 and fused < velocity, f"Frozen criterion {signal}")
+        print(f"Held-out {signal}, 44,953/44,958 paired. Two-sample velocity / Adaptive / Kalman without acceleration / "
+              f"fused point RMS (mm) {velocity:.3f} / {adaptive:.3f} / {cv:.3f} / {fused:.3f}, "
+              f'fused P95/peak {ref[signal, "kalman"]["point_p95"]:.3f}/{ref[signal, "kalman"]["point_peak"]:.2f}, '
+              f"smallest room gain over Adaptive or matched Kalman {min(gains):.1%}")
+        # Pool corrections by updates, not by the number of pose queries.
+        updates = total(nominal, "updates")
+        nis = total(nominal, "nis_sum") / updates
+        rate = total(nominal, "above95") / updates
+        lag = total(nominal, "lag_xy") / math.sqrt(total(nominal, "lag_xx") * total(nominal, "lag_yy"))
+        check(updates == 44954 and abs(lag) <= 1 and all(
+            0 <= r["above99"] <= r["above95"] <= r["updates"] and 0 <= r["lag_pairs"] < r["updates"]
+            and r["nis_sum"] >= 0 for r in nominal), signal)
+        print(f"Nominal {signal}, {updates:,} corrections, mean NIS {nis:.3f}, "
+              f"above 95% cutoff {rate:.3%}, lag one {lag:.3f}")
+    faults = ("short", "nominal", "long", "mount", "occlusion", "outage")
+    effects = [[runs[r, "optical", c, "kalman"] for r in rooms[3:]] for c in faults]
+    short, nominal, long, mount, occlusion, outage = [pooled(g, "point_rms_mm") for g in effects]
+    check(short < nominal < long and mount > ref["optical", "velocity"]["point_rms"]
+          and nominal < occlusion < outage and total(effects[-1], "fallback") == 6141, "Timing and sensor faults")
+    print(f"Held-out clean RMS (mm), 20/40/80 ms optical delay {short:.3f}/{nominal:.3f}/{long:.3f}, "
+          f"15° mount error {mount:.3f}, optical / IMU gaps {occlusion:.3f}/{outage:.3f}, 35 ms IMU delay all fallback")
+    for models, subset, label in [(("sustained", "adaptive"), rooms, "All six rooms"),
+                                  (("adaptive", "corrected"), rooms[3:], "Held-out gyro")]:
+        groups = [[runs[room, "optical", "nominal", m] for room in subset] for m in models]
+        a, b = groups
+        check(pooled(a, "angle_rms_deg") > pooled(b, "angle_rms_deg")
+              and pooled(a, "point_rms_mm") < pooled(b, "point_rms_mm")
+              and pooled(a, "symmetric_rms_mm") > pooled(b, "symmetric_rms_mm"), label)
+        print(label, " / ".join(models), "angle (°), +Y and symmetric point RMS (mm)",
+              " → ".join(f'{pooled(g, "angle_rms_deg"):.3f}, {pooled(g, "point_rms_mm"):.3f}, '
+                         f'{pooled(g, "symmetric_rms_mm"):.3f}' for g in groups))
     controls = "matched halfPositionNoise doublePositionNoise tenfoldProcessDensity correlatedMeasurements"
     for key, r in table(root, "fusion-calibration", "condition", product(controls.split())).items():
         for num, ratio in [("nis_sum", "mean_nis"), ("above95", "fraction_above95"), ("above99", "fraction_above99")]:
             close(r[num] / r["updates"], r[ratio], key, 1e-12)
         close(r["lag_xy"] / math.sqrt(r["lag_xx"] * r["lag_yy"]), r["lag1"], key, 1e-12)
+        check(r["updates"] == 245760 and r["lag_pairs"] == 244736, key)
+        if r["condition"] == "matched":
+            close(r["mean_nis"], 2.999, key, .0005)
+            close(r["fraction_above95"], .0494, key, .00005)
+            print(f'Matched synthetic control, mean NIS {r["mean_nis"]:.3f}, '
+                  f'above 95% cutoff {r["fraction_above95"]:.2%}')
+
+
+def synthetic(root, tilts):
+    dense = "still noisyStill slow sweep stopGo reversal occlusion impulses reach fastPickup lateralSpike corner".split()
+    sparse = ("still slide300 slide500 interruptedSlide stopGo reversal impulses "
+              "pairedClutter pairedRamp pauseReturn pauseEcho").split()
+    base = {}
+    for name, motions, rates, seeds, trials, scored, paired in [
+        ("dense", dense + tilts, (15, 30, 60, 90), (71, 517, 9041, 20021, 34019, 74131), 12, 3525120, 3525051),
+        ("sparse", sparse, (5, 8, 15), (29,), 30, 980020, 978254)
+    ]:
+        ids = list(product(motions, rates, seeds))
+        origin, point = [table(root, prefix + name, "motion hz first_seed", ids) for prefix in ("", "attachment-")]
+        queries = 8640 if name == "dense" else 29700
+        for k, r in origin.items():
+            p = point[k]
+            visible = [p[m + "_visible"] for m in ("balanced", "smooth", "responsive")]
+            phone = k[0] in tilts
+            check((p["target"], p["center_y_mm"]) == (("phone", 81) if phone else ("box", 60))
+                  and p["trials"] == trials and p["total"] == r["scored"] + r["lost"] == queries
+                  and 0 <= r["temporary"] <= r["scored"] == p["balanced_visible"]
+                  and 0 < p["paired"] <= min(visible) <= max(visible) <= p["union"] <= p["total"], k)
+            # A pure yaw cannot move a Y-axis attachment. Compare only equal masks.
+            if not phone and r["scored"] == p["paired"]:
+                for method, label in (("held", "held"), ("display", "balanced")):
+                    for stat in ("_rms_mm", "_p95_mm", "_peak_mm"):
+                        close(r[method + stat], p[label + stat], k, .001001)
+        rows = list(origin.values())
+        check(total(rows, "scored") == scored and total(point.values(), "paired") == paired, name)
+        check((total(rows, "temporary"), total(rows, "stale")) ==
+              ((43931, 299203) if name == "dense" else (34446, 0)), name)
+        methods = ("held", "kalman", "ungated", "display")
+        print(f"{name} origin, {scored:,} scored, {total(rows, 'temporary'):,} temporary, "
+              f"{total(rows, 'lost')} lost, Hold / gated Kalman / plain Kalman / Balanced RMS (mm)",
+              " / ".join(f"{pooled(rows, m + '_rms_mm', 'scored'):.3f}" for m in methods))
+        if name == "dense":
+            base.update(dense=origin, attachment=point)
+        else:
+            clean = [r for r in rows if r["motion"] not in ("impulses", "pairedClutter", "pairedRamp", "pauseEcho")]
+            plain = pooled(clean, "ungated_rms_mm", "scored")
+            balanced = pooled(clean, "display_rms_mm", "scored")
+            check(plain < balanced, "Sparse comparison without injected corruption")
+            print(f"Sparse without injected corruption, plain Kalman / Balanced RMS (mm) {plain:.3f} / {balanced:.3f}")
+    return base
 
 
 def adaptive(root):
     motions = "tiltStill tiltNoisy tiltCarry tiltTurn tiltSpike".split()
-    ids = list(product(motions, (15, 30, 60, 90), (71, 517, 9041, 20021, 34019, 74131)))
+    standard = synthetic(root, motions)
+    ids = [key for key in standard["dense"] if key[0] in motions]
     for study, error, weight, label in [("dense", "display_angle_rms_deg", "scored", "Dense angle (°)"),
                                         ("attachment", "balanced_rms_mm", "paired", "Attachment (mm)")]:
         before, after = [table(root, model + "-" + study, "motion hz first_seed", ids)
@@ -150,7 +254,12 @@ def adaptive(root):
             a, b = before[k], after[k]
             check(a["turn_model"] == "sustained" and b["turn_model"] == "adaptive"
                   and a[weight] == b[weight] == 8640, f"{study} {k}")
-            shared([a, b], "held_rms_mm held_peak_mm held_p95_mm", k)
+            control = standard[study][k]
+            # Only the displayed angle and derived attachment errors may change.
+            fixed = " ".join(f for f in control if f != error) if study == "dense" else (
+                "trials target center_y_mm total paired union balanced_visible smooth_visible responsive_visible "
+                "held_rms_mm held_peak_mm held_p95_mm")
+            shared([control, a, b], fixed, k)
         wins = sum(after[k][error] < before[k][error] for k in ids)
         print(f"{label} sustained → adaptive RMS {pooled(before.values(), error, weight):.3f} → "
               f"{pooled(after.values(), error, weight):.3f}, lower in {wins}/{len(ids)} cells")
@@ -164,19 +273,32 @@ def adaptive(root):
     keys = "sequence input delay_samples stride phase method"
     base = table(root, "mocap", keys, ((*c, m) for c in cases for m in names))
     new = table(root, "adaptive-mocap", keys, ((*c, p + "Adaptive") for c in cases for p in presets))
+    support = "paired visible queries mean_age_ms max_age_ms mean_delay_ms max_delay_ms"
+    check(sum(base[(*c, "hold")]["queries"] for c in cases) == 540864, "Freiburg queries per method")
+    for c in cases:
+        shared([base[(*c, m)] for m in names], support, c)
     wins = {p: 0 for p in presets}
+    improved = higher_peak = 0
     for k, r in new.items():
         p = k[-1].replace("Adaptive", "")
         prior = base[(*k[:-1], p + "Turns")]
-        shared([prior, r], "paired visible queries mean_age_ms max_age_ms translation_mm_rms", k)
+        shared([prior, r], support + " translation_mm_rms translation_mm_p95 translation_mm_max", k)
         wins[p] += r["rotation_deg_rms"] < prior["rotation_deg_rms"]
+        if p == "balanced":
+            check(r["rotation_deg_p95"] < prior["rotation_deg_p95"] and r["paired"] == r["visible"] == r["queries"], k)
+            improved += r["point_mm_rms"] < prior["point_mm_rms"]
+            higher_peak += r["point_mm_max"] > prior["point_mm_max"]
+    check((wins["balanced"], improved, higher_peak) == (192, 184, 37), "Balanced Freiburg gains and losses")
     print("Freiburg angular RMS lower than sustained,", ", ".join(f"{p} {n}/{len(cases)}" for p, n in wins.items()))
+    print(f"Balanced Adaptive point RMS lower in {improved} conditions, point peak higher in {higher_peak}")
     for signal in signals:
         groups = [[dataset[s, signal, 4, 1, 0, name] for s in sequences] for dataset, name in
-                  [(base, "balancedTurns"), (new, "balancedAdaptive")]]
+                  [(base, "velocity"), (base, "balancedTurns"), (new, "balancedAdaptive")]]
         check(all(total(g, "paired") == 16902 for g in groups), f"Freiburg coverage {signal}")
-        print(f"Freiburg {signal}, four-sample delay, Balanced angular RMS (°)",
-              " → ".join(f"{pooled(g, 'rotation_deg_rms'):.3f}" for g in groups))
+        angles = [pooled(g, "rotation_deg_rms") for g in groups]
+        check(angles[2] < angles[1] and (angles[0] < angles[2]) == (signal == "asRecorded"), signal)
+        print(f"Freiburg {signal}, four-sample delay, velocity / Sustained / Adaptive angle (°), point RMS (mm)",
+              " / ".join(f"{a:.3f}, {pooled(g, 'point_mm_rms'):.3f}" for a, g in zip(angles, groups)))
 
     cases = list(product(motions, (5, 8, 15, 30, 60, 90), ("false", "true")))
     models = ("hold", "balanced", "balancedTurns", "balancedAdaptive")
@@ -184,9 +306,14 @@ def adaptive(root):
     for c in cases:
         group = [data[(*c, m)] for m in models]
         shared(group, "first_seed trials total paired", c)
+        check(group[0]["first_seed"] == 274001 and group[0]["trials"] == 30, c)
         check(all(0 < r["paired"] <= r["visible"] <= r["total"] == 29700 for r in group), c)
     wins = sum(data[(*c, models[-1])]["angle_rms_deg"] < data[(*c, models[-2])]["angle_rms_deg"] for c in cases)
-    print(f"Recovery angular RMS lower than sustained in {wins}/{len(cases)} paired cells")
+    paired = sum(data[(*c, "hold")]["paired"] for c in cases if c[-1] == "true")
+    hold, adaptive = [data["tiltCarry", 5, "true", m]["center_rms_mm"] for m in ("hold", models[-1])]
+    check(paired == 890065 and hold < adaptive, "Sparse recovery")
+    print(f"Recovery angular RMS lower than sustained in {wins}/{len(cases)} cells, "
+          f"{paired:,}/891,000 paired with gaps. 5 Hz carry point RMS, Hold / Adaptive (mm) {hold:.3f} / {adaptive:.3f}")
 
 
 def outages(root):
@@ -209,11 +336,13 @@ def outages(root):
         n = carry["carry_fallback"] - carry["no_cache"]
         check(carry["queries"] == carry["paired"] + carry["missing"]
               and 0 <= n <= carry["carry_fallback"] <= carry["paired"]
+              and 0 <= carry["linked"] <= carry["resumed"] <= carry["paired"]
+              and (c[4] != 900 or carry["linked"] == 0)
               and 0 <= carry["bright_onsets"] <= carry["bright"] <= carry["adjacent"] <= carry["paired"], c)
         for r in group:
             used = r["held"] + r["secant"]
             check(r["held"] == (n if r is cache else 0) and r["secant"] == (n if r is coast else 0)
-                  and (r["relock_rms_mps"] != "") == bool(r["linked"]), c)
+                  and (r["relock_rms_mps"] != "") == (r["relock_peak_mps"] != "") == bool(r["linked"]), c)
             for reference in ("carry", "cache"):
                 good, bad, loss = r["better_" + reference], r["worse_" + reference], r["peak_loss_" + reference + "_mm"]
                 if used and (reference == "carry" or r is coast):
@@ -230,6 +359,13 @@ def outages(root):
     check(r["better_carry"] == r["secant"] and r["worse_cache"] == 5, f"Documented individual losses {c}")
     print(f"Outages, coast lower RMS in {wins}/{overlap}, unchanged peak in {same_peak}. 250 ms example, "
           f'{r["worse_cache"]}/{r["secant"]} worse than cache by >1 mm, peak loss {r["peak_loss_cache_mm"]:.2f} mm')
+    returns = [data[(*c[:-1], "return", m)] for m in methods[1:]]
+    shared(returns, "point_peak_mm relock_peak_mps", c)
+    v = [r["relock_rms_mps"] for r in returns]
+    r = returns[0]
+    check((r["linked"], r["resumed"]) == (184, 185) and v[0] > v[1] > v[2], "Return velocity")
+    print(f'250 ms example, {r["linked"]}/{r["resumed"]} returns with predecessors. Carry / cache / coast velocity '
+          f'RMS (m/s) {v[0]:.2f} / {v[1]:.2f} / {v[2]:.2f}, unchanged peak {r["relock_peak_mps"]:.2f} m/s')
 
 
 def returns(root):
@@ -239,15 +375,32 @@ def returns(root):
         for c in cases:
             spike, genuine = data[(*c, "spike")], data[(*c, "genuine")]
             shared([spike, genuine], "axes deferred", c)
-            n = spike["axes"]
-            # The same first report is either accepted or deferred. Its two possible truths
-            # partition the squared chord error for a +Y pin over Fibonacci-sphere axes.
-            y2 = sum((1 - (2 * i + 1) / n) ** 2 for i in range(n)) / n
-            chord = 2 * 81 * math.sin(math.radians(c[-1]) / 2) * math.sqrt(1 - y2)
-            close(math.hypot(spike["first_rms_mm"], genuine["first_rms_mm"]), chord, (name, c), .001)
-            check(0 <= spike["deferred"] <= n and spike["third_peak_mm"] == genuine["third_peak_mm"] == 0, c)
-        print(f"{name}, first-report spike / genuine RMS at 300 ms, 30 Hz, 180° (mm)",
-              " / ".join(f'{data[300000, 30, 180, t]["first_rms_mm"]:.3f}' for t in ("spike", "genuine")))
+            gap, hz, degrees = c
+            angle = math.radians(degrees)
+            # The distance from an 81 mm +Y pin to each Fibonacci-sphere axis
+            # sets its chord length. The first observation is identical in both arms.
+            n = 256
+            chord = 2 * 81 * math.sin(angle / 2)
+            distances = [chord * math.sqrt(1 - (1 - (2 * i + 1) / n) ** 2) for i in range(n)]
+            fast = angle > .4 + 7 * gap / 1e6 + 9e-6
+            defer = [fast and (gap == 250000 or (name == "turn-returns" and gap <= 750000 and d > 50.0005))
+                     for d in distances]
+            check(spike["axes"] == n and spike["deferred"] == sum(defer), (name, c))
+            for real, r in ((False, spike), (True, genuine)):
+                errors = [d if held == real else 0 for d, held in zip(distances, defer)]
+                for stat, expected in (("rms", math.sqrt(math.fsum(e * e for e in errors) / n)),
+                                       ("p95", p95(errors)), ("peak", max(errors))):
+                    close(r["first_" + stat + "_mm"], expected, (name, c, r["truth"], stat), .00051)
+                    check(0 <= r["second_" + stat + "_mm"] <= r["second_peak_mm"], (name, c))
+                    check(r["third_" + stat + "_mm"] == 0, (name, c))
+                    if not real and gap > 250000:
+                        expected = 0 if hz == 5 and angle <= 1.8 else expected
+                        close(r["second_" + stat + "_mm"], expected, (name, c, "second", stat), .00051)
+            check(genuine["second_untracked"] == genuine["second_peak_mm"] == 0
+                  and spike["second_untracked"] == (n - sum(defer) if hz == 5 and angle > 1.8 else 0), (name, c))
+        a, b = [data[300000, 30, 180, t] for t in ("spike", "genuine")]
+        print(f'{name}, 300 ms, 30 Hz, 180°, {a["deferred"]}/{n} deferred. Spike RMS {a["first_rms_mm"]:.3f} mm, '
+              f'genuine first → second RMS {b["first_rms_mm"]:.3f} → {b["second_rms_mm"]:.3f} mm')
 
     data = table(root, "occlusion-relock", "kind policy", product(("box", "phone", "keyboard"), ("discard", "reuse")))
     for (kind, policy), r in data.items():
@@ -362,6 +515,12 @@ def stereo(root):
             shared([old[k], r], "attempted accepted exact wrong_visible false_occluded", k)
             for field in ("depth_labels", "wrong_depth_labels"):
                 check(r["initial_" + field] == old[k][field], k)
+    # At the vertical search limit a correct match is still ineligible for a depth label.
+    for w, seed in product(WIDTHS, (7, 113, 239)):
+        clean, edge, beyond = [truth[s, w, seed] for s in ("distinct", "vertical3", "vertical4")]
+        shared([clean, edge, beyond], "attempted near_dx far_dx", (w, seed))
+        check(edge["dy"] == 3 and beyond["dy"] == 4 and edge["depth_labels"] == beyond["accepted"] == 0
+              and edge["accepted"] == edge["exact"] == clean["exact"] == clean["depth_labels"] > 0, (w, seed))
     for prefix in ("initial_", ""):
         wrong = total(truth.values(), prefix + "wrong_depth_labels")
         print(f'Known planes {"before" if prefix else "after"} guard, {wrong:,} wrong, '
@@ -376,8 +535,17 @@ def stereo(root):
         group = [phases[(*c, m)] for m in methods]
         shared(group, "year right_shift_px integer_radius_px attempted known", c)
         for r in group:
+            faults = [r[k] for k in ("bad_dx", "bad_dy", "right_nearer")]
             check(0 <= r["flagged"] <= r["scored"] <= min(r["known"], r["accepted"]) <= r["attempted"]
+                  and 0 <= min(faults) <= max(faults) <= r["flagged"] <= sum(faults)
+                  and 0 <= r["flagged_edge"] <= min(r["on_edge"], r["flagged"])
+                  and max(r["on_edge"], r["over_integer_range"]) <= r["scored"]
+                  and (c[1] != "exposure" or r["scored"] == 0)
                   and (r["max_abs_dx_px"] != "") == (r["scored"] > 0), c)
+    # Even agreement can select the wrong surface when the truth is outside the search.
+    jade = phases["Jadeplant", "center", "agreement"]
+    check(jade["right_shift_px"] == 107 and jade["integer_radius_px"] == 35
+          and jade["over_integer_range"] > 0 and jade["max_abs_dx_px"] > 112, "Jadeplant range failure")
     combined = [phases[(*c, "combined")] for c in trials]
     print(f'Middlebury, {len(trials)} trials including repeated scenes. Combined flags '
           f'{total(combined, "flagged")}/{total(combined, "scored")}, worst {max(r["max_abs_dx_px"] or 0 for r in combined):.2f} px')
@@ -411,8 +579,16 @@ def photometric(root, truth, trials):
     before = table(root, "stereo", ids, 231)
     decoded = table(root, "stereo-depth", ids, before)
     for k, r in decoded.items():
-        shared([before[k], r], "sample outcome attempted_patches matches unmatched_patches", k)
+        shared([before[k], r], " ".join(f for f in before[k] if f not in ("encode_ms", "inspect_ms")), k)
+        if r["outcome"] in ("matched", "no_matches"):
+            n = r["matches"]
+            check(r["vertical_search_radius_px"] == 3 and n + r["unmatched_patches"] == r["attempted_patches"]
+                  and r["depth_labels"] + r["ambiguous_matches"] + r["over_1px_dy"] == n
+                  and (0 <= r["p95_abs_dy_px"] <= r["max_abs_dy_px"] <= 3 if n else r["max_abs_dy_px"] == ""), k)
     eligible = {k: r["depth_labels"] for k, r in decoded.items() if r["outcome"] in ("matched", "no_matches")}
+    encoded = [decoded[k] for k in eligible]
+    print(f'HEIC {len(encoded)} pairs, {total(encoded, "matches"):,}/{total(encoded, "attempted_patches"):,} matches, '
+          f'{total(encoded, "over_1px_dy")} over 1 px vertical and {total(encoded, "ambiguous_matches")} ambiguous')
     heic = table(root, "photometric-heic", "scene width seed_or_time_s", eligible)
     for k, r in heic.items():
         check(r["wrong"] == r["wrong_retained"] == "" and 0 <= r["retained"] <= r["eligible"] == eligible[k], k)
@@ -708,10 +884,44 @@ def playback(root):
           f'{total(starts.values(), "backsteps")} → 0')
 
 
+def compare_tracking(root, rerun):
+    """Compare every published CSV field in the decision-time regression, including counts and blank cells."""
+    groups = [
+        ("synthetic", "motion hz first_seed", "dense sparse attachment-dense attachment-sparse turns-dense "
+         "turns-attachment adaptive-dense adaptive-attachment"),
+        ("synthetic", "motion hz gap model", "adaptive-recovery"),
+        ("synthetic", "gap_us hz rotation_deg truth", "turn-returns"),
+        ("recorded", "sequence input delay_samples stride phase method", "mocap adaptive-mocap"),
+        ("recorded", "room input condition method", "fusion"),
+        ("recorded", "rooms input condition method", "fusion-tails"),
+        ("recorded", "rooms input condition base_us gap_ms window method", "fusion-outages")
+    ]
+    counts = {"synthetic": 0, "recorded": 0}
+    for domain, columns, names in groups:
+        for name in names.split():
+            filename = name + ".csv"
+            check(not (root / filename).samefile(rerun / filename), f"Supply a separate rerun of {filename}")
+            # Compare the saved decimal strings. Do not round-trip through float or use a tolerance.
+            expected = table(root, name, columns, None, convert=str)
+            actual = table(rerun, name, columns, expected, convert=str)
+            for key, row in expected.items():
+                if actual[key] != row:
+                    fields = sorted(k for k in row.keys() | actual[key].keys() if row.get(k) != actual[key].get(k))
+                    raise ValueError(f"{name} {key}: changed {', '.join(fields)}")
+            counts[domain] += len(expected)
+    check(counts == {"synthetic": 1794, "recorded": 9872}, "Tracking comparison coverage")
+    print("Tracking comparison, 1,794 synthetic and 9,872 optical, fusion and outage rows identical at saved precision")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("directory", nargs="?", type=Path, default=DEFAULT, help="Measurements directory")
-    root = parser.parse_args().directory
+    parser.add_argument("--compare-tracking", type=Path, metavar="DIR",
+                        help="Also compare all 15 tracking tables with separate same-name CSVs in DIR, field for field")
+    args = parser.parse_args()
+    root = args.directory
+    if args.compare_tracking:
+        compare_tracking(root, args.compare_tracking)
     fusion(root)
     adaptive(root)
     returns(root)
