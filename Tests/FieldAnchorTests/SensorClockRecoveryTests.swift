@@ -81,6 +81,99 @@ struct SensorClockRecoveryTests {
         }
     }
 
+    @Test(arguments: [24.0, 30, 60, 90, 120])
+    func compressedDeliveriesCannotRebaseAnInferredClock(hz: Double) throws {
+        // 350 traces with positive or negative inferred offsets, on both
+        // sides of the 30 second threshold for restarting the provider.
+        for initial in [1.0, 1_001.0] {
+            for jump in [0.25, 1, 10, 20, 29, 31, 100] {
+                for spacing in [0.0, 0.00001, 0.0001, 0.0005, 0.001] {
+                    var clock = SensorClock()
+                    #expect(clock.time(sensor: initial, received: 501) == 501)
+                    for i in 0..<12 {
+                        let source = initial + jump + Double(i) / hz
+                        let delivery = 501.01 + Double(i) * spacing
+                        #expect(clock.time(sensor: source, received: delivery) == nil)
+                        #expect(!clock.needsRestart && !clock.didRealign)
+                    }
+                    #expect(clock.offset == 501 - initial)
+                    let next = clock.time(sensor: initial + 0.2, received: 501.2)
+                    let recovered = try #require(next)
+                    #expect(abs(recovered - 501.2) < 1e-9)
+                }
+            }
+        }
+    }
+
+    @Test func jitteredClockChangesRecoverWithinFiveReports() throws {
+        // 1,500 valid traces. Realignment must happen exactly once even
+        // when arrival jitter changes sign near the confirmation threshold.
+        var seed: UInt64 = 201
+        for hz in [24.0, 30, 60, 90, 120] {
+            for start in [1.0, 1_001, 0] {
+                let shared = start == 0
+                for _ in 0..<100 {
+                    var clock = SensorClock()
+                    _ = clock.time(sensor: shared ? 1 : start, received: 501.24)
+                    var corrected = false
+                    for i in 0..<12 {
+                        seed = seed &* 6_364_136_223_846_793_005 &+ 1
+                        let jitter = Double(seed >> 32) / Double(UInt32.max) * 0.008 - 0.004
+                        let t = 0.25 + Double(i) / hz
+                        let source = (shared ? 501 : start) + t
+                        let receipt = 501 + t + 0.020 + jitter
+                        let result = clock.time(sensor: source, received: receipt)
+                        #expect(!clock.needsRestart)
+                        if clock.didRealign {
+                            #expect(!corrected && i < 5)
+                            let recovered = try #require(result)
+                            #expect(abs(recovered - (shared ? source : receipt)) < 1e-9)
+                            corrected = true
+                        }
+                    }
+                    #expect(corrected)
+                }
+            }
+        }
+    }
+
+    @Test func compressedSharedClockReadingsCannotInterruptAnInferredClock() {
+        var clock = SensorClock()
+        #expect(clock.time(sensor: 1, received: 501) == 501)
+        for i in 0..<3 {
+            let source = 501.01 + Double(i) / 30
+            let delivery = 501.01 + Double(i) / 10_000
+            #expect(clock.time(sensor: source, received: delivery) == nil)
+        }
+        #expect(clock.mappedEpoch && !clock.needsRestart && !clock.didRealign)
+        #expect(clock.time(sensor: 1.2, received: 501.2) == 501.2)
+    }
+
+    @Test(arguments: [30, 60, 90, 120])
+    func advancingClocksRecoverOnceDespiteDuplicateAnchors(hz: Int) throws {
+        for shared in [false, true] {
+            var clock = SensorClock()
+            #expect(clock.time(sensor: 1, received: 501) == 501)
+            let required = hz == 120 ? 4 : 3
+            for i in 1...required {
+                let t = Double(i) / Double(hz)
+                let source = shared ? 501 + t : 1.22 + t
+                let result = clock.time(sensor: source, received: 501 + t)
+                if i == required {
+                    let recovered = try #require(result)
+                    #expect(abs(recovered - (501 + t)) < 1e-9)
+                    #expect(clock.didRealign)
+                    #expect(clock.mappedEpoch == !shared)
+                } else {
+                    #expect(result == nil && !clock.didRealign)
+                }
+                let duplicate = clock.time(sensor: source, received: 501 + t + 0.00001)
+                #expect(duplicate == result)
+                #expect(!clock.didRealign && !clock.needsRestart)
+            }
+        }
+    }
+
     @Test func sharedClockCanAlsoJumpForwardWithoutRetimingPackets() {
         var clock = SensorClock()
         #expect(clock.time(sensor: 15, received: 15) == 15)

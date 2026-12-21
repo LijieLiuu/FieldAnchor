@@ -7,14 +7,14 @@ import simd
 struct SensorClock: Sendable {
     private(set) var offset: TimeInterval?
     private(set) var didRealign = false
-    private var futureCount = 0
-    private var lastFuture = -Double.infinity
     private var newestSensor = -Double.infinity
     private(set) var needsRestart = false
 
     // A different epoch can look like a queue of old updates. Detect a
     // sustained clock conflict, but never promote the suspect poses to "now".
+    private enum Transition { case restart, realign, shared }
     private struct Discontinuity {
+        let transition: Transition
         let sensor: Double
         let received: Double
         var latestSensor: Double
@@ -33,46 +33,41 @@ struct SensorClock: Sendable {
         let mapped = sensor + (offset ?? 0)
         guard mapped.isFinite else { return nil }
         let rollback = sensor < newestSensor - Self.epochDistance && mapped < received - Self.epochDistance
-        // A transition back to a usable shared clock follows the three-
-        // report realignment below. A different inferred epoch would have
-        // to assign a new offset and must first leave this subscription.
+        // A jump to another inferred epoch requires a new subscription.
+        // A usable shared clock can instead pass the realignment check below.
         let ahead = mapped > received + Self.epochDistance && abs(difference) > Self.epochDistance
         if rollback || ahead {
-            futureCount = 0
-            lastFuture = -.infinity
-            checkDiscontinuity(sensor: sensor, received: received)
+            needsRestart = confirmed(.restart, sensor: sensor, received: received)
             return nil
         }
-        suspect = nil
         if mapped > received + 0.15 {
-            // Never infer a different epoch for a clock we already share.
-            // Require three distinct advancing reports before abandoning an
-            // inferred mapping. A repeated packet cannot force a restart.
-            guard mappedEpoch, sensor != lastFuture else { return nil }
-            futureCount = sensor > lastFuture ? futureCount + 1 : 1
-            lastFuture = sensor
-            guard futureCount == 3 else { return nil }
-            // A new shared-clock reading can itself still be too far
-            // ahead. Keep the old mapping until a usable segment arrives.
-            futureCount = 0
+            // A late first delivery can bias an inferred offset. Require the
+            // same evidence of sustained progress as a full provider restart.
+            // A burst of distinct updates must not retime a good segment.
             let candidate = abs(difference) > Self.epochDistance ? difference : 0
-            guard sensor + candidate <= received + 0.15 else { return nil }
+            guard mappedEpoch, sensor + candidate <= received + 0.15 else {
+                suspect = nil
+                return nil
+            }
+            let transition: Transition = candidate == 0 ? .shared : .realign
+            guard confirmed(transition, sensor: sensor, received: received) else { return nil }
             offset = candidate
             didRealign = true
         }
-        futureCount = 0
-        lastFuture = -.infinity
+        suspect = nil
         newestSensor = didRealign ? sensor : max(sensor, newestSensor)
         return sensor + (offset ?? 0)
     }
 
-    private mutating func checkDiscontinuity(sensor: Double, received: Double) {
+    private mutating func confirmed(_ transition: Transition, sensor: Double, received: Double) -> Bool {
         // Require distinct increasing reports whose source and delivery
         // intervals agree over at least 20 ms. A burst drained all at once
         // or two isolated spikes must not terminate a recording.
         // Multiple anchors in one provider tick can share a timestamp.
         // Ignore these without either confirming or breaking a valid run.
-        if suspect?.latestSensor == sensor { return }
+        // Evidence for one transition cannot confirm a different one.
+        if suspect?.transition != transition { suspect = nil }
+        if suspect?.latestSensor == sensor { return false }
         if var run = suspect, sensor > run.latestSensor, received > run.latestDelivery {
             let span = received - run.received
             let error = abs((sensor - run.sensor) - span)
@@ -81,12 +76,12 @@ struct SensorClock: Sendable {
                 run.latestDelivery = received
                 run.count += 1
                 suspect = run
-                needsRestart = run.count >= 3 && span >= 0.020 - 1e-9
-                return
+                return run.count >= 3 && span >= 0.020 - 1e-9
             }
         }
-        suspect = Discontinuity(sensor: sensor, received: received, latestSensor: sensor,
-                                latestDelivery: received, count: 1)
+        suspect = Discontinuity(transition: transition, sensor: sensor, received: received,
+                                latestSensor: sensor, latestDelivery: received, count: 1)
+        return false
     }
 }
 
