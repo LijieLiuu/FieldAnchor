@@ -99,6 +99,7 @@ With a Swift 6.4+ build and visionOS 27 or later, look for **Moving object** wit
 ## Performance and accessibility
 
 - [ ] Capture Instruments traces for stationary tracking, movement, recovery, hidden targets, a paused replay, both render styles and export. Warm up once. Repeat equally long intervals. Capture main-thread time, frame-time percentiles, missed frames, memory, CPU and GPU work, power and thermal state. Keep diagnostic overlays constant.
+- [ ] Start an authored stereo scan and inspect Solar & Lunar in a second window. Cancel the scan, then immediately read a different pair. Check which window receives each result. Compare reader wait and hold intervals to late frames and memory. Record how long the new selection takes. A framework read may finish after cancellation.
 - [ ] Compare frame intervals with the actual refresh rate. Idle windows should not keep redrawing indefinitely. A headless entity update time cannot predict GPU cost or delivered frame rate.
 - [ ] Check VoiceOver order, keyboard navigation, eye-and-hand selection, Reduce Motion and Differentiate Without Color. Verify the hatched Lost region, match controls, chart adjustment and compact immersive controls.
 - [ ] With VoiceOver, locate **Dipole field section** and try **Place example probes**. Clear, place A, then use **Place B a quarter turn from A**. Check the ratio, radius, local coordinates and magnitude. Increment and decrement a pin. Confirm that predicted pins lose adjustment and a newly acquired target cannot inherit an old action.
@@ -130,7 +131,9 @@ Profile the Release app with [RealityKit Trace](https://developer.apple.com/docu
 | Prepare replay / Retune replay | Import and analyze a take, or synchronously recompute an existing replay. |
 | Prepare retune / Install retune | Rebuild and analyze the replay on a worker, then publish an accepted result on the main actor. A cancelled request may never install. |
 | Seek movie | One issued AVPlayer seek through its completion. A drag can coalesce multiple targets into one request. |
-| Read frame timing | Recheck the authored movie and read the active and following pictures in one view. Excludes the optional RGB comparison and display. |
+| Wait for movie reader | A full pool suspended the operation. Ends when admitted or cancelled. Operations admitted immediately have no wait interval. |
+| Hold movie reader | One occupied reader slot through validation, sample delivery and cleanup. Overlapping intervals count occupied slots, including time suspended. At most four in the app. |
+| Read frame timing | Recheck the authored movie and read the active and following pictures in one view after admission. Excludes the optional RGB comparison and display. |
 | Scan stereo movie | Read and analyze the authored movie's pairs. Check completion and cancellation separately. |
 | Export movie | Render, encode, verify and prepare the document, excluding time in the save panel. |
 

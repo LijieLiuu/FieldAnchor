@@ -369,6 +369,8 @@ actor MovieReaderPool {
         if free > 0 {
             free -= 1
         } else {
+            let waiting = FieldTrace.begin("Wait for movie reader")
+            defer { waiting?.end() }
             let id = UUID()
             let admitted = await withTaskCancellationHandler {
                 await withCheckedContinuation { reply in
@@ -380,7 +382,9 @@ actor MovieReaderPool {
             }
             guard admitted else { throw CancellationError() }
         }
+        let active = FieldTrace.begin("Hold movie reader")
         defer {
+            active?.end()
             if waiters.isEmpty { free += 1 }
             else { waiters.removeFirst().reply.resume(returning: true) }
         }

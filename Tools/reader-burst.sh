@@ -4,12 +4,18 @@
 set -euo pipefail
 unset CDPATH
 usage() {
-    echo 'Usage: bash Tools/reader-burst.sh [--before|--slots-only|--allow-32] standard.mov spatial.mov [4|8|16|32] [rounds 1..100]' >&2
+    echo 'Usage: bash Tools/reader-burst.sh [--before|--slots-only|--allow-32|--trace new.trace] standard.mov spatial.mov [4|8|16|32] [rounds 1..100]' >&2
     exit 64
 }
 mode=app
+trace=""
 case "${1:-}" in
     --before|--slots-only|--allow-32) mode=$1; shift ;;
+    --trace)
+        (( $# == 4 )) || usage
+        trace=$2; shift 2
+        [[ "$trace" = /* ]] || trace="$PWD/$trace"
+        [[ "$trace" == *.trace && ! -e "$trace" && ! -L "$trace" ]] || usage ;;
     --*) usage ;;
 esac
 (( $# >= 2 && $# <= 4 )) || usage
@@ -59,7 +65,18 @@ xcrun swiftc -swift-version 6 -target "$(uname -m)-apple-macos15.0" -warnings-as
     "$core"/Tracking/{TrackedObjectModels,TrackingStabilizer,SpatialTake,Replay,ReplayAnalysis,Simulation}.swift \
     "$render"/{MovieFrameTime,MoviePlayback,FieldGeometry,StagePainter,TakeMovie,SpatialPhoto,StereoInspection}.swift \
     "$readers"/{MovieFrame,StereoExternalMovie}.swift Tools/ReaderBurst.swift -o "$scratch/run"
-python3 - "$scratch/run" "$standard" "$spatial" BoxFieldLab/Docs/Media/Solar-Lunar.mov "$width" "$rounds" <<'PY'
+args=("$scratch/run" "$standard" "$spatial" "$PWD/BoxFieldLab/Docs/Media/Solar-Lunar.mov" "$width" "$rounds")
+if [[ -n "$trace" ]]; then
+    # A separate instrumented pass. Keep the trace for interactive inspection.
+    xcrun xctrace record --template 'Time Profiler' --instrument os_signpost \
+        --recording-options Tools/FieldAnchor.signposts.json --time-limit 30s \
+        --output "$trace" --target-stdout "$scratch/result" --launch -- "${args[@]}" >&2
+    xcrun xctrace export --input "$trace" --output "$scratch/events.xml" \
+        --xpath '/trace-toc/run[@number="1"]/data/table[@schema="os-signpost"][@target-pid="SINGLE"][not(@category)][not(@subsystem)][1]' >&2
+    python3 Tools/reader-trace.py "$scratch/events.xml" "$scratch/result"
+    exit 0
+fi
+python3 - "${args[@]}" <<'PY'
 import subprocess
 import sys
 
