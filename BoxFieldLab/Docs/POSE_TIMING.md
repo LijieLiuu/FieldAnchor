@@ -1,6 +1,6 @@
 # What moved between two pictures?
 
-[48-second walkthrough](Media/MotionInputs.webm) · [Open the app](../../README.md) · [Check a movie timestamp](FRAME_REQUESTS.md) · [Reproduce the motion](MOTION.md)
+[One-minute walkthrough](Media/MotionInputs.webm) · [Open the app](../../README.md) · [Check a movie timestamp](FRAME_REQUESTS.md) · [Reproduce the motion](MOTION.md)
 
 A movie can keep showing the same picture while the tracking model accepts another observation. Two inspectors let you ask different questions. **Pose timing** compares the estimates immediately before and at a report. **Frame timing → Inputs** compares the current estimate with the prediction the renderer could have made when the picture began. Neither inspector changes a decoded picture.
 
@@ -23,7 +23,7 @@ The simulation delivers 361 reports on a 60 Hz grid over six seconds, including 
 
 **Without a bundle**, open [Slide-60.mov](Media/Slide-60.mov) as a normal take. This replaces the current replay. Press **⌘G**, enter **2.116667**, then choose **Frame timing → Inputs**. The general tool shows nonnegative 3D distances, so the net reads **0.04 mm**. The signed version is specific to the validated X-only lab. To rebuild the movie, run `bash Tools/demo.sh /tmp/fieldanchor-slide --inputs` with a new destination on macOS 26+. The writer also creates the spatial version where encoding is supported.
 
-**Which pixels came back?** In the bundled Motion inputs example, choose **Requests** to compare the two picture starts, 600 ms apart. On the test Mac default generation returned picture 59 twice. With zero tolerance both times matched. [Verify both requests and the decoded pixels](FRAME_REQUESTS.md#one-picture-for-two-requests). Back returns to the same cursor and preserves Changes.
+**Which pixels came back?** In the bundled Motion inputs example, choose **Requests** to compare the two picture starts, 600 ms apart. On the test Mac default generation returned picture 59 twice. With zero tolerance both times matched. [Verify both requests and the decoded pixels](FRAME_REQUESTS.md#one-picture-for-two-requests). In **One tick**, two requests inside picture 44 returned images 966.667 ms apart with the defaults here. [Repeat this second comparison](FRAME_WINDOWS.md). Back returns to the same cursor and preserves Changes.
 
 ## Which observation is the renderer using?
 

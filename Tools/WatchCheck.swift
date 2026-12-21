@@ -211,7 +211,11 @@ private enum WatchCheck {
     await jump(byID('next'), 1);
     await jump(byID('replay'), 1);
     await jump(byID('previous'), 0);
-    for (const [name, correct, end] of [['challenge', 0, 721], ['motion', 1, 1441]]) {
+    const tickLink = document.querySelector('a[href="Frame-43.html"]');
+    assert(tickLink && tickLink.textContent.includes('One tick'), 'offline comparison link');
+    // Each short film has a one-frame poster followed by 30 frames per second.
+    for (const [name, correct, seconds] of [['challenge', 0, 24], ['motion', 1, 60]]) {
+        const end = 1 + seconds * 30;
         const dialog = byID(name), trigger = byID('open-' + name), clip = dialog.querySelector('video');
         const answers = [...dialog.querySelectorAll('[data-answer]')], out = dialog.querySelector('output');
         const invitation = out.textContent, details = dialog.querySelector('details');
@@ -233,6 +237,10 @@ private enum WatchCheck {
             clip.getAttribute('aria-describedby') === question, name + ' describes the question before the answer');
         assert(!details.open && details.textContent.includes(name === 'motion' ? '−0.039 mm' : 'Frame 49'),
             name + ' answer is in the optional transcript');
+        if (name === 'motion') {
+            assert(['87,000', '87,001', '966.667 ms', 'picture 44 twice'].every(s => details.textContent.includes(s)),
+                'motion transcript includes the request times and both observed outcomes');
+        }
         for (const pick of [1-correct, correct]) {
             answers[pick].click();
             assert(out.textContent === answers[pick].dataset.answer && out.textContent.startsWith('Correct') === (pick === correct)

@@ -78,7 +78,7 @@ dialog details p{margin-top:0}
     <p id="description">The flat film combines a Mac demonstration, simulated faults, offline measurements and visionOS Simulator footage. The accompanying MOV is a separate stereo test clip.</p>
     <div class="extras" role="group" aria-label="Short demonstrations">
       <button id="open-challenge" type="button" aria-haspopup="dialog" hidden>Frame 49 or 50? &nbsp;·&nbsp; 24 s</button>
-      <button id="open-motion" type="button" aria-haspopup="dialog" hidden>Can one report undo a forecast? &nbsp;·&nbsp; 48 s</button>
+      <button id="open-motion" type="button" aria-haspopup="dialog" hidden>Can one report undo a forecast? &nbsp;·&nbsp; 60 s</button>
     </div>
     <nav aria-label="Local files">
       <a href="FieldAnchor-Studio.webm" download>Film</a>
@@ -86,6 +86,7 @@ dialog details p{margin-top:0}
       <a href="Solar-Lunar-121.heic" download>Pair 121</a>
       <a href="Solar-Lunar-121-Max.heic" download>Max detail</a>
       <a href="Slide-60.mov" download>Motion example</a>
+      <a href="Frame-43.html" target="_blank" rel="noopener">Try One tick ↗</a>
     </nav>
   </section>
   <section aria-labelledby="heading">
@@ -132,7 +133,7 @@ dialog details p{margin-top:0}
 </dialog>
 <dialog id="motion" aria-labelledby="motion-title">
   <form method="dialog"><h2 id="motion-title">Can one report undo a forecast?</h2><button autofocus>Close</button></form>
-  <video id="motion-clip" src="MotionInputs.webm" controls playsinline preload="metadata" aria-label="A 48-second demonstration of motion prediction, correction and picture timing on Mac" aria-describedby="motion-prompt"></video>
+  <video id="motion-clip" src="MotionInputs.webm" controls playsinline preload="metadata" aria-label="A one-minute demonstration of motion prediction, correction and picture timing on Mac" aria-describedby="motion-prompt"></video>
   <p class="missing" hidden>Keep MotionInputs.webm beside this page. The question and transcript work offline without the video.</p>
   <p id="motion-prompt">The predicted shift is <strong>+0.985 mm</strong>. A report changes the estimate by <strong>−1.024 mm</strong>. What is the net shift along X?</p>
   <div class="answers" role="group" aria-labelledby="motion-prompt">
@@ -141,7 +142,7 @@ dialog details p{margin-top:0}
   </div>
   <output aria-live="polite">Choose a shift or play the clip to compare the estimates.</output>
   <details><summary>Read the motion transcript</summary>
-    <p id="motion-transcript">Simulated box reports arrive 60 times per second. The movie shows 30 pictures per second. At steady speed one report brings the estimate from +3.396 mm to +5.000 mm. At the stop a report sampled during deceleration arrives 40 ms later and nearly cancels the prediction. Along X, +0.985 mm − 1.024 mm = −0.039 mm. The two pictures stay fixed as the pose changes. In Requests, the starts of pictures 46 and 64 are 600 ms apart. On this Mac the default thumbnail requests both returned picture 59. With zero tolerance both returned the intended pictures and matched a continuous decode. In the TUM RGB-D Plant example, a four-sample simulated delay leaves three reports inside picture 344. At 11.462500 s, the reconstructed center has moved 100.74 mm since frame start. Prediction alone accounts for a movement of 0.03 mm. The difference between the estimates one microsecond apart across the last arrival is 88.56 mm. This comparison measures changes in estimates. It cannot tell us physical velocity.</p>
+    <p id="motion-transcript">Simulated box reports arrive 60 times per second. The movie shows 30 pictures per second. At steady speed one report brings the estimate from +3.396 mm to +5.000 mm. At the stop a report sampled during deceleration arrives 40 ms later and nearly cancels the prediction. Along X, +0.985 mm − 1.024 mm = −0.039 mm. The two pictures stay fixed as the pose changes. In Requests, the starts of pictures 46 and 64 are 600 ms apart. On this Mac the default thumbnail requests both returned picture 59. With zero tolerance both returned the intended pictures and matched a continuous decode. In One tick the requests move from tick 87,000 to tick 87,001 on a 60,000 Hz clock. Both lie inside picture 44. This Mac returned pictures 30 and 59 with defaults, 966.667 ms apart. With zero tolerance, it returned picture 44 twice. Its start precedes both requests. In the TUM RGB-D Plant example, a four-sample simulated delay leaves three reports inside picture 344. At 11.462500 s, the reconstructed center has moved 100.74 mm since frame start. Prediction alone accounts for a movement of 0.03 mm. The difference between the estimates one microsecond apart across the last arrival is 88.56 mm. This comparison measures changes in estimates. It cannot tell us physical velocity.</p>
     <p>Use Demo → Motion Inputs in the Mac app built by Tools/desktop.sh on macOS 26+ or ? → Motion inputs on visionOS 26+ to see the signed change along X and try Requests. Opening Slide-60.mov directly replaces the current replay. At 2.116667 s, Frame timing → Inputs then shows a 3D distance of 0.04 mm. Plant uses adapted optical trajectories from Sturm et al., TUM RGB-D, IROS 2012, CC BY 4.0.</p>
     <a href="MotionInputs.webm" download>Save the motion demonstration</a>
   </details>

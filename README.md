@@ -2,7 +2,7 @@
 
 FieldAnchor attaches an ideal dipole field to a tracked object. Use the same motion on Mac and visionOS to ask two questions. **Where should the attachment be now? Which stereo picture actually belongs there?** The app pairs an ARKit and RealityKit tracking scene with a SwiftUI replay editor, an AVFoundation media pipeline and a stereo inspector.
 
-[Watch the two-minute showcase](BoxFieldLab/Docs/Media/FieldAnchor-Studio.webm) · [Frame 49 or 50? (24 s)](BoxFieldLab/Docs/Media/FrameTiming.webm) · [One report changes the prediction (48 s)](BoxFieldLab/Docs/Media/MotionInputs.webm) · [Scene guide and live demo](BoxFieldLab/Docs/SHOWCASE.md) · [Engineering review](BoxFieldLab/Docs/REVIEW.md)
+[Watch the two-minute showcase](BoxFieldLab/Docs/Media/FieldAnchor-Studio.webm) · [Frame 49 or 50? (24 s)](BoxFieldLab/Docs/Media/FrameTiming.webm) · [One report changes the prediction (60 s)](BoxFieldLab/Docs/Media/MotionInputs.webm) · [Scene guide and live demo](BoxFieldLab/Docs/SHOWCASE.md) · [Engineering review](BoxFieldLab/Docs/REVIEW.md)
 
 ![Two decoded pictures and their times in the FieldAnchor inspector](BoxFieldLab/Docs/Images/Timing.png)
 
@@ -37,6 +37,8 @@ Choose **Demo → Motion Inputs** (⌘8) in a Mac bundle from `Tools/desktop.sh`
 ![A 60 Hz report arriving after the end of a slide almost cancels predicted motion inside picture 64](BoxFieldLab/Docs/Images/MotionInputs.png)
 
 Choose **Requests**. The starts of Cruise and Stop are **600 ms apart**. On the test Mac, default thumbnail generation returned picture **59** twice. Select **Zero tolerance** to ask for both starts precisely. The panel measures the actual replies on your system. [See the two pictures and check their pixels](BoxFieldLab/Docs/FRAME_REQUESTS.md#one-picture-for-two-requests).
+
+**Now try the reverse.** Select **Default → One tick**. Two requests only **16.7 µs** apart fall inside picture 44. On this Mac the thumbnails came back **966.667 ms** apart. **Zero tolerance** selected picture 44 twice, with timestamps earlier than both requests. [Inspect the evidence](BoxFieldLab/Docs/FRAME_WINDOWS.md) or download [Frame-43.html](BoxFieldLab/Docs/Media/Frame-43.html) and open it locally to explore two recorded examples without Xcode.
 
 ### Then break the prediction
 
@@ -115,6 +117,8 @@ python3 Tools/audit-picture-time.py
 python3 Tools/audit-returns.py
 python3 -BO Tools/encode-study.py
 python3 -BO Tools/reordering-study.py
+python3 -BO Tools/window-study.py
+python3 -BO Tools/slide-color.py
 ```
 
 The Python audits check stored measurements and derived claims without a codec or headset. The [rotation study](BoxFieldLab/Docs/ROTATION_RETURNS.md) explains why a change that reduced mean angular RMS by 18.05% after a gap failed the release criteria. With the 18 original local data files, [rebuild all 15 tracking tables](BoxFieldLab/Docs/MOTION.md#rebuild-the-tracking-evidence). The [picture-time study](BoxFieldLab/Docs/PICTURE_TIME.md#reproduce) also has an independent run from generated pixels. The verification script runs release tests, renders temporary media, checks color and timing, compares the embedded take with the sidecar and decodes every available eye. Stress mode adds concurrent exports and a 60-second take with 8,192 events. The [fixed-probe demo](BoxFieldLab/Docs/MEDIA.md#what-moves-with-the-object) compares a moving pair with cells anchored to the exported grid. With a standalone Godot 4 executable in `PATH` or `GODOT_BIN` it also checks the macOS volume archive in an isolated project. Without Godot it reports that step as skipped.
@@ -127,6 +131,7 @@ To keep the generated files for inspection, run `bash Tools/demo.sh FieldAnchorS
 - [Architecture and estimator](BoxFieldLab/Docs/README.md) covers timing, recovery, field attachment and the source map.
 - [Media and data formats](BoxFieldLab/Docs/MEDIA.md) covers the stereo rig, screen-space checks, file limits and Godot handoff.
 - [Which picture came back?](BoxFieldLab/Docs/FRAME_REQUESTS.md#one-picture-for-two-requests) compares the live result to independent decoded pixels.
+- [One tick](BoxFieldLab/Docs/FRAME_WINDOWS.md) changes the request time inside a picture. [Conversion path](BoxFieldLab/Docs/SLIDE_COLOR.md) changes how two images of the same instant compare.
 - [Can I reproduce the same picture?](BoxFieldLab/Docs/ENCODE_REPEATABILITY.md) separates drawing, encoding, sample order and pixel identity.
 - [Why did the A change color?](BoxFieldLab/Docs/PROBE_COLOR.md) follows one intermittent rendering failure to a controlled test.
 - [Experiments and tradeoffs](BoxFieldLab/Docs/BENCHMARKS.md) includes commands, workloads and failure cases.

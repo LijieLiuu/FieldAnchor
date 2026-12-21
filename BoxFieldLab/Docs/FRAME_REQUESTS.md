@@ -23,6 +23,8 @@ Select **Demo → Motion Inputs** (⌘8) in the packaged Mac app on macOS 26+ or
 
 The [live experiment](../Core/Rendering/PictureRequests.swift) holds one reader slot for two consecutive requests, checks file identity before and after, and rejects off-grid replies. It uses the actual timestamps, even if the decoder chooses differently. The [view](../App/PictureRequestsView.swift) discards the previous comparison on a switch and suppresses completions after cancellation. An in-progress system call can keep its slot until it returns. No player seek is involved. Apple describes [the extra decoding that precision can require](https://developer.apple.com/documentation/avfoundation/creating-images-from-a-video-asset). Ordinary playback and the adjacent-picture inspector do not rely on a generator's default selection.
 
+**Try the opposite case.** Choose **One tick**. Both requests now lie inside picture 44. The default pictures here were 30 and 59. With both tolerances zero, both replies showed picture 44. Its presentation start still precedes the requests. See [the time-window experiment](FRAME_WINDOWS.md) and [why a matching image can differ by one RGB level](SLIDE_COLOR.md).
+
 ### Verify the returned pixels
 
 This follow-up used one specific encoding on an M2 Pro with macOS 26.7.3. An uninterrupted reader produced [180 distinct frame digests](Measurements/slide-reference.csv). A [separate native probe](../../Tools/SlideProof.swift) requested the two pictures consecutively, before doing any conversion or hashing. For each policy we used a fresh generator per call or one shared within the pair, requested both orders and repeated each combination three times. Each pair used a new asset in one process. System caches may persist between pairs.
@@ -39,7 +41,7 @@ In a [separate shuffled pass](Measurements/slide-requests.csv) the two default r
 
 ### Recreate this control
 
-From the repository root on macOS 26 or later with Xcode installed, run the following commands. A second run here reproduced the four CSVs byte for byte. The `--compare-slide` option reads the new `reference.csv` and `requests.csv` from the adjacent-pair experiment. It checks the identities and exact selections while allowing different default choices. The last two scans produce the shuffled run and sync map separately. The optional `cmp` commands check whether those files also reproduce the archived observations. A difference is a reason to inspect the results.
+From the repository root on macOS 26 or later with Xcode installed, run the following commands. Two runs of the pair probe reproduced `reference.csv`, `requests.csv` and `ticks.csv` byte for byte. The `--compare-slide` option reads all three. Older captures without `ticks.csv` report the skipped comparison. It checks the identities and exact selections while allowing different default choices. The last two scans produce the shuffled run and sync map separately. The optional `cmp` commands check whether those files also reproduce the archived observations. A difference is a reason to inspect the results.
 
 ```bash
 d=$(mktemp -d)
@@ -142,6 +144,8 @@ An [AVSampleCursor](https://developer.apple.com/documentation/avfoundation/avsam
 **Hypothesis.** On these constant-rate exports, the default result will be the nearest full-sync sample to the requested start, preferring the earlier sample at a tie. All 1,860 choices on the four original and four fresh movies fit this explanation. These are the discovery files. We [fixed the rule](https://github.com/LijieLiuu/FieldAnchor/commit/6652539) before looking at a different scene.
 
 A [separate repeat-encode experiment](ENCODE_REPEATABILITY.md#the-same-index-moved-again) captured the visible input to the H.264 writer. With identical inputs it reproduced the two choices at index 43. It also checked each compressed payload against the QuickTime sample tables.
+
+[Download both discovery movies](FRAME_WINDOWS.md#test-plan) or open the [offline viewer](Media/Frame-43.html) locally. The [fractional follow-up](FRAME_WINDOWS.md#what-the-observations-exclude) tests the tie rule and asymmetric windows.
 
 ### Try to break the prediction
 

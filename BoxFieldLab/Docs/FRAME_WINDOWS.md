@@ -1,4 +1,76 @@
-# Which picture can the image generator choose?
+# What changes in one media tick?
+
+[Open the offline comparison after downloading it](Media/Frame-43.html) · [Watch the live test at 0:32](Media/MotionInputs.webm) · [Study records](Measurements/Frame43) · [Original plan](https://github.com/LijieLiuu/FieldAnchor/blob/7c9e793d2d32051ddcad3a339e8e2d57f77c2842/BoxFieldLab/Docs/FRAME_WINDOWS.md)
+
+**Two requests landed inside picture 44. Moving the request by 16.7 µs changed the returned thumbnail by 966.667 ms.** Both requests selected picture 44 when we set both tolerances to zero. Even then, neither returned timestamp equaled the requested time.
+
+That distinction matters when aligning a pose to a movie. Use the media's presentation intervals to identify the picture, preserve the exact presentation start, then evaluate the pose at the chosen instant. A default thumbnail can illustrate a search result. Using its requested timestamp as evidence of the picture's identity can put the overlay on the wrong moment.
+
+## Try it on the bundled slide
+
+Open **Demo → Motion Inputs** (⌘8) in the packaged Mac app or **? → Motion inputs** on visionOS 26+. Choose **Requests → One tick**, then **Zero tolerance**. Leave the movie paused. The two calls share one generator and occupy one reader slot. Switching the policy makes a fresh pair of calls. **Back** restores the pose cursor.
+
+| Default on the review Mac | Both tolerances zero |
+|---|---|
+| ![Tick 87000 returned picture 30 and tick 87001 returned picture 59](Images/TickRequest.png) | ![Both returned picture 44, with offsets near minus 16.7 ms](Images/TickExact.png) |
+
+The buttons change the request policy. They leave the clock scale fixed for this pair. The app displays **one-based picture numbers**. The tables, offline viewer and calculations below use **zero-based indices**. Each image here lasts 2,000 ticks of a 60,000 Hz clock. Image 43 covers **[86,000, 88,000)**. Its start precedes our two requests by 1,000 and 1,001 ticks.
+
+We [specified this transfer](https://github.com/LijieLiuu/FieldAnchor/blob/e17a08c9572a722a00b9ce2c20bc75c46ceb65b9/BoxFieldLab/Docs/FRAME_WINDOWS.md#transfer-to-the-bundled-example) after studying two Hidden stop encodes. The new scene's sync map was known. The two fractional responses were still unmeasured. On [Slide-60.mov](Media/Slide-60.mov), all 12 default pairs selected indices 29 and 58 in time order. All 12 zero-tolerance pairs selected index 43 twice. Every image matched the continuous decode at the **reported** start. A second run reproduced all [48 rows](Measurements/slide-ticks.csv). [Repeat these calls](FRAME_REQUESTS.md#recreate-this-control) or [check color conversion separately](SLIDE_COLOR.md).
+
+## Three questions with different controls
+
+The [viewer](Media/Frame-43.html) shows recorded choices and reduced JPEGs from two H.264 files. It runs offline. Choose **One tick**, change the export, then change the tolerance. The live Mac and visionOS controls use the slide above. The two studies use different movies.
+
+| What changes? | Hold fixed | Default or stated tolerance | Zero tolerance |
+|---|---|---|---|
+| Export, at exactly 43/30 s | Request at tick 86,000 | Original 56, Fresh 29 | 43 in both |
+| Time, inside Original | 85,000 → 85,001 | 29 → 56, a 900 ms gap | 42 → 42 |
+| Time, inside Fresh | 87,000 → 87,001 | 29 → 58, a 966.667 ms gap | 43 → 43 |
+| Earlier tolerance, Original | Tick 86,000, later tolerance zero | With 27,999 → 28,000 ticks allowed before, selection changes 43 → 29 | 43 |
+| Later tolerance, Fresh | Tick 86,000, earlier tolerance zero | With 29,999 → 30,000 ticks allowed after, selection changes 43 → 58 | 43 |
+
+The last two rows use **custom**, one-sided limits. In Original, the closest sync picture is **56**. The permitted earlier picture **29** is farther away. The generator still used 29 as soon as its start entered the interval. This separates two implementations that agree for unlimited tolerance.
+
+The files contain the same 41,078 bytes of take JSON. The audit hashes the actual metadata item and compares it to the discovery record. Its 241 events include both endpoints. 190 report a pose and 51 are unavailable. The movie contains 240 images.
+
+On the full grid the two encodes differed at **197 of 240** request times. The [later writer experiment](ENCODE_REPEATABILITY.md#the-same-index-moved-again) used another pair, with **58 of 240** differences. Both pairs show the 900 ms difference at index 43. An unchanged take does not uniquely specify the encoded file.
+
+## What the observations exclude
+
+All **2,916** responses were identifiable. Each image digest selected a unique full-resolution picture in its own decode. The reported time agreed with that picture's start every time. The order was Original, Fresh, Fresh, Original, each in a separate native process on the same M2 Pro running macOS 26.7.3.
+
+| Experiment | Responses | Observed outcome |
+|---|---:|---|
+| Shuffled starts | 1,920 | All selections matched discovery. Default missed 924 of 960 requested indices. Zero tolerance matched 960 of 960. |
+| One tick before, at and after a midpoint | 288 default | At all 16 file-specific boundaries, the choices were earlier, earlier, later. Choosing later on a tie misses 96 responses. Rounding down to a picture before comparing sync times also misses 96. |
+| Same fractional times | 288 with zero tolerances | All selected the containing picture. **Zero** exactly matched the requested timestamp. |
+| Fifteen windows over three starts | 420 | Filtering sync starts by the allowed interval first fit all 420. Picking the global nearest first misses 36 responses across seven cases. Testing overlap with the sync picture's duration misses 32 across six cases. |
+
+A case is a file, request family, policy and time. **1,146 cases** reduce to **1,134 settings** after merging the grid with duplicate unbounded and zero-width windows. No repeated setting changed its choice. The window count includes 28 unbounded controls, 28 zero-width controls and 364 custom replies. There were 15 distinct midpoint times across the two files. A fresh generator still used an asset that had been sequentially decoded. These are correlated observations.
+
+**Scope.** Apple's [documentation on time precision](https://developer.apple.com/documentation/avfoundation/creating-images-from-a-video-asset) defines the tolerance controls. The decision rule below describes our fixed files. Other assets, edit lists, codecs, caches and systems can differ. The production inspector checks the sample's actual time. Its selection path never predicts what a thumbnail generator will do. The isolated [live experiment](../Core/Rendering/PictureRequests.swift) rejects unexpected off-grid replies instead of rounding them into a match. The independent study can record an in-interval reply and reports that discrepancy.
+
+## Reproduce the comparison
+
+From the repository root, Python 3.8+ checks the archived choices, the two movie files, their sample maps, and the correspondence between the viewer and its inputs. The optional Node check exercises the viewer's controls and image indices.
+
+```sh
+python3 -BO Tools/window-study.py
+node Tools/Frame43/check.mjs BoxFieldLab/Docs/Media/Frame-43.html
+```
+
+With macOS 26+ and Xcode installed, use a new directory. Keep the generated CSVs if choices differ.
+
+```sh
+out=$(mktemp -d)
+python3 -BO Tools/window-study.py --record "$out/new"
+python3 -BO Tools/window-study.py --compare "$out/new"
+```
+
+The [Swift probe](../../Tools/Frame43/Probe.swift) checks movie identity, reads the full-sync flags, decodes in order and then issues the queries. The [Python analysis](../../Tools/window-study.py) also reads the QuickTime sample tables independently. It looks up each reply by packed sRGB RGBA8 hash **before** comparing times as fractions. The two decode paths share Apple frameworks. JPEGs serve only as visual aids.
+
+A separate four-process rerun reproduced all selections and all four reference tables here. The rebuilt page matched byte for byte. The page always illustrates the archived decisions, even if a new run differs. Read the comparison output for differences.
 
 ## Test plan
 

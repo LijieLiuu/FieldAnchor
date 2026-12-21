@@ -14,7 +14,7 @@ The silent film is flat video with on-screen explanations. It combines decoded c
 
 ## Can one report undo a forecast?
 
-[Open the 48-second clip](Media/MotionInputs.webm), or choose **Can one report undo a forecast?** from the [local player](Media/Watch.html). Answer the sign question before playing. Closing it returns to the same place in the main film. For a live version, use **Demo → Motion Inputs** (⌘8) in the Mac app built by [desktop.sh](../../Tools/desktop.sh) on macOS 26+ or **? → Motion inputs** on visionOS 26+. Choose **Cruise** and **Stop**, switching from **1 µs before** to **At event** each time. [Measurements and reproduction](POSE_TIMING.md) include the unbundled path.
+[Open the one-minute clip](Media/MotionInputs.webm), or choose **Can one report undo a forecast?** from the [local player](Media/Watch.html). Answer the sign question before playing. Closing it returns to the same place in the main film. For a live version, use **Demo → Motion Inputs** (⌘8) in the Mac app built by [desktop.sh](../../Tools/desktop.sh) on macOS 26+ or **? → Motion inputs** on visionOS 26+. Choose **Cruise** and **Stop**, switching from **1 µs before** to **At event** each time. [Measurements and reproduction](POSE_TIMING.md) include the unbundled path.
 
 | Start | What to notice |
 |---|---|
@@ -24,9 +24,11 @@ The silent film is flat video with on-screen explanations. It combines decoded c
 | 0:14 | A sample taken during deceleration arrives after the stop. The net shift changes to −0.039 mm. Both displayed pictures stay fixed. |
 | 0:20 | In **Requests**, ask for the starts of pictures 46 and 64. On the recording Mac the default thumbnails both showed picture 59. |
 | 0:26 | Choose **Zero tolerance**. Compare the returned times. Both pictures matched the [continuous decode](FRAME_REQUESTS.md#one-picture-for-two-requests). |
-| 0:32 | In the [TUM RGB-D Plant replay](MOTION.md#data-credit), delivery is simulated four samples late. Two reports have arrived inside picture 344. |
-| 0:37 | One more report changes the net shift since frame start from 12.74 to 100.74 mm. A forecast without later reports would have moved just 0.03 mm. |
-| 0:42 | Pose timing isolates a different quantity, the 88.56 mm change across that single arrival. Pose age falls from 239.999 to 40 ms. |
+| 0:32 | Choose [One tick](FRAME_WINDOWS.md). The requests differ by 1/60,000 s. The default pictures on this Mac start 966.667 ms apart. |
+| 0:38 | Both requests are inside picture 44. With zero tolerances it comes back twice. Its start is earlier than both requested times. |
+| 0:44 | In the [TUM RGB-D Plant replay](MOTION.md#data-credit), delivery is simulated four samples late. Two reports have arrived inside picture 344. |
+| 0:49 | One more report changes the net shift since frame start from 12.74 to 100.74 mm. A forecast without later reports would have moved just 0.03 mm. |
+| 0:54 | Pose timing isolates a different quantity, the 88.56 mm change across that single arrival. Pose age falls from 239.999 to 40 ms. |
 
 The movie uses the same app code as the interactive demo. Thumbnail choices can differ on another system. The edit holds actual Mac panels long enough to read both sides of an update. It uses titles and a moving underline. Playback speed cannot reveal processing latency.
 
@@ -114,6 +116,7 @@ Use an isolated Simulator with a test installation. In Xcode, edit the **Run** a
 | `--demo-inputs` | Cruise in the 60 Hz motion lab over a separate probe replay. Requires visionOS 26 or later. |
 | `--demo-pose-timing` | A report sampled 103.456 ms ago. Append `--compare-poses` to see both sides of the next event. |
 | `--demo-inputs --demo-requests` | Request the two motion example thumbnails with default tolerances. Add `--zero-tolerance` to compare their exact starts. |
+| `--demo-inputs --demo-requests --one-tick` | Ask for adjacent ticks inside picture 44. Add `--zero-tolerance` to request the containing image. |
 | `--demo-guide` | The paused studio and help sheet. Choose **Open another window** before opening a media sheet. |
 | `--demo-lab` | The bundled movie and its peak timing deviation, over the rotation example. Requires visionOS 26 or later. |
 | `--demo-lab --read-pins` | Pair 121 and the ambiguity in the other picture. Substitute `--read-rays` to show the compass check. |
