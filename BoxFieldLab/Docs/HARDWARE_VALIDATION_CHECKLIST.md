@@ -14,7 +14,7 @@ Use **?** to open the demo guide. Save any edits before loading a pose example. 
 4. **Show the attachment.** Choose **? → Equal-radius probes → Enter space**. Inspect both pins from different viewpoints. The modeled magnitudes are about 3.906 and 1.953 in relative units. Select **Inspector** for the full timeline and controls. Start playback, close the last control window and use **Open controls** in the space. The replay should stay paused until you press Play.
 5. **Check a real object separately.** On a physical headset with a matching object, choose **Exit space**, [check access](#baseline-and-access), record a short movement and [reopen it](#capture-and-scene-lifecycle). If the object or provider is unavailable, keep the demonstration in Replay and identify the source.
 
-When movie inspection is unavailable, go straight to step 3. The [calibration movie](Media/Solar-Lunar.mov) can also be copied into Files and selected with **Open → Timing → Peak** on a supported system. Record missing controls and codec limitations.
+When movie inspection is unavailable, go straight to step 3. The [calibration movie](Media/Solar-Lunar.mov) can also be copied into Files and selected with **Open → Timing → Peak** on a supported system. With **2D only**, choose **Peak** directly. Record missing controls and codec limitations.
 
 ## Before the session
 

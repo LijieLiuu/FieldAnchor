@@ -12,11 +12,11 @@ FieldAnchor attaches an ideal dipole field to a tracked object. Use the same mot
 
 For the offline film, open [Watch.html](BoxFieldLab/Docs/Media/Watch.html) from a local checkout. Choose any of 20 scenes, use **Hold final frame** to read the measurement, or follow the text guide. GitHub displays the source of the HTML page.
 
-- **Mac, macOS 26+.** From the repository root run `swift run -c release FieldAnchor`, then **Open** [Solar-Lunar.mov](BoxFieldLab/Docs/Media/Solar-Lunar.mov) from `BoxFieldLab/Docs/Media`. Choose **Timing → Peak**. No encoder or sample download is needed.
+- **Mac, macOS 26+.** From the repository root run `swift run -c release FieldAnchor`, then **Open** [Solar-Lunar.mov](BoxFieldLab/Docs/Media/Solar-Lunar.mov) from `BoxFieldLab/Docs/Media`. Choose **Timing → Peak**. When the inspector says **2D only**, choose **Peak** directly. No encoder or sample download is needed.
 - **visionOS 26+.** Run the Xcode target. To see playback alongside the inspector, choose **? → Open another window** first, where available. Then choose **? → Solar & Lunar** in one window. The built-in movie opens at its peak offset.
 
-1. Step a pair, then choose **Peak**. Both pictures show one camera at different times. A base-view decoder still supports this comparison. It cannot establish eye identity.
-2. Select **Read dials**. The pins in the second picture fit two different times. Choose **Use rays**. The compass selects **pair 136** without giving the reader a timestamp. [What fooled the check](BoxFieldLab/Docs/PICTURE_TIME.md).
+1. Step a pair with **Shift + Right Arrow**, then choose **Peak**. Both pictures show one camera at different times. A base-view decoder still supports this comparison. It cannot establish eye identity.
+2. Select **Read dials**. Keep the original filename `Solar-Lunar.mov` so the calibration controls are available. The pins in the second picture fit two different times. Choose **Use rays**. The compass selects **pair 136** without giving the reader a timestamp. [What fooled the check](BoxFieldLab/Docs/PICTURE_TIME.md).
 3. With stereo decoding, choose **Matches** to see two eyes at one time. With HEIC encoding available, choose **Freeze** to review a spatial photo of that pair. Switch between **Movie**, **HEIC** and **Difference**, then compare **Max detail**. **Save HEIC** uses the bytes you reviewed. [See how conversion is measured](BoxFieldLab/Docs/STILLS.md).
 4. Choose **Back** to return to the movie without saving. If you used **Save HEIC**, reopen the movie after the save dialog. Play, pause and check the exact interval. The movie has its own preview player and leaves the replay controls independent.
 
@@ -34,7 +34,7 @@ open "$lab/FieldAnchor.app"
 
 ![FieldAnchor showing an 80 ms delivery delay and the error of holding the most recent observation](BoxFieldLab/Docs/Images/Delay.jpg)
 
-In this synthetic slide the object moves at 300 mm/s. A report delivered 80 ms late is already **24 mm behind**. At this frame the Balanced estimate is **5.7 mm behind**. Try the hidden stop next to see why extrapolation can also hurt.
+In this synthetic slide the object moves at 300 mm/s. A report delivered 80 ms late is already **24 mm behind**. At this frame the Balanced estimate is **5.7 mm behind**. Choose **⌘1 → Compare continued motion** to see why extrapolation can also hurt. Use the built-in example for this comparison. An exported take has no link to the other ending.
 
 ## Run it
 
@@ -72,7 +72,7 @@ Try **⌘3 → Probe → Example pair** at 3.50 s. Holding the false rotation pu
 
 [Drive a virtual phone with six optical trajectories](BoxFieldLab/Docs/MOTION.md) from the TUM RGB-D benchmark. The example takes use measured poses and simulated delivery. In `plant`, pause at **20.792300** and select **Close-up**. Under **3D rotation**, compare **Standard**, **Sustained** and **Adaptive** while holding the camera and cursor fixed. Whole-replay angle RMS is about 2.42°, 1.56° and 1.18° respectively on this example. A better average can hide a larger peak.
 
-The [offline inertial study](BoxFieldLab/Docs/FUSION_RESULTS.md) adds a second measured sensor on the moving body. Compare it with optical velocity, change the simulated delay or mounting alignment, and inspect the failure cases. Create an interactive report locally with `python3 Tools/fusion-report.py --output /tmp/fieldanchor-study.html`. No headset IMU substitutes for an independently moving object.
+The [offline inertial study](BoxFieldLab/Docs/FUSION_RESULTS.md) adds a second measured sensor on the moving body. Compare it with optical velocity, change the simulated delay or mounting alignment, and inspect the failure cases. Create an interactive report locally with `python3 Tools/fusion-report.py --output /tmp/fieldanchor-study.html`. Pick an unused output filename on repeat runs. No headset IMU substitutes for an independently moving object.
 
 ## Inspect an original movie
 

@@ -10,9 +10,9 @@
 
 ## Run the timing experiment
 
-The [supplied 14 Mb/s target encode](Media/Solar-Lunar.mov) needs no movie encoder or download. Use the [app setup](../../README.md) and choose the path for your build.
+The [supplied 14 Mb/s target encode](Media/Solar-Lunar.mov) needs no movie encoder or download. Keep the original filename `Solar-Lunar.mov` for the calibration controls. With a **2D only** decoder, Timing is already on screen. Select **Peak** directly. Use the [app setup](../../README.md) and choose the path for your build.
 
-- **visionOS 26 or later.** The Xcode app bundles the clip. Choose **? → Solar & Lunar**. It opens at **Timing → Peak**.
+- **visionOS 26 or later.** The Xcode app bundles the clip. Choose **? → Solar & Lunar**. It opens at the peak timing offset.
 - **macOS 26 or later.** With Xcode selected, run `swift run -c release FieldAnchor` from the repository root. Choose **Open** and select `BoxFieldLab/Docs/Media/Solar-Lunar.mov`, then **Timing → Peak**.
 - **Optional Mac bundle.** With stereo decoding available, use the commands below. The script verifies the staged movie before signing. For the exact supplied movie it also copies the corresponding separate HEIC, available through **Demo → Pair 121 Photo** (⌘7). Choose **Demo → Solar & Lunar Timing** (⌘6) to open at the peak.
 

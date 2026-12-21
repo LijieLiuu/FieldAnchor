@@ -115,6 +115,9 @@ An authored movie contains a replay. The player supplies presentation time and t
 | Vision Pro display and tracking | [ImmersiveTrackingView](../App/ImmersiveTrackingView.swift), [TrackingCoordinator](../Core/Tracking/TrackingCoordinator.swift) |
 | Physical depth alignment | [ReferenceOcclusion](../Core/Rendering/ReferenceOcclusion.swift), [mesh and lifecycle tests](../../Tests/FieldAnchorTests/ReferenceOcclusionTests.swift) |
 | Local probes, camera, clipping | [FieldGeometry](../Core/Rendering/FieldGeometry.swift), [StagePainter](../Core/Rendering/StagePainter.swift) |
+| Returning a paused player to a pose | [MoviePlayback](../Core/Rendering/MoviePlayback.swift), [MovieFrameTime](../Core/Rendering/MovieFrameTime.swift), [pause experiment](PAUSE_SELECTION.md) |
 | Original movie and still inspection | [MovieFrame](../Core/Rendering/MovieFrame.swift), [StereoInspection](../Core/Rendering/StereoInspection.swift), [StereoView](../App/StereoView.swift) |
 | External timing, pair review and Freeze | [StereoExternalMovie](../Core/Rendering/StereoExternalMovie.swift), [StereoTimeline](../Core/Rendering/StereoTimeline.swift), [StereoStill](../Core/Rendering/StereoStill.swift) |
+| Identifying picture time from pixels | [StereoDialClock](../Core/Rendering/StereoDialClock.swift), [Timing view](../App/StereoTimingView.swift), [calibration limits](PICTURE_TIME.md) |
+| Offline motion and IMU experiments | [Tracking runner](../../Tools/verify-tracking.sh), [orientation and axes](IMU_ALIGNMENT.md), [fusion results](FUSION_RESULTS.md) |
 | Validation | [Swift tests](../../Tests/FieldAnchorTests), [standalone tools](../../Tools) |

@@ -4,7 +4,7 @@ At **4.500 s**, a fixed-rate lookup chooses a picture **375 ms late**. The file 
 
 [The movie](Media/Solar-Lunar.mov) · [Read the detector](../Core/Rendering/StereoDialClock.swift) · [Experiment table](Measurements/picture-time.csv) · [Run it again](#reproduce)
 
-1. Open **Solar & Lunar** at [Timing → Peak](STEREO_LAB.md#run-the-timing-experiment). **Read dials** measures the two white pins in each visible picture. Pair 121 fits one time. The second picture fits **66 or 136**. Look at the lunar compass before choosing.
+1. Open **Solar & Lunar** at [Timing → Peak](STEREO_LAB.md#run-the-timing-experiment). With **2D only**, choose **Peak** directly. **Read dials** measures the two white pins in each visible picture. Pair 121 fits one time. The second picture fits **66 or 136**. Look at the lunar compass before choosing.
 2. Select **Use rays**. The direction of the engraving rules out 66. The selected times are **4.500000 s and 4.875000 s**. Both pictures agree with their own timestamps. The 30 fps lookup still chose a later picture.
 3. Step back one pair. At 4.458333 s the alternative is 366.667 ms later. **Chart** returns to the pair-number comparison. At pair 121, **+500 ms** measures the offset of that pair from its own nominal slot. It answers a different question.
 
