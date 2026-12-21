@@ -1243,6 +1243,128 @@ def reader_trace(root):
     print("Instruments: 220 paired intervals, four active readers and twelve waiting at peak")
 
 
+def pose_timing(root):
+    design = ("benchEvents benchSeconds warmups batches opensPerBatch readsPerBatch benchChecksum "
+              "traces events ticks openings tiedSources futureReads preZeroReads auditChecksum")
+    decisions = "acquired corrected reacquired yawRejected turnConfirmed missed removed ignored outlier"
+    costs = "openReadMedianUs openReadP95Us readMedianNs readP95Ns"
+    rows = table(root, "pose-timing", "process", product(range(1, 6)), f"{costs} {design} {decisions}")
+    shared(rows.values(), f"{design} {decisions}", "Pose workload")
+    expected = (8192, 60, 3, 31, 16, 16384, 1144510624568392, 240, 79462, 344484,
+                4080, 2430, 138712, 580, 11325548396598627636)
+    integers = set(("process " + design + " " + decisions).split()) - {"benchSeconds"}
+    for key, r in rows.items():
+        check(all(type(r[k]) is int and r[k] > 0 for k in integers)
+              and tuple(r[k] for k in design.split()) == expected, f"Pose design {key}")
+        counts = tuple(r[k] for k in decisions.split())
+        check(counts == (256, 52758, 13420, 636, 4, 6468, 66, 2619, 3235)
+              and sum(counts) == r["events"], f"Pose decisions {key}")
+        check(0 < r["openReadMedianUs"] <= r["openReadP95Us"] and
+              0 < r["readMedianNs"] <= r["readP95Ns"], f"Pose costs {key}")
+    print(f"Pose timing, five processes, median open + read {median(r['openReadMedianUs'] for r in rows.values()):.2f} µs, "
+          f"query {median(r['readMedianNs'] for r in rows.values()):.2f} ns")
+
+
+def motion_inputs(root):
+    integers = "index cursor_us width_px height_px pair_bytes peak_rss_bytes"
+    shifts = "prediction_dx_mm event_dx_mm net_dx_mm"
+    rows = table(root, "motion-inputs", "run step", product(range(1, 8), range(9)),
+                 f"phase {integers} open_ms open_and_first_ms read_ms {shifts}")
+    examples = [("Cruise", 45, (3.396, 1.604, 5.000)), ("Stop", 63, (0.985, -1.024, -0.039))]
+    for (run, step), r in rows.items():
+        key = f"Motion inputs {run}/{step}"
+        check(all(type(r[k]) is int for k in ("run step " + integers).split()), key + " counters")
+        phase, i, expected = examples[step % 2]
+        check((r["phase"], r["index"], r["cursor_us"]) == (phase, i, ((2*i + 1) * 1_000_000 + 30) // 60), key)
+        check((r["width_px"], r["height_px"]) == (1280, 720) and
+              8 * r["width_px"] * r["height_px"] == r["pair_bytes"] <= r["peak_rss_bytes"], key + " memory")
+        check(r["read_ms"] > 0, key + " read")
+        if step:
+            check(r["open_ms"] == r["open_and_first_ms"] == "" and
+                  r["peak_rss_bytes"] >= rows[run, step - 1]["peak_rss_bytes"], key + " repeat")
+        else:
+            # The launch clock also covers setup between open and first read. Allow rounding of all three.
+            check(r["open_ms"] > 0 and r["open_ms"] + r["read_ms"] <= r["open_and_first_ms"] + .00151, key + " launch")
+        shared((r, rows[1, step % 2]), shifts, key)
+        for k, reference in zip(shifts.split(), expected):
+            close(r[k], reference, key + " " + k, .000501)
+        close(r["prediction_dx_mm"] + r["event_dx_mm"], r["net_dx_mm"], key + " signed closure")
+    launch = [r["open_and_first_ms"] for (_, step), r in rows.items() if step == 0]
+    reads = [r["read_ms"] for (_, step), r in rows.items() if step > 0]
+    print(f"Motion inputs, median of 7 launches {median(launch):.3f} ms, "
+          f"56 switches, median/P95 {median(reads):.3f}/{p95(reads):.3f} ms")
+
+
+def frame_motion(root):
+    # For generated inputs, count coincidences with the 30 Hz picture starts.
+    # Each final interval includes the endpoint. Earlier intervals stop one tick short.
+    pictures = dict(hiddenStop=240, hiddenMotion=240, phoneLift=225, delayedSlide=180, steadyOrbit=360,
+                    microJitter=330, yawFlipStress=165, temporaryLoss=180, hardLoss=210, reacquireOffset=225)
+    coverage = {}
+    for take, hz in product(pictures, (30, 60, 100)):
+        n = pictures[take]
+        reports = n * hz // 30 + 1
+        later = reports - (n // 3 if hz == 100 else n)
+        coverage[take, hz, "standard" if take == "phoneLift" else "upright"] = (
+            n, reports, later, n - 1 if hz == 30 else 0, {30: 0, 60: 1, 100: n}[hz])
+    # Recorded clocks are irregular. Both models must cover the same archived intervals.
+    measured = {"xyz": (902, 2996, 2924, 3, 899), "rpy": (829, 2738, 2732, 4, 821),
+                "desk": (701, 2331, 2325, 1, 700), "desk2": (745, 2424, 2379, 10, 732),
+                "360": (860, 2866, 2853, 0, 860), "plant": (1245, 4120, 4119, 6, 1237)}
+    for name, model in product(measured, ("standard", "adaptive")):
+        coverage["fr1_" + name, "recorded", model] = measured[name]
+    fields = "pictures reports after_start_reports no_report multi_report"
+    counts = (fields + " checked_ticks net_visible split_visible no_report_split both_ge_1mm opposing "
+              "net_lt_prediction net_lt_both net_le_half_sum")
+    terms = ("prediction", "input", "net")
+    lengths = [f"{term}_{q}_mm" for term, q in product(terms, ("p50", "p95", "max"))]
+    plant = [f"plant_{t}_{k}" for t in (11462499, 11462500) for k in ("events", "prediction_mm", "input_mm", "net_mm")]
+    rows = table(root, "frame-motion", "take input_hz model", coverage,
+                 f"{counts} max_closure_mm " + " ".join(lengths + plant))
+    for key, r in rows.items():
+        take, hz, model = key
+        n, _, later, empty, _ = coverage[key]
+        check((hz == "recorded" or type(hz) is int) and all(type(r[k]) is int and r[k] >= 0 for k in counts.split())
+              and tuple(r[k] for k in fields.split()) == coverage[key], f"Frame counts {key}")
+        # Start, end, and two queries per later arrival. The final report coincides with the final query.
+        check(r["checked_ticks"] == 2 * (n + later) - 1 and 0 <= r["max_closure_mm"] <= .002, f"Frame queries {key}")
+        visible, zero, both = r["split_visible"], r["no_report_split"], r["both_ge_1mm"]
+        missing = {"hiddenStop": 14, "hiddenMotion": 14, "hardLoss": 18, "reacquireOffset": 6}.get(take, 0)
+        check(visible == r["net_visible"] == n - missing - int(hz == 30 and missing > 0)
+              and zero == (visible - 1 if hz == 30 else empty), f"Frame visibility {key}")
+        check(r["net_lt_both"] <= r["net_lt_prediction"] <= r["opposing"] <= both <= visible - zero and
+              r["net_lt_both"] <= r["net_le_half_sum"] <= r["opposing"], f"Frame opposition {key}")
+        # Raw vectors aren't archived. Check rank implications of exact zeros and the 1 mm gate.
+        for term in terms:
+            values = [r[f"{term}_{q}_mm"] for q in ("p50", "p95", "max")]
+            check(0 <= values[0] <= values[1] <= values[2], f"Frame quantiles {key} {term}")
+            for q, value in zip((50, 95, 100), values):
+                rank = (q * visible + 99) // 100
+                if term == "input" and rank <= zero:
+                    check(value == 0, f"Expected zero input {key}")
+                if term != "net" and rank > visible - both:
+                    check(value >= 1, f"Expected substantial {term} {key}")
+        peaks = [r[k + "_max_mm"] for k in terms]
+        check(2 * max(peaks) <= sum(peaks) + .002, f"Peak triangle inequality {key}")
+        if take == "fr1_plant":
+            targets = ((12.72, 12.74), (100.73, 100.74)) if model == "adaptive" else ((12.53, 12.54), (100.87, 100.87))
+            for offset, count in [(0, 2), (4, 3)]:
+                events, p, u, net = (r[f] for f in plant[offset:offset + 4])
+                check(type(events) is int and events == count and abs(u - p) <= net <= u + p, f"Plant update {key}")
+                for value, target in zip((p, u, net), (.03, *targets[count - 2])):
+                    close(value, target, f"Plant lengths {key}", .00501)
+        else:
+            check(all(r[k] == "" for k in plant), f"Unexpected Plant data {key}")
+    outcomes = {30: (0, 0, 0, 0, 0), 60: (78, 0, 0, 0, 0), 100: (89, 10, 9, 3, 3),
+                "standard": (4745, 182, 68, 39, 67), "adaptive": (4798, 204, 80, 44, 76)}
+    for group, expected in outcomes.items():
+        parts = [r for (_, hz, model), r in rows.items() if (model if hz == "recorded" else hz) == group]
+        fields = "both_ge_1mm opposing net_lt_prediction net_lt_both net_le_half_sum"
+        check(tuple(total(parts, k) for k in fields.split()) == expected, f"Opposition totals {group}")
+    print(f"Frame motion, {len(rows)} cases, {total(rows.values(), 'checked_ticks')} checks, "
+          f"{total(rows.values(), 'split_visible')} visible splits")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("directory", nargs="?", type=Path, default=DEFAULT, help="Measurements directory")
@@ -1266,6 +1388,9 @@ def main():
     reader_concurrency(root)
     reader_intervals(root)
     reader_trace(root)
+    pose_timing(root)
+    frame_motion(root)
+    motion_inputs(root)
     print("PASS. CSV consistency and derived metrics only. No sensor replay, pixel decode or device run.")
 
 

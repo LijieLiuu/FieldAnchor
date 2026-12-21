@@ -11,6 +11,7 @@ MEDIA = PROJECT / "Docs/Media"
 PRIVACY = Path("PrivacyInfo.xcprivacy")
 MOVIE = Path("Solar-Lunar.mov")
 PHOTO = Path("Solar-Lunar-121.heic")
+MOTION = Path("Slide-60.mov")
 
 
 def check(ok, problem):
@@ -44,6 +45,8 @@ def verify(app, lab=None):
               set(item["NSPrivacyAccessedAPITypeReasons"]) == {"3B52.1", "C617.1"} for item in reasons),
           "Check file timestamp declarations")
 
+    # The motion lab is independent of the optional stereo assets on Mac.
+    same(MEDIA / MOTION, resources / MOTION)
     if mac:
         check((resources / "FieldAnchor.icns").stat().st_size > 0, "Empty app icon")
         if lab is not None:
@@ -67,8 +70,8 @@ def verify(app, lab=None):
         mode = "published stereo movie and saved HEIC"
     else:
         check(not (resources / PHOTO).exists(), "Photo cannot be paired with a missing or alternate movie")
-        mode = "alternate movie" if lab else "no lab media"
-    print(f"PASS. {'macOS' if mac else info['DTPlatformName']} resources, metadata, privacy manifest, {mode}.")
+        mode = "alternate stereo movie" if lab else "no stereo movie"
+    print(f"PASS. {'macOS' if mac else info['DTPlatformName']} resources, metadata, privacy manifest, motion lab, {mode}.")
 
 
 if __name__ == "__main__":

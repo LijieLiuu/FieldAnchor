@@ -4,7 +4,7 @@ import CryptoKit
 import Darwin
 import Foundation
 
-/// One process per authored movie. Measure before loading the reference or hashing any pixels.
+/// Measure each read before hashing its pixels. The timing modes load the reference last.
 @main enum FrameTimingStudy {
     private struct Failure: LocalizedError {
         let errorDescription: String?
@@ -14,7 +14,11 @@ import Foundation
     static func main() async {
         do {
             guard #available(macOS 26, *) else { throw Failure("Requires macOS 26 or later.") }
+            #if MOTION_INPUTS
+            try await motionInputs()
+            #else
             try await run()
+            #endif
         } catch {
             FileHandle.standardError.write(Data("Frame timing failed. \(error.localizedDescription)\n".utf8))
             exit(1)
@@ -229,4 +233,75 @@ import Foundation
         print("\(codec),\(width),\(height),\(count),\(Set(expected).count),\(times.count),\(order[0]),"
               + "\(active),\(following),\(terminal),\(ms),\(usage.ru_maxrss)")
     }
+
+    #if MOTION_INPUTS
+    // One launch of the read-only sheet. Measure before opening its file and
+    // stop at each pair's return to the main actor. No UI or presentation time.
+    @available(macOS 26, *)
+    @MainActor private static func motionInputs() async throws {
+        let args = CommandLine.arguments
+        guard args.count == 4, let run = Int(args[2]), (1...7).contains(run) else {
+            throw Failure("Use stereo-scan.sh Slide-60.mov --motion-inputs")
+        }
+        func ms(_ duration: Duration) -> String {
+            let parts = duration.components
+            return String(format: "%.3f", Double(parts.seconds) * 1000 + Double(parts.attoseconds) / 1e15)
+        }
+        let url = URL(fileURLWithPath: args[1])
+        let clock = ContinuousClock()
+        let start = clock.now
+        let file = ScopedFile(url)
+        let example = try await FrameInputExample.open(file)
+        let opened = clock.now
+        var pictures = [(Int, SHA256.Digest)]()
+        var size = (width: 0, height: 0)
+        for step in 0...8 {
+            let phase: FrameInputExample.Phase = step.isMultiple(of: 2) ? .cruise : .stop
+            let held = example.interval(for: phase)
+            let before = clock.now
+            let images = try await held.selection.timingImages(format: held.format)
+            let ready = clock.now
+
+            var usage = rusage()
+            guard getrusage(RUSAGE_SELF, &usage) == 0 else { throw Failure("Cannot measure peak RSS.") }
+            let index = held.selection.timing.index
+            guard let next = images.following, held.selection.timing.count == 180,
+                  index == (phase == .cruise ? 45 : 63),
+                  held.paused == (phase == .cruise ? 1_516_667 : 2_116_667),
+                  held.lastReport == held.paused, held.centerChange(at: held.paused - 1)?.events == 0,
+                  let change = held.centerChange(at: held.paused), change.events == 1,
+                  let p = change.prediction, let u = change.updates, let n = change.total,
+                  p.x > 0, (phase == .cruise ? u.x > 0 && n.x > p.x : u.x < 0 && n.x < 0),
+                  abs(p.x + u.x - n.x) <= 2e-6
+            else { throw Failure("Unexpected \(phase.rawValue) interval.") }
+            if step == 0 { size = (images.active.width, images.active.height) }
+            for (offset, image) in [images.active, next].enumerated() {
+                pictures.append((index + offset, try digest(image, width: size.width, height: size.height)))
+            }
+            let bytes = (images.active.bytesPerRow + next.bytesPerRow) * size.height
+            let launch = step == 0 ? "\(ms(opened - start)),\(ms(ready - start))" : ","
+            print("\(run),\(step),\(phase.rawValue),\(index),\(held.paused),\(size.width),\(size.height),"
+                  + "\(bytes),\(usage.ru_maxrss),\(launch),\(ms(ready - before)),\(p.x * 1_000),\(u.x * 1_000),\(n.x * 1_000)")
+            if step < 8 { try await Task.sleep(for: .milliseconds(145)) }
+        }
+
+        // All seven fixed-order sets of 18 image hashes must match. Read the
+        // uninterrupted reference once, after the last measured switch.
+        let record = URL(fileURLWithPath: args[3])
+        let hashes = Data(pictures.flatMap { Array($0.1) })
+        if run == 1 {
+            try hashes.write(to: record, options: .withoutOverwriting)
+        } else if try Data(contentsOf: record) != hashes {
+            throw Failure("Motion example pictures changed on run \(run).")
+        }
+        if run == 7 {
+            let expected = try await reference(TakeMovie.asset(url), count: 180, width: size.width, height: size.height)
+            for (index, hash) in pictures where expected[index] != hash {
+                throw Failure("Motion example differs from uninterrupted decode at index \(index).")
+            }
+        }
+        let stamp = try await file.originalMovieStamp()
+        guard try ScopedFile.MovieStamp(url) == stamp else { throw StereoMovieFrame.Problem.changed }
+    }
+    #endif
 }
