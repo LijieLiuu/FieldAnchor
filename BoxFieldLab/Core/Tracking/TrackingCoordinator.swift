@@ -135,7 +135,12 @@ final class TrackingCoordinator {
                 }
                 // Never mix timestamps from different epochs in one filter
                 // or one recording. The new pose starts a fresh acquisition.
-                if self.clock.didRealign { self.interrupted?() }
+                if self.clock.didRealign {
+                    self.interrupted?()
+                    // A synchronous interrupt callback can start another
+                    // session and install a new receiver before returning.
+                    guard self.session === current, !Task.isCancelled else { return }
+                }
                 if self.mappedClock != self.clock.mappedEpoch { self.mappedClock = self.clock.mappedEpoch }
                 let anchor = change.anchor
                 if change.event == .removed {
