@@ -226,6 +226,7 @@ struct InspectorView: View {
                     if stereo { Text("Timing").fixedSize() }
                     else { Label("Frame timing", systemImage: "clock").frame(maxWidth: .infinity) }
                 }
+                .disabled(studio.retuning)
                 .help("Compare consecutive pictures with the paused pose.")
                 .accessibilityLabel("Frame timing")
                 .accessibilityHint("Pauses the movie and compares consecutive pictures in one view.")

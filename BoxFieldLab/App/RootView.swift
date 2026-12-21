@@ -131,7 +131,7 @@ enum StudioSheet: Identifiable {
     }
 
     @MainActor static func inspectingTiming(_ studio: AppModel) -> Self? {
-        guard studio.isReplay, let movie = studio.movie else { return nil }
+        guard studio.isReplay, !studio.retuning, let movie = studio.movie else { return nil }
         studio.pause()
         guard studio.movie === movie else { return nil }
         return .frameTiming(AuthoredInterval(file: movie.file, format: movie.format,
@@ -418,7 +418,9 @@ private struct StudioHeader: View {
                 if studio.space == .closed { await toggleSpace() }
             } else if args.contains("--demo-movie") || args.contains("--demo-frame") {
                 let initialTake = studio.takeID
-                let file = ScopedFile(URL.documentsDirectory.appendingPathComponent("FieldAnchorDemo.mov"))
+                let plant = args.contains("--plant-return")
+                let filename = plant ? "Plant-Adaptive-spatial.mov" : "FieldAnchorDemo.mov"
+                let file = ScopedFile(URL.documentsDirectory.appendingPathComponent(filename))
                 do {
                     guard let asset = file.movieAsset else { throw MovieProblem.unsupported }
                     _ = try await file.originalMovieStamp()
@@ -430,9 +432,11 @@ private struct StudioHeader: View {
                                    file: file, format: clip.format)
                     studio.originalVideo = true
                     if inspectFrame {
-                        studio.seek(min(1.623456, clip.take.duration))
+                        let cue = plant ? 11.462500 : 1.623456
+                        studio.seek(min(cue, clip.take.duration))
                         if #available(visionOS 26, *), clip.format == .spatial,
-                           VTIsStereoMVHEVCDecodeSupported(), !args.contains("--timing-only") {
+                           VTIsStereoMVHEVCDecodeSupported(), !args.contains("--timing-only"),
+                           !args.contains("--frame-inputs") {
                             sheet = .inspectingMovie(studio)
                         } else if #available(visionOS 26, *) {
                             sheet = .inspectingTiming(studio)

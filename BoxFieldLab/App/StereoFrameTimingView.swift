@@ -39,6 +39,22 @@ struct AuthoredInterval: Identifiable, Sendable {
         return first + Int64((min(1, max(0, fraction)) * Double(last - first)).rounded())
     }
 
+    /// Only reports strictly after frame start can change its prediction.
+    /// An event at the next picture belongs to the next inspector.
+    var lastReport: Int64? {
+        let frames = replay.take.frames
+        var i = replay.index(at: Double(last) / 1_000_000)
+        if frames[i].event == .end { i -= 1 }
+        guard i >= 0, frames[i].timeUs > first else { return nil }
+        return Int64(frames[i].timeUs)
+    }
+
+    func centerChange(at position: Int64) -> PreparedReplay.CenterChange? {
+        guard (first...last).contains(position) else { return nil }
+        return replay.centerChange(from: selection.timing.poseSampleTime,
+                                   to: Double(position) / 1_000_000)
+    }
+
     func motion(at position: Int64) -> (centerMM: Float, degrees: Float)? {
         guard (first...last).contains(position) else { return nil }
         return replay.motion(from: selection.timing.poseSampleTime,
@@ -56,6 +72,7 @@ struct StereoFrameTimingView: View {
     @State private var failure: Error?
     @State private var attempt = 0
     @State private var showChanges = false
+    @State private var showInputs = false
     @State private var change: StereoPixelError?
     @State private var changeFailed = false
 
@@ -70,6 +87,13 @@ struct StereoFrameTimingView: View {
                 Text(interval.format == .spatial ? "MV-HEVC  ·  2D base view" : "H.264  ·  2D")
                     .font(StudioTheme.small).foregroundStyle(StudioTheme.muted)
                 Spacer()
+                if images != nil {
+                    Button("Inputs") { showInputs.toggle() }
+                        .buttonStyle(StudioButton(selected: showInputs, compact: true))
+                        .accessibilityAddTraits(showInputs ? .isSelected : [])
+                        .accessibilityHint("Split center motion into continued prediction and the effect of later reports.")
+                        .help("Compare prediction from frame start with the current reconstruction.")
+                }
                 if images?.following != nil {
                     Button {
                         showChanges.toggle()
@@ -92,22 +116,26 @@ struct StereoFrameTimingView: View {
                     } else { terminal }
                 }
                 controls
-                let movement = interval.motion(at: position)
-                metrics(movement)
-                explanation
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("\(interval.filterName)    The slider samples poses without seeking. The pictures stay fixed.")
-                    if movement == nil {
-                        Text("Motion needs a visible pose both at frame start and at the selected time.")
-                    } else {
-                        Text("Motion is estimated from frame start. Times use the take’s microsecond clock.")
+                if showInputs, let change = interval.centerChange(at: position) {
+                    inputPanel(change)
+                } else {
+                    let movement = interval.motion(at: position)
+                    metrics(movement)
+                    explanation
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("\(interval.filterName)    The slider samples poses without seeking. The pictures stay fixed.")
+                        if movement == nil {
+                            Text("Motion needs a visible pose both at frame start and at the selected time.")
+                        } else {
+                            Text("Motion is estimated from frame start. Times use the take’s microsecond clock.")
+                        }
+                        if showChanges {
+                            Text("RGB changes between frames \(interval.number) and \(interval.number + 1) include compression and any overlays.")
+                        }
                     }
-                    if showChanges {
-                        Text("RGB changes between frames \(interval.number) and \(interval.number + 1) include compression and any overlays.")
-                    }
+                    .fixedSize(horizontal: false, vertical: true)
+                    .foregroundStyle(StudioTheme.muted).font(StudioTheme.small)
                 }
-                .fixedSize(horizontal: false, vertical: true)
-                .foregroundStyle(StudioTheme.muted).font(StudioTheme.small)
             } else if let failure {
                 StereoReadIssue(error: failure, retryLabel: "Retry original frame timing") {
                     self.failure = nil
@@ -127,6 +155,11 @@ struct StereoFrameTimingView: View {
         #endif
         .foregroundStyle(.white).tint(StudioTheme.cyan)
         .background(StudioTheme.dark).preferredColorScheme(.dark)
+        #if os(visionOS) && targetEnvironment(simulator)
+        .onAppear {
+            if CommandLine.arguments.contains("--frame-inputs") { showInputs = true }
+        }
+        #endif
         .task(id: attempt) { [attempt] in
             guard images == nil, failure == nil else { return }
             do {
@@ -237,6 +270,58 @@ struct StereoFrameTimingView: View {
             }
             .buttonStyle(StudioButton(compact: true))
         }.padding(14).studioPanel()
+    }
+
+    private func inputPanel(_ change: PreparedReplay.CenterChange) -> some View {
+        let note: String
+        if change.removed {
+            note = "The track was removed during this picture. Only visible endpoints can be compared."
+        } else if change.prediction == nil {
+            note = "A split needs visible endpoints and a visible forecast with no new reports."
+        } else {
+            note = "Prediction uses the inputs at frame start. Event effect includes all later reports through the cursor, even rejected ones. The vectors can oppose each other."
+        }
+        let edited = interval.replay.parameters != interval.replay.take.parameters
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 0) {
+                readout("Events since start", String(change.events))
+                readout("Prediction", change.predictionMM.map { String(format: "%.2f mm", $0) }, StudioTheme.cyan)
+                readout("Event effect", change.updatesMM.map { String(format: "%.2f mm", $0) }, StudioTheme.amber)
+                readout("Net center shift", change.totalMM.map { String(format: "%.2f mm", $0) })
+            }
+            HStack {
+                Text(edited ? "\(interval.filterName) (retuned)" : interval.filterName)
+                Spacer()
+                Text("Pose age  \(age(change.start))  →  \(age(change.end))").monospacedDigit()
+                    .accessibilityLabel("Age at frame start \(age(change.start)), age at cursor \(age(change.end))")
+            }.font(StudioTheme.small)
+            if let report = interval.lastReport {
+                HStack(spacing: 10) {
+                    Text("Last event in interval").font(StudioTheme.small)
+                    Text(seconds(report)).font(StudioTheme.mono)
+                    Spacer(minLength: 0)
+                    Button("1 µs before") { cursor = report - 1 }
+                        .buttonStyle(StudioButton(selected: position == report - 1, compact: true))
+                        .accessibilityAddTraits(position == report - 1 ? .isSelected : [])
+                    Button("At event") { cursor = report }
+                        .buttonStyle(StudioButton(selected: position == report, compact: true))
+                        .accessibilityAddTraits(position == report ? .isSelected : [])
+                }
+            } else {
+                Text("No events after frame start in this picture.")
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Text((edited ? "Pictures use the saved filter. " : "") + note +
+                 (showChanges ? " RGB changes include compression and overlays." : ""))
+                .font(StudioTheme.small).foregroundStyle(StudioTheme.muted)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private func age(_ frame: ReplayFrame) -> String {
+        let loss = interval.replay.parameters.temporaryLossDuration
+        guard frame.state.opacity(lossDuration: loss) > 0, let age = frame.age else { return "hidden" }
+        return milliseconds(Int64((age * 1_000_000).rounded()))
     }
 
     private func metrics(_ movement: (centerMM: Float, degrees: Float)?) -> some View {

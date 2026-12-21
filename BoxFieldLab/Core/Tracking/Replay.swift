@@ -121,6 +121,63 @@ struct PreparedReplay: Sendable {
         return (delta * 1_000, radiansToDegrees(angle))
     }
 
+    /// Motion of one attached point. Keep the vectors in world coordinates.
+    /// A correction can reverse a prediction, so their lengths need not add.
+    struct CenterChange: Sendable {
+        let start: ReplayFrame
+        let end: ReplayFrame
+        let forecast: StabilizedTrackedState
+        let events: Int
+        let removed: Bool
+        let prediction: SIMD3<Float>?
+        let updates: SIMD3<Float>?
+        let total: SIMD3<Float>?
+
+        var predictionMM: Float? { prediction.map { simd_length($0) * 1_000 } }
+        var updatesMM: Float? { updates.map { simd_length($0) * 1_000 } }
+        var totalMM: Float? { total.map { simd_length($0) * 1_000 } }
+    }
+
+    /// Evaluate both histories at the same instant. The frozen checkpoint
+    /// predicts normally but cannot see a report delivered after the start.
+    /// It can expire even when a fresh observation kept the real track alive.
+    func centerChange(from start: TimeInterval, to end: TimeInterval) -> CenterChange? {
+        guard start.isFinite, end.isFinite, start >= 0, start <= end, end <= duration else { return nil }
+        let a = sample(at: start)
+        let b = sample(at: end)
+        let forecast = state(at: end, from: checkpoints[a.index])
+        let timeout = parameters.temporaryLossDuration
+        func center(_ state: StabilizedTrackedState) -> SIMD3<Float>? {
+            guard state.opacity(lossDuration: timeout) > 0 else { return nil }
+            return state.displayWorldTransform.transformPoint(take.center)
+        }
+        // The terminal marker advances time without delivering a report.
+        func delivered(_ index: Int) -> Int {
+            take.frames[index].event == .end ? index - 1 : index
+        }
+        let events = delivered(b.index) - delivered(a.index)
+        let x = center(a.state)
+        let y = center(forecast)
+        let z = center(b.state)
+        let total = x.flatMap { first in z.map { $0 - first } }
+        // A one-clock legacy take can remove and reacquire a track in the
+        // same picture. The two endpoint estimates still have a displacement,
+        // but attributing motion across the explicit break would mislead.
+        let removed = take.frames[(a.index + 1)..<(b.index + 1)].contains { $0.event == .removed }
+        // Never present a split when any of the three positions is hidden.
+        let prediction: SIMD3<Float>?
+        let updates: SIMD3<Float>?
+        if !removed, let x, let y, let z {
+            prediction = y - x
+            updates = z - y
+        } else {
+            prediction = nil
+            updates = nil
+        }
+        return CenterChange(start: a, end: b, forecast: forecast, events: events, removed: removed,
+                            prediction: prediction, updates: updates, total: total)
+    }
+
     func index(at time: TimeInterval) -> Int {
         var lo = 0
         var hi = take.frames.count
