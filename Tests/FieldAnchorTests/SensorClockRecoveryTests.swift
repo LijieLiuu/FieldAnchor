@@ -3,6 +3,94 @@ import Testing
 
 @Suite("Discontinuous provider clocks")
 struct SensorClockRecoveryTests {
+    @Test(arguments: [5, 30, 60, 90, 120])
+    func clockThatStoppedDuringPauseRequestsANewStreamWithoutRetiming(hz: Int) {
+        for initial in [0.0, 100.01, 109.0] {
+            var clock = SensorClock()
+            #expect(clock.time(sensor: 100, received: 100) == 100)
+            _ = clock.pause()
+            clock.resume(at: 140)
+            // A rejected future report cannot establish that the clock resumed.
+            #expect(clock.time(sensor: 140.5, received: 140) == nil)
+            for tick in 0..<8 {
+                let dt = Double(tick) / Double(hz)
+                for copy in 0..<3 {
+                    let delivery = 140 + dt + Double(copy) * 0.00001
+                    #expect(clock.time(sensor: initial + dt, received: delivery) == nil)
+                    #expect(clock.needsRestart == (tick >= 2 && dt >= 0.020))
+                    #expect(clock.offset == 0 && !clock.didRealign)
+                }
+            }
+            // Even apparently healthy packets cannot enter a retired stream.
+            #expect(clock.time(sensor: 142, received: 142) == nil)
+        }
+    }
+
+    @Test(arguments: [0.0, 0.00001], [false, true])
+    func onlyIndependentDeliveriesCanConfirmAPostPauseConflict(spacing: Double, freshFirst: Bool) {
+        for interval in [0.025, 0.044, 0.050] {
+            let compressed = interval < 0.050
+            var clock = SensorClock()
+            #expect(clock.time(sensor: 100, received: 100) == 100)
+            _ = clock.pause()
+            clock.resume(at: 140)
+            if freshFirst {
+                #expect(clock.time(sensor: 140, received: 140) == 140)
+            }
+            // Three 60 Hz ticks per batch with three anchors per tick.
+            // The 25 ms queue drain can look plausible across two bursts,
+            // although source time advances twice as fast as delivery.
+            // At 44 ms, two intervals drift 12 ms from the source clock.
+            for batch in 0..<4 {
+                let arrival = 140 + Double(batch) * interval
+                for copy in 0..<9 {
+                    let start = compressed ? 99.8 : 100.01
+                    let stamp = start + Double(3 * batch + copy / 3) / 60
+                    #expect(clock.time(sensor: stamp, received: arrival + Double(copy) * spacing) == nil)
+                    #expect(clock.needsRestart == (!compressed && batch >= 2))
+                }
+            }
+            if compressed {
+                #expect(clock.time(sensor: 140.2, received: 140.2) == 140.2)
+            }
+        }
+    }
+
+    @Test func longBackgroundBacklogDoesNotRestartOrMoveTheResumeBoundary() {
+        var clock = SensorClock()
+        #expect(clock.time(sensor: 100, received: 100) == 100)
+        for resume in [160.0, 280.0] {
+            _ = clock.pause()
+            clock.resume(at: resume)
+            // Many anchors in one tick, then a compressed queue of distinct ticks.
+            for i in 0..<60 {
+                let arrival = resume + Double(i) * 0.001
+                #expect(clock.time(sensor: resume - 60, received: arrival) == nil)
+            }
+            for i in 0..<60 {
+                let stamp = resume - 59 + Double(i) / 90
+                for copy in 0..<3 {
+                    let arrival = resume + 0.06 + Double(3 * i + copy) * 0.00001
+                    #expect(clock.time(sensor: stamp, received: arrival) == nil)
+                }
+            }
+            #expect(!clock.needsRestart && !clock.didRealign && clock.offset == 0)
+            #expect(clock.time(sensor: resume, received: resume + 0.1) == resume)
+            clock.resume(at: resume + 0.2) // duplicate running notification
+            for i in 0..<4 {
+                let dt = Double(i) / 60
+                #expect(clock.time(sensor: resume - 0.1 + dt, received: resume + 31 + dt) == nil)
+            }
+            // The boundary still rejects old reports. Late post-resume ticks
+            // keep their source time for the normal staleness checks.
+            for i in 0..<4 {
+                let t = resume + 0.01 + Double(i) / 60
+                #expect(clock.time(sensor: t, received: t + 32) == t)
+            }
+            #expect(!clock.needsRestart && !clock.didRealign && clock.offset == 0)
+        }
+    }
+
     @Test(arguments: [0.151, 0.25, 1, 3, 20, 29, 30])
     func aRejectedFirstTimestampCannotPoisonTheNextEpoch(future: Double) throws {
         for epoch in [1.0, 501, 1_001] {

@@ -13,6 +13,9 @@ struct TrackingStabilizer: Sendable {
     var parameters: StabilizerParameters
     private var kind: TrackedObjectKind = .box
     private var last: RawTrackedObservation?
+    // A take has one rigid reference, even if recording starts mid-track.
+    // Keep the latest reported bounds in last for live mesh validation.
+    private var referenceBounds = (center: SIMD3<Float>.zero, extent: SIMD3<Float>.zero)
     private var eventTime = -Double.infinity
     private var acceptedDelivery: TimeInterval?
     private var wasRemoved = false
@@ -51,7 +54,8 @@ struct TrackingStabilizer: Sendable {
     }
     private var display = matrix_identity_float4x4
     private var motion: Float = 0
-    private var pendingJump: (observation: RawTrackedObservation, delivery: TimeInterval)?
+    // Provisional poses never supply geometry. Keep replay checkpoints compact.
+    private var pendingJump: (rawWorldTransform: simd_float4x4, timestamp: TimeInterval, delivery: TimeInterval)?
     private var turnCandidate: (yaw: Float, start: TimeInterval)?
 
     init(parameters: StabilizerParameters = .defaults) {
@@ -65,6 +69,14 @@ struct TrackingStabilizer: Sendable {
 
     var activeID: UUID? { wasRemoved ? nil : last?.observationID }
     var lastSourceTime: TimeInterval? { last?.timestamp }
+
+    /// Rebase the recording at the accepted pose, using the same reference as the jump gate.
+    var recordingSeed: RawTrackedObservation? {
+        guard let last, !wasRemoved, !missing, pendingJump == nil else { return nil }
+        return .init(kind: kind, observationID: last.observationID, timestamp: last.timestamp,
+                     rawWorldTransform: last.rawWorldTransform, rawBoundingBoxCenter: referenceBounds.center,
+                     rawBoundingBoxExtent: referenceBounds.extent, isCurrentlyDetected: true)
+    }
 
     /// Allow several normal inter-sample intervals, but never trust a silent stream indefinitely.
     private var staleAfter: TimeInterval { min(0.25, max(0.1, cadence * 2.5)) }
@@ -142,7 +154,7 @@ struct TrackingStabilizer: Sendable {
                 0.4 + Self.maxJumpTurnRate * Float(seconds) + Self.angleSlack
         }
         func corroborated(requireHeading: Bool = false) -> Bool {
-            guard let prior = pendingJump?.observation else { return false }
+            guard let prior = pendingJump else { return false }
             let elapsed = time - prior.timestamp
             let travel = simd_distance(input.rawWorldTransform.translation, prior.rawWorldTransform.translation)
             guard travel < 0.04 + Float(elapsed) * Self.maxJumpSpeed + Self.distanceSlack,
@@ -165,11 +177,11 @@ struct TrackingStabilizer: Sendable {
             // origin stays fixed. Require both the existing angular outlier
             // and more than the normal 50 mm jump margin at the center.
             // w = 0 excludes translation, which has its own gate above.
-            let arm = SIMD4<Float>(last.rawBoundingBoxCenter, 0)
+            let arm = SIMD4<Float>(referenceBounds.center, 0)
             let swingsCenter = rotationJump(from: last.rawWorldTransform, after: dt) &&
                 simd_distance(last.rawWorldTransform * arm, input.rawWorldTransform * arm) > 0.05 + 0.5e-6
             if (tooFar || ambiguous || swingsCenter) && !corroborated(requireHeading: ambiguous) {
-                pendingJump = (input, receivedAt ?? time)
+                pendingJump = (input.rawWorldTransform, time, receivedAt ?? time)
                 eventTime = time
                 return .outlier
             }
@@ -201,7 +213,7 @@ struct TrackingStabilizer: Sendable {
             // across the gate. Resolve submicrometer ties consistently.
             if delta > bound + 0.5e-6 || rotationJump(from: display, after: dt) {
                 guard corroborated() else {
-                    pendingJump = (input, receivedAt ?? time)
+                    pendingJump = (input.rawWorldTransform, time, receivedAt ?? time)
                     eventTime = time
                     return .outlier
                 }
@@ -212,7 +224,7 @@ struct TrackingStabilizer: Sendable {
         // Check the last two observed displacements even when their combined
         // duration exceeds the motion timeout (e.g. 0.4 s for a 5 Hz source).
         var relockVelocity = SIMD3<Float>.zero
-        if resetMotion, !acquired, status != .lost, !missing, let prior = pendingJump?.observation {
+        if resetMotion, !acquired, status != .lost, !missing, let prior = pendingJump {
             let interval = Float(time - prior.timestamp)
             let first = prior.rawWorldTransform.translation - position
             let step = input.rawWorldTransform.translation - prior.rawWorldTransform.translation
@@ -227,6 +239,7 @@ struct TrackingStabilizer: Sendable {
         pendingJump = nil
         let lastPosition = last?.rawWorldTransform.translation ?? position
         kind = input.kind
+        if acquired { referenceBounds = (input.rawBoundingBoxCenter, input.rawBoundingBoxExtent) }
         last = input
         acceptedDelivery = receivedAt
         eventTime = time
@@ -304,15 +317,15 @@ struct TrackingStabilizer: Sendable {
         } else { shown = display.replacingTranslation(bounded) }
         // Diagnostics pair each delivered raw pose with its source time, even
         // for rejected jumps. Only an accepted pose controls prediction and age.
-        let reported = pendingJump.flatMap { $0.delivery <= time ? $0.observation : nil } ?? last
+        let reported = pendingJump.flatMap { $0.delivery <= time ? $0 : nil }
         return StabilizedTrackedState(
             kind: kind, timestamp: time,
-            rawWorldTransform: reported.rawWorldTransform,
+            rawWorldTransform: reported?.rawWorldTransform ?? last.rawWorldTransform,
             displayWorldTransform: shown,
             rawBoundingBoxCenter: last.rawBoundingBoxCenter,
             rawBoundingBoxExtent: last.rawBoundingBoxExtent,
             trackingState: lifecycle(at: time),
-            rawTimestamp: reported.timestamp, lastSeenTimestamp: last.timestamp
+            rawTimestamp: reported?.timestamp ?? last.timestamp, lastSeenTimestamp: last.timestamp
         )
     }
 

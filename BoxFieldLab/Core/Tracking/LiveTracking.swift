@@ -11,6 +11,7 @@ struct SensorClock: Sendable {
     private(set) var needsRestart = false
     private var paused = false
     private var resumeBoundary: Double?
+    private var awaitingFreshReport = false
 
     /// State changes and anchors arrive on independent sequences. Once a pause
     /// is observed, even a provider whose state already reads "running" must
@@ -27,6 +28,7 @@ struct SensorClock: Sendable {
         guard paused, now.isFinite else { return }
         paused = false
         resumeBoundary = now
+        awaitingFreshReport = true
         // The first delivery can bias an inferred offset. A host-time
         // cutoff on that stream could admit an old anchor as new.
         if mappedEpoch { needsRestart = true }
@@ -34,7 +36,7 @@ struct SensorClock: Sendable {
 
     // A different epoch can look like a queue of old updates. Detect a
     // sustained clock conflict, but never promote the suspect poses to "now".
-    private enum Transition { case restart, realign, shared }
+    private enum Transition { case restart, resumeRestart, realign, shared }
     private struct Discontinuity {
         let transition: Transition
         let sensor: Double
@@ -52,20 +54,19 @@ struct SensorClock: Sendable {
         let difference = received - sensor
         guard difference.isFinite, !paused, !needsRestart else { return nil }
         if let resumeBoundary {
-            // A long pause must not turn its last buffered pose into the
-            // origin of a new, delivery-aligned epoch. If no clock was ever
-            // established require sustained evidence before requesting a
-            // fresh provider for an unfamiliar time base.
-            if offset == nil && abs(difference) > Self.epochDistance {
-                needsRestart = confirmed(.restart, sensor: sensor, received: received)
+            // Even a previously shared clock can stop during a long pause.
+            // It can then advance past the old high-water mark while staying
+            // far behind delivery. Never realign these packets to "now".
+            // A late rollback from before the boundary could be the same
+            // backlog even if a fresh report arrived first.
+            let mismatch = awaitingFreshReport && abs(difference) > Self.epochDistance
+            let oldRollback = sensor < resumeBoundary && sensor < newestSensor - Self.epochDistance
+                && difference > Self.epochDistance
+            if mismatch || oldRollback {
+                needsRestart = confirmed(.resumeRestart, sensor: sensor, received: received)
                 return nil
             }
-            if sensor < resumeBoundary {
-                if sensor < newestSensor - Self.epochDistance && difference > Self.epochDistance {
-                    needsRestart = confirmed(.restart, sensor: sensor, received: received)
-                }
-                return nil
-            }
+            if sensor < resumeBoundary { return nil }
         }
         // Never let a rejected first packet commit an epoch. In particular
         // a small future timestamp must not lock a later relative stream
@@ -95,6 +96,7 @@ struct SensorClock: Sendable {
         }
         if offset == nil || didRealign { offset = candidate }
         suspect = nil
+        awaitingFreshReport = false // Keep the boundary for late pre-pause reports.
         newestSensor = didRealign ? sensor : max(sensor, newestSensor)
         return sensor + (offset ?? 0)
     }
@@ -108,10 +110,19 @@ struct SensorClock: Sendable {
         // Evidence for one transition cannot confirm a different one.
         if suspect?.transition != transition { suspect = nil }
         if suspect?.latestSensor == sensor { return false }
+        // A background queue can drain in several short bursts. Counting two
+        // ticks from one burst as independent can make the interval between
+        // bursts look like sustained progress. During resume, count at most
+        // one delivery per 5 ms (a quarter of the minimum evidence span).
+        if transition == .resumeRestart, let run = suspect, received >= run.latestDelivery,
+           received - run.latestDelivery < 0.005 { return false }
         if var run = suspect, sensor > run.latestSensor, received > run.latestDelivery {
             let span = received - run.received
             let error = abs((sensor - run.sensor) - span)
-            if span <= 1, error <= max(0.010, 0.3 * span) {
+            // A paused clock should resume with a roughly constant offset.
+            // Don't widen the 10 ms jitter allowance as a long queue drains.
+            let tolerance = transition == .resumeRestart ? 0.010 : max(0.010, 0.3 * span)
+            if span <= 1, error <= tolerance {
                 run.latestSensor = sensor
                 run.latestDelivery = received
                 run.count += 1
@@ -255,8 +266,8 @@ struct LiveTracking {
                         return
                     }
                     guard input.isCurrentlyDetected, min(time, delivery) >= (pending.requestedAt ?? -.infinity),
-                          result != .outlier, result != .yawRejected else { return }
-                    recorder = try TakeRecorder(first: input, parameters: filter.parameters,
+                          result != .outlier, result != .yawRejected, let seed = filter.recordingSeed else { return }
+                    recorder = try TakeRecorder(first: seed, parameters: filter.parameters,
                                                 receivedAt: receivedAt, mappedClock: mappedClock)
                     self.pending = nil
                 } else if let id = recorder?.id, id != input.observationID {
