@@ -98,7 +98,7 @@ final class AppModel {
     let files = StudioFiles()
     // Windows share the inspected take. Only the newest explicit choice can
     // install it. Each window still owns its Files sheet and export document.
-    @ObservationIgnored private weak var openingWindow: StudioFiles?
+    @ObservationIgnored let openings = TakeOpenings()
     @ObservationIgnored private var manual = ManualTrackingDriver(at: CACurrentMediaTime())
     @ObservationIgnored private var display: DisplayDriver?
     @ObservationIgnored private var evaluation: Task<Void, Never>?
@@ -205,15 +205,6 @@ final class AppModel {
         return radiansToDegrees(acos(min(1, max(-1, y))))
     }
 
-    func beginOpening(in window: StudioFiles) {
-        openingWindow?.cancel()
-        openingWindow = window
-    }
-
-    func finishOpening(in window: StudioFiles) {
-        if openingWindow === window { openingWindow = nil }
-    }
-
     func connectWindow(_ id: UUID, autoplay: Bool, visible: Bool = true) {
         windows[id] = visible
         if !hasVisibleWindow { suspend() }
@@ -254,7 +245,7 @@ final class AppModel {
         display?.stop()
         display = nil
         cancelEvaluation()
-        openingWindow?.cancel()
+        openings.cancelAll()
         files.cancel()
         detachMovie()
     }
@@ -281,7 +272,7 @@ final class AppModel {
 
     func select(_ input: TrackingInputMode) {
         guard canChangeSource() else { return }
-        openingWindow?.cancel()
+        openings.cancelAll()
         guard mode != input else { return }
         cancelRetune()
         pause()
@@ -357,7 +348,7 @@ final class AppModel {
                  time: Double = 0, play: Bool = false, file: ScopedFile? = nil,
                  format: TakeMovie.Format = .standard, analysis precomputed: ReplayAnalysis? = nil) {
         guard canChangeSource() else { return }
-        openingWindow?.cancel()
+        openings.cancelAll()
         cancelRetune()
         pause()
         movie?.close()
@@ -732,7 +723,7 @@ final class AppModel {
         guard isHardware, !suspended, !live.recordingActive, previous == live.recording else { return }
         let now = CACurrentMediaTime()
         if live.sample(at: now, relative: false).state.trackingState == .tracked {
-            openingWindow?.cancel()
+            openings.cancelAll()
             live.arm(at: now)
         } else {
             issue = "Wait for a tracked pose before starting a recording."

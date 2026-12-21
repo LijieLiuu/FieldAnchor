@@ -96,6 +96,7 @@ struct TuningSelection: Equatable {
 enum StudioSheet: Identifiable {
     case tuning(TuningSelection), evaluation, diagnostics, export(ExportSelection), movieFrame(StereoMovieFrame), help
     case importedPhoto(ImportedPhoto)
+    case externalVideo(ExternalStereoMovie)
     case time(takeID: UUID, seconds: Double)
 
     var id: String { title }
@@ -107,6 +108,7 @@ enum StudioSheet: Identifiable {
         case .diagnostics: "Pose & events"
         case .export: "Export replay"
         case .importedPhoto: "Saved stereo photo"
+        case .externalVideo: "Spatial video"
         case .movieFrame: "Original stereo frame"
         case .help: "A guide to FieldAnchor"
         }

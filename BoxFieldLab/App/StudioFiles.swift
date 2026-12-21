@@ -45,6 +45,55 @@ struct StudioDocument: FileDocument {
     }
 }
 
+/// Windows share a replay, but each owns its read-only media inspector.
+/// An unidentified MOV defers publication of an earlier take until the MOV
+/// resolves. Only a confirmed newer take may supersede the older intent.
+/// At most one prepared result can wait. Confirmation cancels all older
+/// work before that window starts constructing its replay.
+@MainActor
+final class TakeOpenings {
+    private struct Intent {
+        weak var files: StudioFiles?
+        var publish: (() -> Void)?
+    }
+    private var intents: [Intent] = []
+
+    func begin(in files: StudioFiles, identifyingMovie: Bool) {
+        if !identifyingMovie { cancelAll() }
+        intents.append(Intent(files: files))
+    }
+
+    func confirmTake(in files: StudioFiles) {
+        guard let i = intents.firstIndex(where: { $0.files === files }) else { return }
+        cancelFirst(i)
+    }
+
+    func publish(in files: StudioFiles, _ action: @escaping () -> Void) {
+        guard let i = intents.firstIndex(where: { $0.files === files }) else { return }
+        if i == intents.count - 1 { action() }
+        else { intents[i].publish = action }
+    }
+
+    func finish(in files: StudioFiles, replacing: Bool = false) {
+        guard let i = intents.firstIndex(where: { $0.files === files }) else { return }
+        intents.remove(at: i)
+        // A replacement from this window will append its own intent in
+        // the same main-actor turn. Do not publish between those actions.
+        guard !replacing, let last = intents.indices.last, let publish = intents[last].publish else { return }
+        intents[last].publish = nil
+        publish()
+    }
+
+    func cancelAll() { cancelFirst(intents.count) }
+
+    private func cancelFirst(_ count: Int) {
+        // Remove slots before cancellation can re-enter finish(in:).
+        let earlier = intents.prefix(count).compactMap(\.files)
+        intents.removeFirst(count)
+        for files in earlier { files.cancel() }
+    }
+}
+
 /// Own the lifetime of each file operation independently of the playing scene.
 @MainActor @Observable
 final class StudioFiles {
@@ -142,8 +191,8 @@ final class StudioFiles {
         finishJob()
     }
 
-    private func finishJob() {
-        openingStudio?.finishOpening(in: self)
+    private func finishJob(replacing: Bool = false) {
+        openingStudio?.openings.finish(in: self, replacing: replacing)
         openingStudio = nil
         job = nil
         preparingExport = false
@@ -171,14 +220,15 @@ final class StudioFiles {
             problem = "Choose a local FieldAnchor JSON take, MOV movie or stereo HEIC."
             return
         }
-        cancel()
+        job?.cancel()
+        finishJob(replacing: ext != "heic" && openingStudio === studio)
         problem = nil
         let file = ScopedFile(url)
         if ext == "heic" {
             openPhoto(file)
             return
         }
-        studio.beginOpening(in: self)
+        studio.openings.begin(in: self, identifyingMovie: file.movieAsset != nil)
         openingStudio = studio
         activity = "Opening take"
         // Only install pauses the current take. A failed or superseded read
@@ -187,11 +237,31 @@ final class StudioFiles {
             guard let self else { return }
             do {
                 try Task.checkCancellation()
+                if #available(macOS 26, visionOS 26, *), file.movieAsset != nil,
+                   try await ExternalStereoMovie.recognizes(file) {
+                    // The candidate has no take markers. Release ownership of
+                    // the shared replay while indexing this window's media.
+                    try Task.checkCancellation()
+                    self.openingStudio?.openings.finish(in: self)
+                    self.openingStudio = nil
+                    self.activity = "Reading spatial video timestamps"
+                    let clip = try await ExternalStereoMovie.open(file)
+                    try Task.checkCancellation()
+                    self.finishJob()
+                    if self.canOpen { self.sheet = .externalVideo(clip) }
+                    return
+                }
+                try Task.checkCancellation()
+                studio?.openings.confirmTake(in: self)
                 let (replay, analysis, format) = try await Self.prepare(file)
                 try Task.checkCancellation()
-                self.finishJob()
-                studio?.install(replay, name: url.deletingPathExtension().lastPathComponent,
-                                file: format == nil ? nil : file, format: format ?? .standard, analysis: analysis)
+                guard let studio else { self.finishJob(); return }
+                studio.openings.publish(in: self) { [weak self, weak studio] in
+                    guard let self else { return }
+                    self.finishJob()
+                    studio?.install(replay, name: url.deletingPathExtension().lastPathComponent,
+                                    file: format == nil ? nil : file, format: format ?? .standard, analysis: analysis)
+                }
             } catch {
                 // A cancelled job may share this owner with a newer request.
                 guard !Task.isCancelled else { return }

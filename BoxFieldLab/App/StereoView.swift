@@ -10,6 +10,7 @@ enum StereoSource {
     case photo(replay: PreparedReplay, time: Double)
     case movie(StereoMovieFrame)
     case imported(ImportedPhoto)
+    case external(ExternalStereoMovie)
 }
 
 struct StereoView: View {
@@ -32,6 +33,20 @@ struct StereoView: View {
     @State private var error: String?
     @State private var mode = Mode.matches
     @State private var selected = 0
+    @State private var index = 0
+    @State private var resultIndex: Int?
+    @State private var dragging = false
+    @State private var gate = StereoDecodeGate()
+    @Environment(\.scenePhase) private var phase
+
+    private var external: ExternalStereoMovie? {
+        if case let .external(movie) = frame { return movie }
+        return nil
+    }
+
+    private var request: Int? {
+        external != nil && (dragging || phase == .background) ? nil : index
+    }
     #if os(visionOS)
     @State private var status = "Preparing presentation"
     private let controlSpacing: CGFloat = 16
@@ -58,6 +73,15 @@ struct StereoView: View {
                     Text("Read only").font(StudioTheme.small).foregroundStyle(StudioTheme.muted)
                     Spacer()
                     Button("Done", action: back).keyboardShortcut(.cancelAction)
+                case let .external(movie):
+                    Text("Spatial video").font(.title2.bold())
+                    Text("Read only  ·  MV-HEVC").font(StudioTheme.small).foregroundStyle(StudioTheme.muted)
+                    Spacer()
+                    Text(String(format: "%.1f°  ·  %.1f mm", movie.horizontalFOVDegrees, movie.baselineMeters * 1_000))
+                        .font(StudioTheme.mono).foregroundStyle(StudioTheme.cyan)
+                        .accessibilityLabel(String(format: "Horizontal field of view %.1f degrees, camera baseline %.1f millimeters",
+                                                   movie.horizontalFOVDegrees, movie.baselineMeters * 1_000))
+                    Button("Done", action: back).keyboardShortcut(.cancelAction)
                 case let .movie(selection):
                     let t = selection.timing
                     Text("Frame \(t.index + 1) of \(t.count)").font(.title2.bold())
@@ -78,7 +102,10 @@ struct StereoView: View {
                     Button("Done", action: back).keyboardShortcut(.cancelAction)
                 }
             }
-            if let stereo {
+            if let external {
+                StereoNativeTransport(movie: external, index: $index, dragging: $dragging)
+            }
+            if let stereo, resultIndex == index {
                 HStack(spacing: controlSpacing) {
                     choice(.matches)
                     choice(.coverage)
@@ -92,7 +119,7 @@ struct StereoView: View {
                         .foregroundStyle(StudioTheme.muted).font(StudioTheme.small)
                 }
                 presentation(stereo, data)
-                    .frame(width: 640, height: 360)
+                    .frame(width: 640, height: external == nil ? 360 : 306)
                 if mode == .matches {
                     matches(stereo)
                 } else if mode == .coverage {
@@ -105,8 +132,10 @@ struct StereoView: View {
             } else {
                 Spacer()
                 Group {
-                    if let error {
+                    if let error, resultIndex == index {
                         Text(error).foregroundStyle(StudioTheme.amber)
+                    } else if dragging {
+                        Text("Release to inspect this pair.").foregroundStyle(StudioTheme.muted)
                     } else {
                         ProgressView("Preparing both eyes for comparison…")
                     }
@@ -126,8 +155,10 @@ struct StereoView: View {
         .tint(StudioTheme.cyan)
         .background(StudioTheme.dark)
         .preferredColorScheme(.dark)
-        .task {
-            guard stereo == nil else { return }
+        .task(id: request) {
+            guard let request, stereo == nil || resultIndex != request else { return }
+            stereo = nil
+            error = nil
             do {
                 let pair: StereoInspection
                 let source: Data?
@@ -139,12 +170,18 @@ struct StereoView: View {
                 case let .imported(snapshot):
                     pair = snapshot.inspection
                     source = snapshot.data
+                case let .external(movie):
+                    guard #available(macOS 26, visionOS 26, *) else { throw ExternalStereoMovie.Problem.decoder }
+                    pair = try await gate.run { try await movie.decode(request) }
+                    source = nil
                 case let .movie(selection):
                     guard #available(macOS 26, visionOS 26, *) else { throw StereoMovieFrame.Problem.decoder }
                     pair = try await selection.decode()
                     source = nil
                 }
                 try Task.checkCancellation()
+                guard self.request == request else { return }
+                resultIndex = request
                 data = source
                 selected = nearest(to: CGPoint(x: Double(pair.left.width) / 2, y: Double(pair.left.height) / 2), in: pair)
                 #if os(visionOS) && targetEnvironment(simulator)
@@ -152,7 +189,11 @@ struct StereoView: View {
                 if CommandLine.arguments.contains("--demo-coverage") { mode = .coverage }
                 #endif
                 stereo = pair
-            } catch { if !Task.isCancelled { self.error = error.localizedDescription } }
+            } catch {
+                guard !Task.isCancelled, self.request == request else { return }
+                resultIndex = request
+                self.error = error.localizedDescription
+            }
         }
     }
 
@@ -165,15 +206,14 @@ struct StereoView: View {
     @ViewBuilder private func presentation(_ pair: StereoInspection, _ bytes: Data?) -> some View {
         switch mode {
         case .matches, .coverage, .left, .right:
-            let eye = mode == .right ? pair.right : pair.left
-            Image(eye, scale: 1, label: Text(mode == .right ? "Right eye, object and field" : "Left eye, object and field"))
-                .resizable().interpolation(.high)
-                .overlay {
-                    if mode == .matches || mode == .coverage {
-                        markers(pair)
-                    }
+            if pair.isExternal, mode == .matches {
+                HStack(spacing: 14) {
+                    eye(pair, right: false, labelled: true)
+                    eye(pair, right: true, labelled: true)
                 }
-                .clipShape(RoundedRectangle(cornerRadius: 14))
+            } else {
+                eye(pair, right: mode == .right, labelled: false)
+            }
         #if os(visionOS)
         case .spatial:
             if #available(visionOS 26.0, *), let bytes {
@@ -183,15 +223,33 @@ struct StereoView: View {
         }
     }
 
-    private func nearest(to point: CGPoint, in pair: StereoInspection) -> Int {
+    private func eye(_ pair: StereoInspection, right: Bool, labelled: Bool) -> some View {
+        let image = right ? pair.right : pair.left
+        let title = right ? "Right eye" : "Left eye"
+        return Image(image, scale: 1, label: Text(pair.isExternal ? title : title + ", object and field"))
+            .resizable().interpolation(.high).aspectRatio(contentMode: .fit)
+            .overlay {
+                if mode == .matches || mode == .coverage { markers(pair, right: right) }
+            }
+            .overlay(alignment: .topLeading) {
+                if labelled {
+                    Text(title).font(StudioTheme.small).padding(.horizontal, 9).padding(.vertical, 5)
+                        .background(.black.opacity(0.72), in: .capsule).padding(9)
+                        .allowsHitTesting(false).accessibilityHidden(true)
+                }
+            }
+            .clipShape(RoundedRectangle(cornerRadius: 14))
+    }
+
+    private func nearest(to point: CGPoint, in pair: StereoInspection, right: Bool = false) -> Int {
         func distance(_ i: Int) -> CGFloat {
-            let p = pair.matches[i].leftPoint
+            let p = right ? pair.matches[i].rightPoint : pair.matches[i].leftPoint
             return hypot(p.x - point.x, p.y - point.y)
         }
         return pair.matches.indices.min { distance($0) < distance($1) } ?? 0
     }
 
-    private func markers(_ pair: StereoInspection) -> some View {
+    private func markers(_ pair: StereoInspection, right: Bool) -> some View {
         GeometryReader { proxy in
             let scale = proxy.size.width / Double(pair.left.width)
             Canvas { context, _ in
@@ -208,7 +266,7 @@ struct StereoView: View {
                     context.stroke(rejected, with: .color(StudioTheme.coral), lineWidth: 1.5)
                 }
                 for i in pair.matches.indices {
-                    let point = pair.matches[i].leftPoint
+                    let point = right ? pair.matches[i].rightPoint : pair.matches[i].leftPoint
                     let highlight = mode == .matches && i == selected
                     let radius: CGFloat = highlight ? 9 : 2.7
                     let rect = CGRect(x: point.x * scale - radius, y: point.y * scale - radius,
@@ -220,7 +278,8 @@ struct StereoView: View {
             }
             .contentShape(Rectangle())
             .gesture(SpatialTapGesture().onEnded { tap in
-                selected = nearest(to: CGPoint(x: tap.location.x / scale, y: tap.location.y / scale), in: pair)
+                guard scale > 0 else { return }
+                selected = nearest(to: CGPoint(x: tap.location.x / scale, y: tap.location.y / scale), in: pair, right: right)
             })
             .allowsHitTesting(mode == .matches)
             .accessibilityHidden(true)
@@ -290,7 +349,9 @@ struct StereoView: View {
                     HStack {
                         Text(String(format: "Δy  %.0f px", match.verticalOffset))
                             .accessibilityLabel(String(format: "Vertical shift %.0f pixels", match.verticalOffset))
-                        if let z = pair.estimatedDepth(for: match) {
+                        if pair.isExternal {
+                            Text("Source pixels · no depth model").foregroundStyle(StudioTheme.muted)
+                        } else if let z = pair.estimatedDepth(for: match) {
                             Text(String(format: "Render depth ≈ %.2f m", z))
                                 .accessibilityLabel(String(format: "Estimated render depth %.2f meters", z))
                         } else {
@@ -339,7 +400,7 @@ struct StereoView: View {
     @ViewBuilder private func calibration(_ pair: StereoInspection) -> some View {
         HStack(spacing: 22) {
             Text(String(format: "Baseline   %.1f mm", 1000 * pair.baselineMeters))
-            Text(String(format: "Focal length   %.1f px", pair.focalPixels))
+            Text(String(format: "Derived focal   %.1f px", pair.focalPixels))
             Text(String(format: "Adjustment   %+.2f%%", pair.adjustment * 100))
         }.font(StudioTheme.mono).foregroundStyle(StudioTheme.cyan).padding(.top, 6)
         #if os(visionOS)
@@ -352,8 +413,16 @@ struct StereoView: View {
                 .font(StudioTheme.small)
                 .accessibilityLabel(String(format: "At match %d, a half-pixel change in horizontal shift gives render depths from %.2f to %.2f meters. This only models rounding.", selected + 1, range.lowerBound, range.upperBound))
         }
-        Text("The cameras have parallel optical axes. Nearby features move farther between views. The file stores a separate horizontal adjustment for presentation.")
-            .font(StudioTheme.small).fixedSize(horizontal: false, vertical: true).foregroundStyle(StudioTheme.muted)
+        if pair.isExternal, let external {
+            let time = external.timestamps[index]
+            Text(verbatim: "Presentation time  \(time.value) / \(time.timescale) s  ·  \(external.timestamps.count) visible pairs")
+                .font(StudioTheme.mono)
+            Text("Focal length uses the image width and the movie’s horizontal field of view. This comparison is independent of the active take. No motion or depth is inferred.")
+                .font(StudioTheme.small).fixedSize(horizontal: false, vertical: true).foregroundStyle(StudioTheme.muted)
+        } else {
+            Text("The cameras have parallel optical axes. Nearby features move farther between views. The file stores a separate horizontal adjustment for presentation.")
+                .font(StudioTheme.small).fixedSize(horizontal: false, vertical: true).foregroundStyle(StudioTheme.muted)
+        }
     }
 }
 

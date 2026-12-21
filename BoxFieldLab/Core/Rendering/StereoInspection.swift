@@ -34,12 +34,14 @@ struct StereoInspection: Sendable {
     let focalPixels: Double
     let baselineMeters: Double
     let adjustment: Double
+    // Camera metadata does not imply the parallel virtual rig or its depth envelope.
+    var isExternal = false
 
     /// The virtual cameras are rectified. Summarize all mutual matches,
     /// including poor ones. Avoid showing a precise depth when
     /// the rays miss or the integer-pixel shift is too small to resolve.
     func estimatedDepth(for match: Match) -> Double? {
-        guard !match.ambiguous, match.disparity > 1, abs(match.verticalOffset) <= 1 else { return nil }
+        guard !isExternal, !match.ambiguous, match.disparity > 1, abs(match.verticalOffset) <= 1 else { return nil }
         if adjustment > 0 {
             // FieldAnchor fits visible geometry inside 0.60d...1.82d,
             // including the grid. Its window shift is ceil-rounded to a
@@ -118,7 +120,8 @@ struct StereoInspection: Sendable {
     static func matchCoverage(left: CGImage, right: CGImage) throws -> Coverage {
         let w = left.width, h = left.height
         guard w == right.width, h == right.height,
-              (64...1920).contains(w), (32...1080).contains(h) else { throw Problem.invalid }
+              (64...1920).contains(w), (32...1920).contains(h), w * h <= 1920 * 1080
+        else { throw Problem.invalid }
         let a = try grayscale(left), b = try grayscale(right)
         return try a.withUnsafeBytes { leftBytes in
             try b.withUnsafeBytes { rightBytes in

@@ -41,6 +41,8 @@ struct StudioSheetView: View {
                 TimeEditor(studio: studio, takeID: id, seconds: seconds)
             } else if case let .importedPhoto(snapshot) = section {
                 StereoView(frame: .imported(snapshot), back: { dismiss() })
+            } else if case let .externalVideo(movie) = section {
+                StereoView(frame: .external(movie), back: { dismiss() })
             } else if case let .movieFrame(selection) = section {
                 StereoMovieInspector(original: selection, close: { dismiss() })
             } else if let photo {
@@ -78,7 +80,7 @@ struct StudioSheetView: View {
                     case .diagnostics: diagnostics
                     case let .export(selection): exports(selection)
                     case .help: help
-                    case .movieFrame, .time, .importedPhoto: EmptyView()
+                    case .movieFrame, .time, .importedPhoto, .externalVideo: EmptyView()
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -511,7 +513,10 @@ struct StudioSheetView: View {
         Text("In Probe, choose Set coordinates to place A and B on the object’s XY plane. One unit equals the longest side of the object. Its center is (0, 0).")
         Text("Open a saved FieldAnchor HEIC to inspect its original pixels without replacing your replay. Other camera layouts may be unsupported.")
         Text("Pose opacity describes how strongly the estimate is drawn. It fades as the last reliable observation ages.")
-        Text("Movies use 30 images per second. The last image can be shorter. The clock can snap to a frame start. Since frame shows estimated center movement and rotation from that sample to the playhead, using the current filter at both times.")
-        Text("In a spatial movie, Inspect stereo frame decodes the original left and right images. Export makes a new rendering at the playhead with your current filter.")
+        Text("FieldAnchor movies use 30 images per second. The last image can be shorter. The clock can snap to a frame start. Since frame shows estimated center movement and rotation from that sample to the playhead, using the current filter at both times.")
+        Text("In a FieldAnchor spatial movie, Inspect stereo frame decodes both original views. Export renders a new frame with your current filter.")
+        if #available(macOS 26, visionOS 26, *) {
+            Text("Open a calibrated SDR spatial MOV to compare its two views at their original presentation times. This read-only inspector leaves the active replay in place. Other cameras have no FieldAnchor poses or depth estimates.")
+        }
     }
 }

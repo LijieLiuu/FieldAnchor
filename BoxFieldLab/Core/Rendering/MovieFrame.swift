@@ -55,6 +55,7 @@ struct StereoFrameSummary: Equatable, Sendable, Identifiable {
 struct StereoMovieFrame: Sendable {
     // CIContext is thread-safe and caches command queues and compiled kernels.
     private static let context = CIContext(options: [.cacheIntermediates: false])
+    private static let rgb = CGColorSpace(name: CGColorSpace.sRGB)
 
     enum Problem: String, LocalizedError {
         case decoder = "This device cannot decode both eyes of an MV-HEVC movie."
@@ -131,11 +132,26 @@ struct StereoMovieFrame: Sendable {
         return foundEye && foundLayer
     }
 
-    /// The same color transform and matching checks apply to both isolated
-    /// reads and continuous scans. No AVAssetReader crosses into a child task.
+    /// Native MOV inspection and authored replay share one full-raster
+    /// conversion. The caller validates the eye tags for its own profile.
+    @available(macOS 26, visionOS 26, *)
+    static func image(_ buffer: CMTaggedDynamicBuffer, width: Int, height: Int) throws -> CGImage {
+        try Task.checkCancellation()
+        guard let rgb, case let .pixelBuffer(surface) = buffer.content else { throw Problem.frame }
+        return try surface.withUnsafeBuffer { raw in
+            let frame = CIImage(cvPixelBuffer: raw)
+            guard CVPixelBufferGetPixelFormatType(raw) == kCVPixelFormatType_32BGRA,
+                  frame.extent == CGRect(x: 0, y: 0, width: width, height: height),
+                  let result = context.createCGImage(
+                    frame, from: frame.extent, format: .RGBA8, colorSpace: rgb, deferred: false)
+            else { throw Problem.frame }
+            return result
+        }
+    }
+
+    /// No AVAssetReader crosses into a child task.
     @available(macOS 26, visionOS 26, *)
     private struct Decoder: Sendable {
-        let rgb: CGColorSpace
         let width: Int
         let height: Int
         let focal: Double
@@ -148,8 +164,6 @@ struct StereoMovieFrame: Sendable {
                   let fov = info[kCMFormatDescriptionExtension_HorizontalFieldOfView as String] as? UInt32,
                   let shift = info[kCMFormatDescriptionExtension_HorizontalDisparityAdjustment as String] as? Int32
             else { throw MovieProblem.calibration }
-            guard let rgb = CGColorSpace(name: CGColorSpace.sRGB) else { throw Problem.frame }
-            self.rgb = rgb
             width = Int(description.dimensions.width)
             height = Int(description.dimensions.height)
             focal = Double(width) / (2 * tan(Double(fov) * .pi / 360_000))
@@ -158,17 +172,10 @@ struct StereoMovieFrame: Sendable {
         }
 
         private func image(_ buffers: [CMTaggedDynamicBuffer], left: Bool) throws -> CGImage {
-            try Task.checkCancellation()
-            guard let tagged = buffers.first(where: { StereoMovieFrame.hasView($0.tags, left: left) }),
-                  case let .pixelBuffer(surface) = tagged.content else { throw Problem.frame }
-            return try surface.withUnsafeBuffer { raw in
-                let frame = CIImage(cvPixelBuffer: raw)
-                guard frame.extent == CGRect(x: 0, y: 0, width: width, height: height),
-                      let result = StereoMovieFrame.context.createCGImage(
-                        frame, from: frame.extent, format: .RGBA8, colorSpace: rgb, deferred: false)
-                else { throw Problem.frame }
-                return result
+            guard let tagged = buffers.first(where: { StereoMovieFrame.hasView($0.tags, left: left) }) else {
+                throw Problem.frame
             }
+            return try StereoMovieFrame.image(tagged, width: width, height: height)
         }
 
         func inspect(_ buffers: [CMTaggedDynamicBuffer]) throws -> StereoInspection {

@@ -13,18 +13,20 @@ struct MovieIntegrityTests {
                                frames: Array(source.frames.prefix(7))) // 0.2 s
     }
 
-    /// Supply the same valid pose metadata for every clip. A separate
+    /// Supply optional pose metadata for each clip. A separate
     /// writer lets these tests retime or reframe samples without app-side validation.
     @available(macOS 26, *)
-    private func write(_ take: SpatialTake, frames: [Int64], end: Int64, to url: URL,
+    static func write(_ take: SpatialTake?, frames: [Int64], end: Int64, to url: URL,
                        stretch: Bool = false, crop: Bool = false) async throws {
-        let entry = AVMutableMetadataItem()
-        entry.keySpace = .quickTimeMetadata
-        entry.key = TakeMovie.metadataKey as NSString
-        entry.value = String(decoding: try take.encode(), as: UTF8.self) as NSString
-        entry.dataType = kCMMetadataBaseDataType_UTF8 as String
         let writer = try AVAssetWriter(outputURL: url, fileType: .mov)
-        writer.metadata = [entry]
+        if let take {
+            let entry = AVMutableMetadataItem()
+            entry.keySpace = .quickTimeMetadata
+            entry.key = TakeMovie.metadataKey as NSString
+            entry.value = String(decoding: try take.encode(), as: UTF8.self) as NSString
+            entry.dataType = kCMMetadataBaseDataType_UTF8 as String
+            writer.metadata = [entry]
+        }
         writer.movieTimeScale = 60_000
         var settings: [String: Any] = [
             AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: 320, AVVideoHeightKey: 180
@@ -71,7 +73,7 @@ struct MovieIntegrityTests {
         for (stretch, crop) in [(true, false), (false, true), (true, true)] {
             let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".mov")
             defer { try? FileManager.default.removeItem(at: url) }
-            try await write(take, frames: pts, end: 12000, to: url, stretch: stretch, crop: crop)
+            try await Self.write(take, frames: pts, end: 12000, to: url, stretch: stretch, crop: crop)
             let tracks = try await TakeMovie.asset(url).loadTracks(withMediaType: .video)
             let track = try #require(tracks.first)
             let descriptions = try await track.load(.formatDescriptions)
@@ -98,7 +100,7 @@ struct MovieIntegrityTests {
         for (frames, end) in cases {
             let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".mov")
             defer { try? FileManager.default.removeItem(at: url) }
-            try await write(take, frames: frames, end: end, to: url)
+            try await Self.write(take, frames: frames, end: end, to: url)
             let asset = TakeMovie.asset(url)
             try #require(try await asset.load(.duration) == CMTime(value: end, timescale: 60_000))
             if frames == pts && end == 12000 {
