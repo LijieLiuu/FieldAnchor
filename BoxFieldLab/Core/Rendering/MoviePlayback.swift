@@ -57,6 +57,11 @@ final class MoviePlayback {
     // A WindowGroup may present this shared player in several inspectors.
     // RealityKit allows one VideoPlayerComponent per AVPlayer at a time.
     private(set) var portalOwner: UUID?
+    enum ComfortNotice: String {
+        case paused = "visionOS paused playback for motion comfort."
+        case reducedImmersion = "visionOS reduced immersion for motion comfort."
+    }
+    private(set) var comfortNotice: ComfortNotice?
     private struct Seek: Equatable {
         let position: Double
         let tick: CMTime
@@ -132,7 +137,22 @@ final class MoviePlayback {
     }
 
     func releasePortal(_ owner: UUID) {
-        if portalOwner == owner { portalOwner = nil }
+        guard portalOwner == owner else { return }
+        portalOwner = nil
+        if comfortNotice == .reducedImmersion { comfortNotice = nil }
+    }
+
+    /// RealityKit has already applied the mitigation. Preserve a pause across
+    /// window handoff until the viewer chooses Play. A system play notification
+    /// only clears a prior immersion notice and never starts our transport.
+    func reportComfort(_ notice: ComfortNotice?, from owner: UUID, onPause: () -> Void) {
+        guard !closed, !failed, portalOwner == owner else { return }
+        if notice == .paused {
+            comfortNotice = .paused
+            onPause()
+        } else if comfortNotice != .paused {
+            comfortNotice = notice
+        }
     }
 
     private func fail() {
@@ -165,6 +185,7 @@ final class MoviePlayback {
 
     func play() {
         guard !closed, !failed else { return }
+        if comfortNotice == .paused { comfortNotice = nil }
         let parked = target ?? (playing ? nil : heldTime)
         let atEnd = parked.map { $0 >= duration } ?? reachedEnd(player.currentTime())
         playing = true
@@ -307,6 +328,7 @@ final class MoviePlayback {
         guard !closed else { return }
         closed = true
         portalOwner = nil
+        comfortNotice = nil
         failureObserver = nil
         pause()
         cancelSeek()

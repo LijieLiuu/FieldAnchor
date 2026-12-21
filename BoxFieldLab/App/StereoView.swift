@@ -40,7 +40,7 @@ struct StereoView: View {
     @State private var dragging = false
     @State private var gate = StereoDecodeGate()
     @State private var preview: NativeClipPreview?
-    @State private var previewProblem: String?
+    @State private var previewMessage: NativeClipPreview.Message?
     @State private var positioned = false
     @Environment(\.scenePhase) private var phase
 
@@ -90,7 +90,7 @@ struct StereoView: View {
                     if preview == nil {
                         let restart = index + 1 == movie.timestamps.count
                         Button {
-                            previewProblem = nil
+                            previewMessage = nil
                             let start = restart ? 0 : index
                             preview = NativeClipPreview(movie, start: start)
                             stereo = nil
@@ -132,7 +132,7 @@ struct StereoView: View {
                     guard self.preview === preview else { return }
                     index = sample
                     self.preview = nil
-                    previewProblem = message
+                    previewMessage = message
                 }
                 .id(ObjectIdentifier(preview))
             } else if let external, let baseImage, resultIndex == index {
@@ -201,10 +201,10 @@ struct StereoView: View {
         .tint(StudioTheme.cyan)
         .background(StudioTheme.dark)
         .preferredColorScheme(.dark)
-        .alert("Video preview unavailable", isPresented: Binding(get: { previewProblem != nil },
-                                                               set: { if !$0 { previewProblem = nil } })) {
-            Button("OK") { previewProblem = nil }
-        } message: { Text(previewProblem ?? "") }
+        .alert(previewMessage?.title ?? "", isPresented: Binding(get: { previewMessage != nil },
+                                                               set: { if !$0 { previewMessage = nil } })) {
+            Button("OK") { previewMessage = nil }
+        } message: { Text(previewMessage?.text ?? "") }
         .onAppear {
             guard let external, !positioned else { return }
             positioned = true

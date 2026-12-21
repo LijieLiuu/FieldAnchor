@@ -150,11 +150,21 @@ struct StereoNativeTransport: View {
 /// disposable. Every pause goes back to an exact indexed, media read.
 @MainActor @Observable
 final class NativeClipPreview {
+    struct Message {
+        let title: String
+        let text: String
+
+        init(_ text: String, title: String = "Video preview unavailable") {
+            self.title = title
+            self.text = text
+        }
+    }
+
     let clip: ExternalStereoMovie
     private(set) var index: Int
     private(set) var movie: MoviePlayback?
     private(set) var stopped = false
-    private(set) var message: String?
+    private(set) var message: Message?
 
     init(_ clip: ExternalStereoMovie, start: Int) {
         self.clip = clip
@@ -178,7 +188,7 @@ final class NativeClipPreview {
         guard !stopped, let movie else { return }
         movie.update(loops: false)
         if movie.failed {
-            message = "Playback stopped. You can still inspect individual frames."
+            message = Message("Playback stopped. You can still inspect individual frames.")
             stop()
         } else if !movie.playing {
             stop()
@@ -197,14 +207,22 @@ final class NativeClipPreview {
         guard !stopped else { return }
         stopped = true
         movie?.pause()
-        if let movie { updateIndex(movie); movie.close() }
+        if let movie {
+            // Closing the preview removes the portal and its status overlay.
+            // Return the pause reason together with the exact selected pair.
+            if message == nil, let notice = movie.comfortNotice, notice == .paused {
+                message = Message(notice.rawValue, title: "Playback paused")
+            }
+            updateIndex(movie)
+            movie.close()
+        }
         movie = nil
     }
 }
 
 struct NativeClipPlayer: View {
     let preview: NativeClipPreview
-    let finished: (Int, String?) -> Void
+    let finished: (Int, NativeClipPreview.Message?) -> Void
     @Environment(\.scenePhase) private var phase
 
     var body: some View {
@@ -271,7 +289,7 @@ struct NativeClipPlayer: View {
             } catch {
                 guard !Task.isCancelled, !preview.stopped else { return }
                 preview.stop()
-                finished(preview.index, error.localizedDescription)
+                finished(preview.index, .init(error.localizedDescription))
             }
         }
         .onChange(of: phase) { _, value in if value != .active { finish() } }

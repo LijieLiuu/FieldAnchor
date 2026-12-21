@@ -1,4 +1,5 @@
 #if os(visionOS)
+import Accessibility
 import RealityKit
 import SwiftUI
 
@@ -43,6 +44,9 @@ struct MoviePortal: View {
             surface.components.remove(VideoPlayerComponent.self)
             surface.removeFromParent()
             movie.releasePortal(owner)
+            // A queued callback from this presentation must also be stale
+            // if this same window becomes the next owner.
+            owner = UUID()
         }
     }
 
@@ -65,9 +69,16 @@ struct MoviePortal: View {
                 })
                 if #available(visionOS 26.0, *) {
                     observers.append(content.subscribe(to: VideoPlayerEvents.VideoComfortMitigationDidOccur.self,
-                                                       on: surface) { event in
+                                                       on: surface) { [owner] event in
                         guard surface.scene != nil else { return }
-                        if case .pause = event.comfortMitigation { onSystemPause() }
+                        let notice: MoviePlayback.ComfortNotice?
+                        switch event.comfortMitigation {
+                        case .pause: notice = .paused
+                        case .reduceImmersion: notice = .reducedImmersion
+                        case .play: notice = nil
+                        @unknown default: return
+                        }
+                        movie.reportComfort(notice, from: owner, onPause: onSystemPause)
                     })
                     observers.append(content.subscribe(to: VideoPlayerEvents.RenderingStatusDidChange.self, on: surface) { _ in
                         refresh()
@@ -92,6 +103,20 @@ struct MoviePortal: View {
                 .accessibilityLabel("System playback mode")
                 .accessibilityValue(status)
                 .offset(z: 10)
+        }
+        .overlay(alignment: .bottom) {
+            if let notice = movie.comfortNotice {
+                Text(notice.rawValue).font(StudioTheme.body)
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal, 16).padding(.vertical, 10)
+                    .background(.black.opacity(0.85), in: .rect(cornerRadius: 14))
+                    .padding(14).offset(z: 10)
+            }
+        }
+        .onChange(of: movie.comfortNotice) { _, notice in
+            if let notice, movie.portalOwner == owner {
+                AccessibilityNotification.Announcement(notice.rawValue).post()
+            }
         }
     }
 
