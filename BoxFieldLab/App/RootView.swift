@@ -367,6 +367,7 @@ private struct StudioHeader: View {
                 let file = ScopedFile(URL.documentsDirectory.appendingPathComponent("FieldAnchorDemo.mov"))
                 do {
                     guard let asset = file.movieAsset else { throw MovieProblem.unsupported }
+                    _ = try await file.originalMovieStamp()
                     let clip = try await TakeMovie.inspect(asset: asset)
                     studio.install(PreparedReplay(clip.take), name: "Spatial replay", play: true, file: file, format: clip.format)
                     studio.originalVideo = true

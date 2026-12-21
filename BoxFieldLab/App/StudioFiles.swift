@@ -28,7 +28,7 @@ struct ImportedPhoto: Sendable {
 
     nonisolated static func open(_ file: ScopedFile) async throws -> Self {
         let data = try file.snapshot(limit: SpatialPhoto.maximumFileBytes)
-        return Self(data: data, inspection: try await StereoInspection.analyze(data))
+        return Self(data: data, inspection: try await StereoInspection.analyze(data, allowCalibrated: true))
     }
 }
 
@@ -374,6 +374,7 @@ final class StudioFiles {
             take = recorded
         case let .file(file):
             if let asset = file.movieAsset {
+                _ = try await file.originalMovieStamp()
                 let checked = try await TakeMovie.inspect(asset: asset)
                 take = checked.take
                 format = checked.format
@@ -432,9 +433,10 @@ final class StudioFiles {
         }
     }
 
-    func savePhotoData(_ data: Data) {
-        guard !busy else { return }
+    @discardableResult func savePhotoData(_ data: Data) -> Bool {
+        guard !busy else { return false }
         save(data, type: .heic, name: "FieldAnchor-Photo")
+        return true
     }
 
     #if os(macOS)

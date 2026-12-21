@@ -202,6 +202,7 @@ struct StereoMovieFrame: Sendable {
         try Task.checkCancellation()
         guard VTIsStereoMVHEVCDecodeSupported() else { throw Problem.decoder }
         guard let asset = file.movieAsset else { throw MovieProblem.unsupported }
+        _ = try await file.originalMovieStamp()
         let checked = try await TakeMovie.inspect(asset: asset)
         guard checked.format == .spatial, checked.take == take else { throw Problem.changed }
         guard !indices.isEmpty, let track = try await asset.loadTracks(withMediaType: .video).first,

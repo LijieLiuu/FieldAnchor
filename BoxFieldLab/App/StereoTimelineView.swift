@@ -5,6 +5,7 @@ import SwiftUI
 struct StereoMovieInspector: View {
     let original: StereoMovieFrame
     let close: () -> Void
+    var save: ((Data) -> Bool)?
     @Environment(\.scenePhase) private var phase
     @State private var summary: StereoTimeline?
     @State private var reviewing = false
@@ -72,7 +73,7 @@ struct StereoMovieInspector: View {
             }
         } else {
             let frame = position == original.timing.index ? original : (original.selecting(position) ?? original)
-            StereoView(frame: .movie(frame), back: close, timeline: start,
+            StereoView(frame: .movie(frame), back: close, save: save, timeline: start,
                        hasTimeline: summary != nil, openedAt: original.timing.playheadSeconds)
                 .id(position)
         }

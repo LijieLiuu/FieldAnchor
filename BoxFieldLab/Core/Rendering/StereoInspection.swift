@@ -76,14 +76,14 @@ struct StereoInspection: Sendable {
     }
 
     enum Problem: String, LocalizedError {
-        case invalid = "Choose a compatible FieldAnchor stereo HEIC. Ordinary photos and other camera layouts are unsupported."
+        case invalid = "Choose a FieldAnchor or compatible calibrated stereo HEIC with upright, parallel views."
         case decode = "Image I/O could not decode both views of the photo."
         var errorDescription: String? { rawValue }
     }
 
-    static func analyze(_ data: Data) async throws -> Self {
+    static func analyze(_ data: Data, allowCalibrated: Bool = false, forComparison: Bool = false) async throws -> Self {
         try Task.checkCancellation()
-        guard let (source, calibration) = SpatialPhoto.validatedSource(data) else { throw Problem.invalid }
+        guard let (source, calibration) = SpatialPhoto.validatedSource(data, allowCalibrated: allowCalibrated) else { throw Problem.invalid }
         func eye(_ index: Int) throws -> CGImage {
             try Task.checkCancellation()
             let options = [kCGImageSourceShouldCacheImmediately: true] as CFDictionary
@@ -91,13 +91,30 @@ struct StereoInspection: Sendable {
                   CGImageSourceGetStatusAtIndex(source, index) == .statusComplete,
                   image.width == Int(calibration.size.width), image.height == Int(calibration.size.height)
             else { throw Problem.decode }
-            return image
+            // An eight-bit RGB image can still carry an HDR transfer function.
+            guard image.bitsPerComponent == 8, let name = image.colorSpace?.name,
+                  name == CGColorSpace.sRGB || name == CGColorSpace.displayP3 else { throw Problem.invalid }
+            guard forComparison else { return image }
+            try Task.checkCancellation()
+            // The freeze inspector draws each eye three times for matching,
+            // display and scoring. Resolve the Image I/O surface once, in
+            // its own color space. Ordinary imports keep their original image.
+            guard let space = image.colorSpace,
+                  let context = CGContext(data: nil, width: image.width, height: image.height,
+                                          bitsPerComponent: 8, bytesPerRow: image.width * 4, space: space,
+                                          bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)
+            else { throw Problem.decode }
+            context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+            guard let resolved = context.makeImage() else { throw Problem.decode }
+            return resolved
         }
 
         let l = try eye(0), r = try eye(1)
+        guard l.colorSpace == r.colorSpace else { throw Problem.invalid }
         let coverage = try matchCoverage(left: l, right: r)
         return Self(left: l, right: r, coverage: coverage, focalPixels: calibration.focal,
-                    baselineMeters: calibration.baseline, adjustment: Double(calibration.adjustment) / 10_000)
+                    baselineMeters: calibration.baseline, adjustment: Double(calibration.adjustment) / 10_000,
+                    isExternal: !calibration.isRenderer)
     }
 
     private static func grayscale(_ image: CGImage) throws -> [UInt8] {

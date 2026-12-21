@@ -46,28 +46,11 @@ struct ExternalStereoMovie: Sendable {
     let horizontalFOVDegrees: Double
     let adjustment: Double
     let stereoEnabled: Bool
-    private let file: ScopedFile
-    private let stamp: FileStamp
+    let hasLensCalibration: Bool
+    let file: ScopedFile
+    let stamp: ScopedFile.MovieStamp
     private let layerIDs: [Int64]
     private let readStarts: [Int]
-
-    /// Keep the original scoped asset alive and also reject detectable file
-    /// edits between indexing and a later scrub. This is not authentication.
-    private struct FileStamp: Equatable, Sendable {
-        let bytes: Int
-        let modified: Date?
-        let number: UInt64?
-
-        init(_ url: URL) throws {
-            guard url.isLocalStudioFile, url.pathExtension.lowercased() == "mov" else { throw Problem.file }
-            let info = try FileManager.default.attributesOfItem(atPath: url.path)
-            guard info[.type] as? FileAttributeType == .typeRegular, let size = info[.size] as? Int,
-                  (1...TakeMovie.maximumFileBytes).contains(size) else { throw Problem.file }
-            bytes = size
-            modified = info[.modificationDate] as? Date
-            number = (info[.systemFileNumber] as? NSNumber)?.uint64Value
-        }
-    }
 
     /// A FieldAnchor marker always belongs to the strict take reader, even
     /// with a missing value, malformed JSON or a future version suffix.
@@ -84,7 +67,7 @@ struct ExternalStereoMovie: Sendable {
     static func recognizes(_ file: ScopedFile) async throws -> Bool {
         try Task.checkCancellation()
         guard let asset = file.movieAsset, asset.referenceRestrictions.contains(.forbidAll) else { throw Problem.file }
-        _ = try FileStamp(file.url)
+        _ = try await file.originalMovieStamp()
         guard !reserved(try await asset.load(.metadata)) else { return false }
         try Task.checkCancellation()
         let options = await AVAssetPlaybackAssistant(asset: asset).playbackConfigurationOptions
@@ -205,7 +188,8 @@ struct ExternalStereoMovie: Sendable {
     static func open(_ file: ScopedFile, policy: ViewPolicy = .stereo) async throws -> Self {
         try Task.checkCancellation()
         guard let asset = file.movieAsset, asset.referenceRestrictions.contains(.forbidAll) else { throw Problem.file }
-        let stamp = try FileStamp(file.url)
+        let stamp = try await file.originalMovieStamp()
+        guard try ScopedFile.MovieStamp(file.url) == stamp else { throw Problem.changed }
         guard !reserved(try await asset.load(.metadata)) else { throw Problem.reserved }
         try Task.checkCancellation()
         let options = await AVAssetPlaybackAssistant(asset: asset).playbackConfigurationOptions
@@ -226,9 +210,7 @@ struct ExternalStereoMovie: Sendable {
         else { throw Problem.raster }
         guard try await !track.load(.mediaCharacteristics).contains(.containsHDRVideo),
               let info = CMFormatDescriptionGetExtensions(format) as? [String: Any],
-              info[kCMFormatDescriptionExtension_ColorPrimaries as String] as? String == AVVideoColorPrimaries_ITU_R_709_2,
-              info[kCMFormatDescriptionExtension_TransferFunction as String] as? String == AVVideoTransferFunction_ITU_R_709_2,
-              info[kCMFormatDescriptionExtension_YCbCrMatrix as String] as? String == AVVideoYCbCrMatrix_ITU_R_709_2
+              TakeMovie.supportsSDR(info)
         else { throw Problem.color }
         let config = AVSpatialVideoConfiguration(formatDescription: format)
         guard let baseline = config.cameraSystemBaseline, baseline > 0,
@@ -255,10 +237,11 @@ struct ExternalStereoMovie: Sendable {
             if matchesGrid(.zero) || matchesGrid(clippedHead) { throw Problem.reserved }
         }
         let stereo = try policy.usesStereo(supported: VTIsStereoMVHEVCDecodeSupported())
-        guard try FileStamp(file.url) == stamp else { throw Problem.changed }
+        guard try ScopedFile.MovieStamp(file.url) == stamp else { throw Problem.changed }
         let movie = Self(timestamps: samples.times, duration: range.duration, width: width, height: height,
                          baselineMeters: Double(baseline) / 1_000_000, horizontalFOVDegrees: Double(fov) / 1_000,
                          adjustment: Double(shift) / 10_000, stereoEnabled: stereo,
+                         hasLensCalibration: info[kCMFormatDescriptionExtension_CameraCalibrationDataLensCollection as String] != nil,
                          file: file, stamp: stamp, layerIDs: layout.layerIDs, readStarts: samples.starts)
         // A passthrough cut can leave pictures before its first decodable
         // sync point. Reject an empty lead instead of shifting pair numbers.
@@ -274,7 +257,7 @@ struct ExternalStereoMovie: Sendable {
     /// created from the path could resolve to a different movie.
     func validatedFile() async throws -> ScopedFile {
         try Task.checkCancellation()
-        guard try FileStamp(file.url) == stamp else { throw Problem.changed }
+        guard try ScopedFile.MovieStamp(file.url) == stamp else { throw Problem.changed }
         try Task.checkCancellation()
         return file
     }
@@ -331,7 +314,7 @@ struct ExternalStereoMovie: Sendable {
         try Task.checkCancellation()
         guard try await provider.next() == nil, reader.status == .completed else { throw invalid }
         try Task.checkCancellation()
-        guard try FileStamp(file.url) == stamp else { throw Problem.changed }
+        guard try ScopedFile.MovieStamp(file.url) == stamp else { throw Problem.changed }
         return images
     }
 

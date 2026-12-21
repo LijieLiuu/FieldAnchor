@@ -476,7 +476,8 @@ import UniformTypeIdentifiers
         let model = AppModel()
         let data = try await SpatialPhoto.encode(model.replay, at: 1.5, width: 320)
         let files = model.files
-        files.savePhotoData(data)
+        #expect(files.savePhotoData(data))
+        #expect(!files.savePhotoData(Data([5, 3, 8])))
         files.saveTake(model.replay)
         #expect(files.exporting && files.type == .heic)
         #expect(files.document?.data == data)

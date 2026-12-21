@@ -106,8 +106,23 @@ struct MovieFrameTests {
         let playback = try #require(MoviePlayback(file: file, duration: original.duration, format: .spatial))
         #expect(playback.player.currentItem?.asset === file.movieAsset)
         let frame = StereoMovieFrame(file: file, take: original, time: 0)
+        let captured = try await StereoStill(frame: frame)
+        #expect(captured.belongs(to: frame))
+        let second = try #require(frame.selecting(1))
+        #expect(!captured.belongs(to: second))
+        let another = try await StereoStill(frame: second)
+        #expect(another.index == 1 && another.pts == second.timing.pts)
+        if SpatialPhoto.isSupported {
+            let photo = try await another.prepare()
+            #expect(!photo.decoded.isExternal && photo.quality == .standard)
+        }
         try Data(contentsOf: replacement).write(to: url, options: .atomic)
         playback.close()
+        // Keep the already-open read-only snapshot, but never freeze it
+        // under a newer path identity, even on returning from the timeline.
+        await #expect(throws: ExternalStereoMovie.Problem.changed) { try await captured.prepare() }
+        let reopened = try await StereoStill(frame: frame)
+        await #expect(throws: ExternalStereoMovie.Problem.changed) { try await reopened.prepare() }
         let before = try await frame.decode()
         let after = try await StereoMovieFrame(file: ScopedFile(url), take: original, time: 0).decode()
         #expect(before.left.width == 320 && after.left.width == 640)

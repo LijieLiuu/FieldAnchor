@@ -27,7 +27,7 @@ struct StereoReadRequest: Sendable, Equatable {
 struct StereoView: View {
     let frame: StereoSource
     let back: () -> Void
-    var save: ((Data) -> Void)?
+    var save: ((Data) -> Bool)?
     var timeline: (() -> Void)?
     var hasTimeline = false
     var openedAt: Double?
@@ -42,6 +42,10 @@ struct StereoView: View {
 
     @State private var data: Data?
     @State private var stereo: StereoInspection?
+    @State private var loadedStill: StereoStill?
+    @State private var reviewingPhoto = false
+    @State private var handoffBusy = false
+    @State private var explainProfile = false
     @State private var timingImage: CGImage?
     @State private var error: String?
     @State private var mode = Mode.matches
@@ -72,7 +76,30 @@ struct StereoView: View {
     private let controlSpacing: CGFloat = 6
     #endif
 
+    private var currentStill: StereoStill? {
+        guard let loadedStill, request?.needsPair == true, resultIndex == index,
+              phase != .background, mode != .timing else { return nil }
+        switch frame {
+        case let .movie(selection): return loadedStill.belongs(to: selection) ? loadedStill : nil
+        case let .external(movie): return loadedStill.belongs(to: movie, at: index) ? loadedStill : nil
+        case .imported, .photo: return nil
+        }
+    }
+
     var body: some View {
+        Group {
+            if reviewingPhoto, let currentStill, let save {
+                StereoStillView(still: currentStill, gate: gate, back: { reviewingPhoto = false }, save: save)
+            } else {
+                inspector
+            }
+        }
+        .onChange(of: phase) { _, phase in
+            if phase == .background { reviewingPhoto = false }
+        }
+    }
+
+    private var inspector: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: controlSpacing) {
                 switch frame {
@@ -83,7 +110,7 @@ struct StereoView: View {
                     Text("Spatial photo").font(.title2.bold())
                     Text("\(ReplayTime.text(time)) s").font(StudioTheme.mono).foregroundStyle(StudioTheme.muted)
                     Spacer()
-                    Button("Save HEIC") { if let data { save?(data) } }
+                    Button("Save HEIC") { if let data, let save { handoffBusy = !save(data) } }
                         .buttonStyle(StudioButton(prominent: true))
                         .disabled(data == nil || save == nil)
                 case .imported:
@@ -107,6 +134,7 @@ struct StereoView: View {
                             let start = restart ? 0 : index
                             preview = NativeClipPreview(movie, start: start)
                             stereo = nil
+                            loadedStill = nil
                             timingImage = nil
                             resultIndex = nil
                         } label: {
@@ -214,6 +242,14 @@ struct StereoView: View {
         .tint(StudioTheme.cyan)
         .background(StudioTheme.dark)
         .preferredColorScheme(.dark)
+        .alert("An export is already in progress", isPresented: $handoffBusy) {
+            Button("OK") { handoffBusy = false }
+        }
+        .alert("View only", isPresented: $explainProfile) {
+            Button("OK") { explainProfile = false }
+        } message: {
+            Text("This camera needs calibration that Freeze cannot preserve. You can still inspect both original views.")
+        }
         .alert(previewMessage?.title ?? "", isPresented: Binding(get: { previewMessage != nil },
                                                                set: { if !$0 { previewMessage = nil } })) {
             Button("OK") { previewMessage = nil }
@@ -235,9 +271,11 @@ struct StereoView: View {
             guard let request, !request.canReuse(index: resultIndex, hasPair: stereo != nil,
                                                  hasPicture: timingImage != nil) else { return }
             stereo = nil
+            loadedStill = nil
             timingImage = nil
             error = nil
             do {
+                var candidate: StereoStill?
                 let pair: StereoInspection
                 let source: Data?
                 switch frame {
@@ -258,20 +296,26 @@ struct StereoView: View {
                         resultIndex = request.index
                         return
                     }
-                    pair = try await gate.run { try await movie.decode(request.index) }
+                    let still = try await gate.run { try await StereoStill(movie: movie, index: request.index) }
+                    candidate = still
+                    pair = still.pair
                     source = nil
                 case let .movie(selection):
                     guard #available(macOS 26, visionOS 26, *) else { throw StereoMovieFrame.Problem.decoder }
-                    pair = try await selection.decode()
+                    let still = try await gate.run { try await StereoStill(frame: selection) }
+                    candidate = still
+                    pair = still.pair
                     source = nil
                 }
                 try Task.checkCancellation()
                 guard self.request == request else { return }
                 resultIndex = request.index
+                loadedStill = candidate
                 data = source
                 selected = nearest(to: CGPoint(x: Double(pair.left.width) / 2, y: Double(pair.left.height) / 2), in: pair)
                 #if os(visionOS) && targetEnvironment(simulator)
-                if #available(visionOS 26.0, *), data != nil, CommandLine.arguments.contains("--demo-stereo") { mode = .spatial }
+                if #available(visionOS 26.0, *), data != nil, !pair.isExternal,
+                   CommandLine.arguments.contains("--demo-stereo") { mode = .spatial }
                 if CommandLine.arguments.contains("--demo-coverage") { mode = .coverage }
                 #endif
                 stereo = pair
@@ -291,11 +335,25 @@ struct StereoView: View {
             choice(.right)
             if external != nil { choice(.timing) }
             #if os(visionOS)
-            if #available(visionOS 26.0, *), data != nil { choice(.spatial) }
+            if #available(visionOS 26.0, *), data != nil, stereo?.isExternal == false { choice(.spatial) }
             #endif
             Spacer()
-            Text(String(format: "%d × %d per eye", width, height))
-                .foregroundStyle(StudioTheme.muted).font(StudioTheme.small)
+            if save != nil, let currentStill, SpatialPhoto.isSupported {
+                if external?.hasLensCalibration == true || SpatialPhoto.Calibration.moviePair(currentStill.pair) == nil {
+                    Button { explainProfile = true } label: { Label("View only", systemImage: "info.circle") }
+                        .buttonStyle(StudioButton(compact: true))
+                        .accessibilityHint("Learn why Freeze is unavailable for this camera.")
+                } else {
+                    Button { reviewingPhoto = true } label: { Label("Freeze", systemImage: "camera") }
+                        .buttonStyle(StudioButton(prominent: true, compact: true))
+                        .accessibilityLabel("Freeze this stereo pair")
+                        .accessibilityHint("Review both eyes as a spatial photo before saving.")
+                        .help("Make a spatial photo from this original pair")
+                }
+            } else {
+                Text(String(format: "%d × %d per eye", width, height))
+                    .foregroundStyle(StudioTheme.muted).font(StudioTheme.small)
+            }
         }
     }
 
@@ -536,6 +594,9 @@ struct StereoView: View {
             Text(verbatim: "Presentation time  \(time.value) / \(time.timescale) s  ·  \(external.timestamps.count) visible pairs")
                 .font(StudioTheme.mono)
             Text("Focal length uses the image width and the movie’s horizontal field of view. This comparison is independent of the active take. No motion or depth is inferred.")
+                .font(StudioTheme.small).fixedSize(horizontal: false, vertical: true).foregroundStyle(StudioTheme.muted)
+        } else if pair.isExternal {
+            Text("Read-only calibrated photo. The cameras have parallel optical axes. No motion or depth is inferred.")
                 .font(StudioTheme.small).fixedSize(horizontal: false, vertical: true).foregroundStyle(StudioTheme.muted)
         } else {
             Text("The cameras have parallel optical axes. Nearby features move farther between views. The file stores a separate horizontal adjustment for presentation.")

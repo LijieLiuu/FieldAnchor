@@ -23,9 +23,52 @@ final class ScopedFile: Sendable {
         if scoped { url.stopAccessingSecurityScopedResource() }
     }
 
+    /// Keep the original scoped asset alive and also reject detectable file
+    /// edits between indexing and a later scrub. This is not authentication.
+    struct MovieStamp: Equatable, Sendable {
+        let bytes: Int
+        let modified: Date?
+        let number: UInt64?
+
+        init(_ url: URL) throws {
+            guard url.isLocalStudioFile, url.pathExtension.lowercased() == "mov" else { throw MovieProblem.unsupported }
+            let info = try FileManager.default.attributesOfItem(atPath: url.path)
+            guard info[.type] as? FileAttributeType == .typeRegular, let size = info[.size] as? Int,
+                  (1...TakeMovie.maximumFileBytes).contains(size) else { throw MovieProblem.unsupported }
+            bytes = size
+            modified = info[.modificationDate] as? Date
+            number = (info[.systemFileNumber] as? NSNumber)?.uint64Value
+        }
+    }
+
+    // Pin the path identity at the first import on this grant, before
+    // AVFoundation loads sample data. File providers can block the caller,
+    // so obtain the stamp off the UI thread. Read-only playback keeps the
+    // original asset. Freeze compares the current path with this earlier ID.
+    private actor OpenedMovie {
+        private var original: MovieStamp?
+
+        func identity(_ url: URL) throws -> MovieStamp {
+            if let original { return original }
+            let stamp = try MovieStamp(url)
+            original = stamp
+            return stamp
+        }
+    }
+
+    private let opened = OpenedMovie()
+
+    func originalMovieStamp() async throws -> MovieStamp {
+        try Task.checkCancellation()
+        return try await opened.identity(url)
+    }
+
     func take() async throws -> SpatialTake {
         try Task.checkCancellation()
-        if let movieAsset { return try await TakeMovie.inspect(asset: movieAsset).take }
+        if let movieAsset {
+            _ = try await originalMovieStamp()
+            return try await TakeMovie.inspect(asset: movieAsset).take
+        }
         guard url.isLocalStudioFile, url.pathExtension.lowercased() == "json" else { throw MovieProblem.unsupported }
         return try SpatialTake.decode(try snapshot(limit: SpatialTake.maximumFileBytes))
     }

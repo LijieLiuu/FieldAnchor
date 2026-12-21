@@ -80,6 +80,17 @@ struct TakeMovie: Sendable {
         return next == end
     }
 
+    /// The source tags matter even after conversion to an sRGB bitmap.
+    /// Older authored exports may explicitly specify the sRGB transfer curve.
+    static func supportsSDR(_ info: [String: Any], allowLegacySRGB: Bool = false) -> Bool {
+        guard let transfer = info[kCMFormatDescriptionExtension_TransferFunction as String] as? String,
+              info[kCMFormatDescriptionExtension_ColorPrimaries as String] as? String == AVVideoColorPrimaries_ITU_R_709_2,
+              info[kCMFormatDescriptionExtension_YCbCrMatrix as String] as? String == AVVideoYCbCrMatrix_ITU_R_709_2
+        else { return false }
+        return transfer == AVVideoTransferFunction_ITU_R_709_2
+            || (allowLegacySRGB && transfer == AVVideoTransferFunction_IEC_sRGB)
+    }
+
     /// The seek contract needs one image at every 30 Hz boundary. Nominal
     /// rate and total duration alone can hide dropped or retimed frames.
     /// Walk the sample table in presentation order without decoding pixels.
@@ -163,9 +174,7 @@ struct TakeMovie: Sendable {
         // exports with different color declarations remain inspectable.
         if requireBT709 {
             guard let info = CMFormatDescriptionGetExtensions(video) as? [String: Any],
-                  info[kCMFormatDescriptionExtension_ColorPrimaries as String] as? String == AVVideoColorPrimaries_ITU_R_709_2,
-                  info[kCMFormatDescriptionExtension_TransferFunction as String] as? String == AVVideoTransferFunction_ITU_R_709_2,
-                  info[kCMFormatDescriptionExtension_YCbCrMatrix as String] as? String == AVVideoYCbCrMatrix_ITU_R_709_2
+                  supportsSDR(info)
             else { throw MovieProblem.color }
         }
         // The projection uses the whole encoded raster with square pixels.
