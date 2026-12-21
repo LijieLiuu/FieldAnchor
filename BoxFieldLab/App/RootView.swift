@@ -286,6 +286,9 @@ private struct StudioHeader: View {
     let files: StudioFiles
     #if os(visionOS)
     @Environment(\.openImmersiveSpace) private var openImmersiveSpace
+    #if targetEnvironment(simulator)
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    #endif
     @Environment(\.dismissImmersiveSpace) private var dismissImmersiveSpace
     #endif
 
@@ -353,6 +356,7 @@ private struct StudioHeader: View {
                 studio.toggleCloseUp()
             } else if args.contains("--demo-probes") {
                 studio.startDemo(.probes)
+                if args.contains("--play-replay"), !reduceMotion { studio.play() }
                 await toggleSpace()
             } else if args.contains("--demo-space") || args.contains("--demo-asset") || args.contains("--demo-recovery") {
                 studio.pause()
