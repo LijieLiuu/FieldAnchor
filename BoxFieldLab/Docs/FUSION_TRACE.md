@@ -11,3 +11,12 @@ This is a retrospective check of the published [nominal comparison](FUSION_RESUL
 5. **Check repeatability and limitations.** Run fresh processes, retain discrepancies and confirm legacy outputs still compare. A prefix comparison can expose access to a later array entry. Both paths still share the solver, offline calibration, input data and scoring conventions. A pass cannot prove physical accuracy, future behavior on a new rig or the correctness of every solver equation.
 
 Only derived summaries and verification code belong in the repository. Generate the full trace locally from the original files. See [data sources and credit](THIRD_PARTY_NOTICES.md).
+
+## Clock resolution follow-up plan
+
+The first comparison passed on the integer-microsecond clock. Independent inspection found a qualification. Two independently rounded timestamps can tie when their decimal source values lie on opposite sides of the cutoff. Nine of 44,958 scored query instants and six optical correction instants could include one extra IMU packet. This is a known sensitivity of the grid. We have not yet measured the effect on the estimates.
+
+- Fix the published TUM VI records, lag, warm-up, integration clock, methods, masks and reference points. Change **only** the eligibility of incoming IMU readings. Compute the order using the timestamp strings in the source CSVs with decimal arithmetic. Do not infer accuracy beyond that of the source.
+- Replay an explicit event list at each correction and query. First use the integer clock and require a byte-identical match with the nominal trace before interpreting a second replay. Confirm that optical availability and event order remain unchanged. Check the IMU count consumed at each event against the appropriate cutoff.
+- Then admit IMU packets using their decimal source times plus 5 ms, inclusive of ties. Compare every query to the first replay, including excluded rows, temporary state and fallback. Report counts of changed point errors, largest absolute change, and pooled RMS, p95, peak and worst 1% error share. Preserve changed predictions even if the printed summaries agree. A discrepancy in coverage or in the three-decimal headline warrants investigation.
+- This tests a quantization choice in an offline pipeline on the same previously evaluated rooms. Neither run establishes the physical synchronization of the rig.
