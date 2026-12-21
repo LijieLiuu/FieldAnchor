@@ -55,6 +55,10 @@ A [matched synthetic covariance control](Measurements/fusion-calibration.csv) ga
 
 A separate offline NumPy audit matched the 288 evaluation-room Kalman rows to published precision, including exact fallback counts. It integrated forward but shared Swift optical decisions, masks and fallback poses. The audit scripts are outside this checkout. The [report generator](../../Tools/fusion-report.py) validates row coverage and tail consistency, then embeds the results in a standalone HTML file.
 
+## Verify the current code
+
+The [combined reproduction command](MOTION.md#rebuild-the-tracking-evidence) runs the current implementation across both datasets, including position, orientation, mounting, tail and outage controls. The frozen study can also be rerun separately.
+
 ## Reproduce the published revision
 
 Verified with Xcode 27.3, Python 3.12.16 and NumPy 2.3.5 on Apple silicon. Set `DATA_DIR` to the absolute path of the folder containing all twelve unmodified CSVs from the pinned mirror. The [loader](../../Tools/TUMVisualInertial.swift) verifies each file’s SHA-256. Run from a checkout containing the measurement commit. Byte comparisons are toolchain-sensitive.

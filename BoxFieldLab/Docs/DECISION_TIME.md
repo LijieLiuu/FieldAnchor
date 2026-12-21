@@ -34,6 +34,8 @@ Two isolated changes tested the tradeoff on macOS.
 
 The selected policy reproduced 1,794 rows in the [synthetic motion tables](BENCHMARKS.md) and 9,872 rows across the [optical](MOTION.md), [fusion and tail](FUSION_RESULTS.md) and [outage](FUSION_OUTAGES.md) studies at the saved precision. In the extra seed block starting at 1, the 15 Hz `impulses` and `lateralSpike` cases each counted one fewer temporarily lost sample with unchanged reported errors.
 
+[Rebuild the tracking evidence](MOTION.md#rebuild-the-tracking-evidence) for an exact comparison of 15 regression tables against the frozen workload. The targeted boundary trials below test cases much closer to a rounding transition than these corpora.
+
 ## Reproduce on macOS
 
 From the checkout root, run the full sweep against the current sources. Omitting the environment variable runs 448 targeted cases. Four additional tests cover offset limits, deadlines, ties, extreme finite timestamps and strict source ordering.

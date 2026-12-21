@@ -8,6 +8,8 @@ These measurements use an Apple M2 Pro Mac, macOS 26.7.3, Xcode 27.3 and Swift 6
 
 ## Reproduce
 
+For a short check, run `python3 Tools/audit-results.py` and `python3 Tools/audit-picture-time.py`. The [tracking reproduction](MOTION.md#rebuild-the-tracking-evidence) reads 18 pinned files and compares all 15 result tables. The [single-picture study](PICTURE_TIME.md#reproduce) encodes five stereo clips and checks optical decisions against the render log. It includes negative controls and a separate test of 6,720 generated masks. Those pixel and pose studies measure accuracy. The timing scripts below measure host costs.
+
 Run from the repository root with a full Git history. The tracking and renderer comparisons compile the actual sources from `b50b556d32c99ab485a282a5cef1a252378887d3`. The studio comparison starts from `da1d4d5` and the matcher comparison starts from `a960b7f`. The remaining benchmarks work with the sources in this checkout. Use a Mac with Metal, HEIC and multiview video support for the complete suite.
 
 ```sh

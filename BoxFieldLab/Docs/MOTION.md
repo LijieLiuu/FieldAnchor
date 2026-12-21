@@ -102,6 +102,19 @@ At 300 ms, 30 Hz and 180°, the [updated gate](Measurements/turn-returns.csv) de
 
 For the [six synthetic seed blocks](BENCHMARKS.md#reproduce), repeat the last two commands with `--turns` or `--adaptive` and retain the five `tilt*` motions. On `tiltTurn`, pooled angular RMS was 1.967° for Standard, [1.932° for Sustained](Measurements/turns-dense.csv) and [1.891° for Adaptive](Measurements/adaptive-dense.csv). Point RMS was 3.144, [3.114](Measurements/turns-attachment.csv) and [3.064 mm](Measurements/adaptive-attachment.csv). [Rotation tests](../../Tests/FieldAnchorTests/AdaptiveRotationTests.swift) cover quaternion sign changes, coordinate bases, resets and format compatibility.
 
+## Rebuild the tracking evidence
+
+[One script](../../Tools/verify-tracking.sh) reruns all 15 main pose, fusion, tail and outage tables in this checkout. It needs a Mac with Xcode, Python 3.9+ and two local folders. Set `FR1_DIR` to the six `fr1_*.txt` files [above](#try-it-on-a-mac) and `DATA_DIR` to the twelve unmodified [TUM VI CSVs](FUSION_RESULTS.md#reproduce-the-published-revision). Each loader checks the pinned content. The script never downloads data. Give it a **new** output directory.
+
+```sh
+run=$(mktemp -d)
+bash Tools/verify-tracking.sh "$FR1_DIR" "$DATA_DIR" "$run/results"
+# To compare the generated tables again without rerunning the simulations
+python3 Tools/audit-results.py --compare-tracking "$run/results"
+```
+
+On this M2 Pro with Apple Swift 6.4.4 and Python 3.9.6, the end-to-end run took 146.2 seconds. All 15 CSVs also matched the published files byte for byte. The audit compares numerical fields, identifiers and row sets, including failures and sparse cases. It checks **1,794 synthetic** and **9,872 measured-trajectory or inertial** summary rows. Many rows reuse observations and trajectories. They do not provide 11,666 independent trials. A different compiler or math library can change the least significant saved digits. Check the first discrepancy before comparing aggregate scores. The exact-field check covers the stated tables only. Runtime and graphics experiments have separate protocols.
+
 ## Reproduction details
 
 - [TUMTrajectory.swift](../../Tools/TUMTrajectory.swift) parses [XYZ and XYZW](https://cvg.cit.tum.de/data/datasets/rgbd-dataset/file_formats) with integer microsecond timestamps. For `C = diag(1, −1, −1)`, use `p′ = C R₀ᵀ (p − p₀)` and `R′ = C R₀ᵀ R Cᵀ`. The first camera defines up independently of gravity.
