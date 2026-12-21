@@ -3,8 +3,8 @@
 set -euo pipefail
 unset CDPATH
 mode=${2:---full}
-if [[ $# -lt 1 || $# -gt 2 || ! -d "$1" || ( "$mode" != --quick && "$mode" != --full ) ]]; then
-    echo "Usage: bash Tools/phase-challenge.sh <data directory> [--quick|--full]" >&2
+if [[ $# -lt 1 || $# -gt 2 || ! -d "$1" || ( "$mode" != --quick && "$mode" != --full && "$mode" != --photometric ) ]]; then
+    echo "Usage: bash Tools/phase-challenge.sh <data directory> [--quick|--full|--photometric]" >&2
     exit 64
 fi
 dataset=$(cd -- "$1" && pwd -P)
@@ -16,5 +16,5 @@ xcrun swiftc -swift-version 6 -target "$(uname -m)-apple-macos15.0" -warnings-as
     BoxFieldLab/Core/Utilities/TransformMath.swift \
     BoxFieldLab/Core/Tracking/{TrackedObjectModels,TrackingStabilizer,SpatialTake,Replay,ReplayAnalysis,Simulation}.swift \
     BoxFieldLab/Core/Rendering/{MovieFrameTime,FieldGeometry,StagePainter,SpatialPhoto,StereoInspection}.swift \
-    Tools/{StereoPhase,PhaseChallenge}.swift -o "$scratch/phase"
+    Tools/{StereoPhase,PhaseChallenge,StereoPhotometric}.swift -o "$scratch/phase"
 "$scratch/phase" "$dataset" "$mode"

@@ -10,5 +10,5 @@ xcrun swiftc -swift-version 6 -target "$(uname -m)-apple-macos15.0" -O -whole-mo
     BoxFieldLab/Core/Utilities/TransformMath.swift \
     BoxFieldLab/Core/Tracking/{TrackedObjectModels,TrackingStabilizer,SpatialTake,Replay,ReplayAnalysis,Simulation}.swift \
     BoxFieldLab/Core/Rendering/{MovieFrameTime,FieldGeometry,StagePainter,TakeMovie,SpatialPhoto,StereoInspection}.swift \
-    Tools/{StereoBenchmark,StereoTruth}.swift -o "$scratch/stereo"
+    Tools/{StereoBenchmark,StereoTruth,StereoPhotometric}.swift -o "$scratch/stereo"
 "$scratch/stereo" "$@"

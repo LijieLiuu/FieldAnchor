@@ -20,11 +20,18 @@ import Foundation
         do {
             let args = Array(CommandLine.arguments.dropFirst())
             if args == ["--truth"] { try StereoTruth.run(); return }
-            guard args.isEmpty else {
-                FileHandle.standardError.write(Data("Usage: bash Tools/stereo-benchmark.sh [--truth]\n".utf8))
+            if args == ["--photometric"] {
+                print(StereoPhotometric.header)
+                try StereoTruth.run(study: .original)
+                try StereoTruth.run(study: .transfer)
+                return
+            }
+            let study = args == ["--photometric-heic"]
+            guard args.isEmpty || study else {
+                FileHandle.standardError.write(Data("Usage: bash Tools/stereo-benchmark.sh [--truth | --photometric | --photometric-heic]\n".utf8))
                 exit(64)
             }
-            print(columns.joined(separator: ","))
+            print(study ? StereoPhotometric.header : columns.joined(separator: ","))
             for scenario in TrackingScenario.allCases {
                 let replay = PreparedReplay(try scenario.makeTake())
                 let samples = [0.0, 0.39, 0.73, 1.0].map { $0 * replay.duration }
@@ -43,6 +50,14 @@ import Foundation
                         var row = [scenario.rawValue, sample, String(frame.time), String(width),
                                    frame.state.trackingState.rawValue]
                         sampleName = row.joined(separator: " ")
+                        if study {
+                            let opacity = frame.state.opacity(lossDuration: replay.parameters.temporaryLossDuration)
+                            guard SpatialPhoto.visibilityProblem(opacity: opacity) == nil else { continue }
+                            let encoded = try await SpatialPhoto.encode(replay, at: frame.time, width: width)
+                            let pair = try await StereoInspection.analyze(encoded)
+                            print(try StereoPhotometric.row(pair, set: "heic", scene: scenario.rawValue, id: String(frame.time)))
+                            continue
+                        }
                         row += try await measure(replay, frame, width: width)
                         precondition(row.count == columns.count)
                         print(row.joined(separator: ","))

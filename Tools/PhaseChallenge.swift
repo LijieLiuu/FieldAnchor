@@ -115,7 +115,7 @@ import ImageIO
             }
         }
 
-        func run() throws -> [String] {
+        func run(photometric: Bool) throws -> [String] {
             let modern = scene.year == 2014
             let ext = scene.year == 2001 ? "ppm" : "png"
             let map = scene.year == 2001 ? "pgm" : modern ? "pfm" : "png"
@@ -140,13 +140,31 @@ import ImageIO
                     let right = try image(file, tx: tx)
                     let base = try StereoInspection.matchCoverage(left: left, right: right)
                     let phase = try StereoPhase(left: left, right: right, original: base)
-                    let labels = ["integer", "unambiguous_integer", "half", "combined", "agreement", "half_only"]
+                    var eligible = Set<CGPoint>(), withheld = Set<CGPoint>()
+                    if photometric {
+                        let matches = base.matches.filter {
+                            $0.disparity > 1 && abs($0.verticalOffset) <= 1 && !$0.ambiguous
+                        }
+                        let flags = try StereoPhotometric.conflicts(matches, left: left, right: right)
+                        for (point, flag) in zip(matches.map(\.leftPoint), flags) {
+                            eligible.insert(point)
+                            if flag { withheld.insert(point) }
+                        }
+                    }
+                    let labels = photometric ? ["eligible", "photometric"] :
+                        ["integer", "unambiguous_integer", "half", "combined", "agreement", "half_only"]
                     var results = Array(repeating: Score(), count: labels.count)
                     let w = scene.w
                     for p in phase.points {
                         let i = phase.integer[p], j = phase.complement[p], c = phase.combined(at: p)
-                        let estimates = [i, i?.ambiguous == false ? i : nil, j, c,
+                        let estimates: [StereoPhase.Estimate?]
+                        if photometric {
+                            let before = eligible.contains(p) ? i : nil
+                            estimates = [before, withheld.contains(p) ? nil : before]
+                        } else {
+                            estimates = [i, i?.ambiguous == false ? i : nil, j, c,
                                          i != nil && j != nil ? c : nil, i == nil ? j : nil]
+                        }
                         for n in estimates.indices where estimates[n] != nil { results[n].accepted += 1 }
                         let x = Int(p.x), y = Int(p.y), row = y * w
                         guard x >= 5, y >= 5, x < w - 5, y < scene.h - 5 else {
@@ -201,20 +219,27 @@ import ImageIO
 
     static func main() {
         do {
-            guard CommandLine.arguments.count == 3, ["--quick", "--full"].contains(CommandLine.arguments[2])
-            else { throw LabError("Expected the data folder and --quick or --full.") }
+            guard CommandLine.arguments.count == 3, ["--quick", "--full", "--photometric"].contains(CommandLine.arguments[2])
+            else { throw LabError("Expected the data folder and --quick, --full or --photometric.") }
             let root = URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true)
             let manifest = try String(contentsOfFile: "Tools/phase-checksums.txt", encoding: .utf8)
             let checksums = Set(manifest.split(separator: "\n").map(String.init))
             var scenes = [Scene("sawtooth", 2001, 434, 380), Scene("venus", 2001, 434, 383),
                           Scene("cones", 2003, 450, 375), Scene("teddy", 2003, 450, 375)]
-            if CommandLine.arguments[2] == "--full" {
+            let photometric = CommandLine.arguments[2] == "--photometric"
+            if CommandLine.arguments[2] != "--quick" {
                 scenes += [Scene("Adirondack", 2014, 2880, 1988), Scene("Motorcycle", 2014, 2964, 2000),
                            Scene("Jadeplant", 2014, 2632, 1988), Scene("Piano", 2014, 2820, 1920)]
             }
+            if photometric {
+                scenes += [Scene("Playroom", 2014, 2800, 1908), Scene("Pipes", 2014, 2960, 1924),
+                           Scene("Recycle", 2014, 2864, 1924), Scene("Shelves", 2014, 2952, 2000)]
+            }
             var rows: [String] = []
             for scene in scenes {
-                rows += try autoreleasepool { try Inputs(scene: scene, root: root, checksums: checksums).run() }
+                rows += try autoreleasepool {
+                    try Inputs(scene: scene, root: root, checksums: checksums).run(photometric: photometric)
+                }
             }
             print("year,scene,trial,right_shift_px,integer_radius_px,attempted,method,known,accepted,scored,"
                 + "flagged,bad_dx,bad_dy,right_nearer,over_integer_range,on_edge,flagged_edge,"

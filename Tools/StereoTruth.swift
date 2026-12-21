@@ -14,26 +14,35 @@ enum StereoTruth {
         var dy: Int { self == .vertical3 ? 3 : self == .vertical4 ? 4 : 0 }
     }
 
-    static func run() throws {
-        print("scene,width,seed,far_dx,near_dx,dy,attempted,occluded,accepted,exact,wrong_visible,false_occluded,depth_labels,labels_on_false_pairs,labels_on_occluded,wrong_depth_labels,initial_depth_labels,initial_wrong_depth_labels")
-        for width in [320, 640, 1280, 1920] {
-            for (seed, extraSeed) in zip([7, 113, 239], [827, 1369, 2917]) {
+    enum Study: String { case original, transfer }
+
+    static func run(study: Study? = nil) throws {
+        if study == nil {
+            print("scene,width,seed,far_dx,near_dx,dy,attempted,occluded,accepted,exact,wrong_visible,false_occluded,depth_labels,labels_on_false_pairs,labels_on_occluded,wrong_depth_labels,initial_depth_labels,initial_wrong_depth_labels")
+        }
+        let extra = study == .transfer
+        let widths = extra ? [320, 640, 960, 1280, 1600, 1920] : [320, 640, 1280, 1920]
+        let seeds = extra ? [201239, 489111, 832001] : [7, 113, 239]
+        let alternate = extra ? [900071, 900073, 900089] : [827, 1369, 2917]
+        let exposureSeeds = extra ? 8130..<8142 : 7130..<7142
+        for width in widths {
+            for (seed, extraSeed) in zip(seeds, alternate) {
                 var reference: Set<CGPoint>?
                 for pattern in Pattern.allCases where pattern != .exposure {
-                    let attempted = try evaluate(pattern, width: width, seed: pattern.usesAlternateSeeds ? extraSeed : seed)
+                    let attempted = try evaluate(pattern, width: width, seed: pattern.usesAlternateSeeds ? extraSeed : seed, study: study)
                     if pattern == .distinct { reference = attempted }
                     if pattern == .noisy || pattern.dy != 0 { precondition(attempted == reference) }
                 }
             }
             // Cross four exposure multipliers with three noise amplitudes
             // using new seeds and a nonrepeating foreground.
-            for seed in 7130..<7142 {
-                _ = try evaluate(.exposure, width: width, seed: seed)
+            for seed in exposureSeeds {
+                _ = try evaluate(.exposure, width: width, seed: seed, study: study)
             }
         }
     }
 
-    private static func evaluate(_ scene: Pattern, width w: Int, seed: Int) throws -> Set<CGPoint> {
+    private static func evaluate(_ scene: Pattern, width w: Int, seed: Int, study: Study?) throws -> Set<CGPoint> {
         let h = w * 9 / 16
         let far = w / 320 * 3, near = 2 * far
         let stride = w + near
@@ -131,6 +140,7 @@ enum StereoTruth {
         var wrongVisible = 0, falseOccluded = 0, exact = 0, labels = 0, wrongLabels = 0
         var labelsOnFalse = 0, labelsOnOccluded = 0, initialLabels = 0, initialWrong = 0
         let focal = 0.5 * Double(w) / tan(27.0 * .pi / 180.0)
+        var incorrect = [Bool]()
         for match in result.matches {
             let truth = expected(match.leftPoint)
             let correct = truth == match.rightPoint
@@ -147,6 +157,7 @@ enum StereoTruth {
                 if abs(depth - distance) > 1e-6 { initialWrong += 1 }
             }
             if let depth = inspection.estimatedDepth(for: match) {
+                if study != nil { incorrect.append(abs(depth - distance) > 1e-6) }
                 labels += 1
                 if !correct { labelsOnFalse += 1 }
                 if truth == nil { labelsOnOccluded += 1 }
@@ -171,8 +182,13 @@ enum StereoTruth {
             precondition(initialWrong > 0 && wrongLabels < initialWrong)
             precondition(labels - wrongLabels == initialLabels - initialWrong)
         }
-        print("\(scene.rawValue),\(w),\(seed),\(far),\(near),\(scene.dy),\(attempted),\(occluded),"
-            + "\(accepted),\(exact),\(wrongVisible),\(falseOccluded),\(labels),\(labelsOnFalse),\(labelsOnOccluded),\(wrongLabels),\(initialLabels),\(initialWrong)")
+        if let study {
+            print(try StereoPhotometric.row(inspection, set: study.rawValue, scene: scene.rawValue,
+                id: String(seed), incorrect: incorrect))
+        } else {
+            print("\(scene.rawValue),\(w),\(seed),\(far),\(near),\(scene.dy),\(attempted),\(occluded),"
+                + "\(accepted),\(exact),\(wrongVisible),\(falseOccluded),\(labels),\(labelsOnFalse),\(labelsOnOccluded),\(wrongLabels),\(initialLabels),\(initialWrong)")
+        }
         let candidates = Set(result.unmatched + result.matches.map(\.leftPoint))
         precondition(candidates.count == attempted)
         return candidates
