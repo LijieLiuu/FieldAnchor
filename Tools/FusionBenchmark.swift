@@ -46,7 +46,7 @@ enum FusionBenchmark {
         }
     }
 
-    private struct Estimate {
+    struct Estimate {
         var position: SIMD3<Double>
         var rotation: simd_quatd
         var fallback = false, clipped = false
@@ -126,7 +126,7 @@ enum FusionBenchmark {
 
     /// The scheduler holds no truth reference. Optical and rate streams
     /// advance on delivery, then the exact query time samples all estimators.
-    private struct Pipeline {
+    struct Pipeline {
         let trial: Trial
         let id = UUID()
         private var latest: Pose?
@@ -193,6 +193,14 @@ enum FusionBenchmark {
             advanceRates(gyro, to: now)
         }
 
+        // The optional outage study also samples at each IMU arrival. Avoid
+        // evaluating all 19 references on those additional ticks. Its control
+        // compares this path with the original matched estimate.
+        func outageCarry(_ now: Int, adaptive: Estimate) -> Estimate {
+            adaptive.propagated(carryModel.forecast(at: now, rates: rates, bridge: true),
+                                force: true, tight: false)
+        }
+
         func estimates(_ now: Int, states: [StabilizedTrackedState]) -> [Estimate] {
             guard let previous, let latest else { preconditionFailure("Insufficient warm-up") }
             precondition(latest.time + trial.lag <= now)
@@ -222,7 +230,7 @@ enum FusionBenchmark {
         }
     }
 
-    private static let methods = [
+    static let methods = [
         "hold", "velocity", "limited", "standard", "sustained", "adaptive", "integrated", "corrected", "biasAware",
         "cv45", "inertial45", "cv", "inertial", "cvBridge", "inertialBridge",
         "kalmanCVReset", "kalmanReset", "kalmanCV", "kalman"
@@ -349,12 +357,15 @@ enum FusionBenchmark {
         try checkGyroControls()
         try checkInertialControls()
         try checkCovarianceControls()
+        try FusionOutages.check()
         let args = CommandLine.arguments
         if args.count == 2, args[1] == "--check" { print("Gyro and position controls passed."); return }
-        guard (2...3).contains(args.count), args.count == 2 || ["--development", "--held-out", "--tails"].contains(args[2])
+        guard (2...3).contains(args.count),
+              args.count == 2 || ["--development", "--held-out", "--tails", "--outages"].contains(args[2])
         else { throw CocoaError(.fileReadInvalidFileName) }
         let folder = URL(fileURLWithPath: args[1], isDirectory: true)
         if args.last == "--tails" { try reportTails(folder); return }
+        if args.last == "--outages" { try FusionOutages.report(folder); return }
         let rooms = args.count == 2 ? 1...6 : args[2] == "--development" ? 1...3 : 4...6
         print("room,input,condition,pose_delay_us,gyro_delay_us,method,queries,visible,predicting,rejected,paired,"
             + "fallback,angle_rms_deg,angle_p95_deg,angle_peak_deg,point_rms_mm,point_p95_mm,point_peak_mm,"
