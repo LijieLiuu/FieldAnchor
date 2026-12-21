@@ -33,13 +33,8 @@ struct ImmersiveTrackingView: View {
             subscriptions.forEach { $0.cancel() }
             renderer.mount(owner)
             content.add(renderer.rootEntity)
-            // Keep this outside the field hierarchy. It must remain available
-            // when the last window closes and tracking is suspended.
-            if let recovery = attachments.entity(for: "controls") {
-                recovery.position = [0, 1.38, -1.1]
-                recovery.isEnabled = !studio.hasVisibleWindow
-                content.add(recovery)
-            }
+            Self.placeRecovery(in: &content, controls: attachments.entity(for: "controls"),
+                               needed: !studio.hasVisibleWindow)
             let handleProbe: @MainActor (FieldRenderer.ProbeInput, Entity) -> Void = { [weak studio] input, entity in
                 guard let studio, Self.canEditSection(studio, owner: owner),
                       let edit = studio.renderer.probeEdit(input, on: entity, owner: owner,
@@ -69,8 +64,10 @@ struct ImmersiveTrackingView: View {
                 dismissWindow(id: "studio")
             }
             #endif
-        } update: { _, attachments in
-            attachments.entity(for: "controls")?.isEnabled = !studio.hasVisibleWindow
+        } update: { content, attachments in
+            guard renderer.presentation == owner else { return }
+            Self.placeRecovery(in: &content, controls: attachments.entity(for: "controls"),
+                               needed: !studio.hasVisibleWindow)
         } placeholder: {
             ProgressView("Preparing immersive scene")
         } attachments: {
@@ -121,6 +118,24 @@ struct ImmersiveTrackingView: View {
             renderer.unmount()
             studio.assetStatus = "Load the immersive scene to inspect the asset."
             studio.uninstalled()
+        }
+    }
+
+    /// Place once in the direction the person faces when the last window closes.
+    /// Never attach recovery to the tracked field, which is suspended here.
+    /// Remove the anchor on return so a later loss gets a new placement.
+    private static func placeRecovery(in content: inout RealityViewContent, controls: Entity?, needed: Bool) {
+        guard let controls else { return }
+        if let anchor = controls.parent as? AnchorEntity {
+            if !needed {
+                controls.removeFromParent()
+                content.remove(anchor)
+            }
+        } else if needed {
+            let anchor = AnchorEntity(.head, trackingMode: .once)
+            controls.position = [0, -0.08, -1.1]
+            anchor.addChild(controls)
+            content.add(anchor)
         }
     }
 
