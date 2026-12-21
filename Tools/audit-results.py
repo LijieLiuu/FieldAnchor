@@ -1024,6 +1024,112 @@ def authored_pictures(root):
           f"indexed raster comparisons across {len(runs)} runs")
 
 
+def reader_concurrency(root):
+    # Balanced process order, validated independently of the Swift driver.
+    cases = {4: (4, ("control", "slots", "queue", "bounded")),
+             16: (6, ("slots", "queue", "bounded")),
+             32: (6, ("slots", "queue", "bounded"))}
+    design = {(width, t + 1, j + 1, methods[(t + j) % len(methods)])
+              for width, (trials, methods) in cases.items()
+              for t, j in product(range(trials), range(len(methods)))}
+    metrics = "wall_ms median_ms p95_ms worst_ms peak_rss_bytes"
+    rows = table(root, "reader-bursts", "width trial order variant", design,
+                 "status deadline_s rounds requests pictures reference_sha256 " + metrics)
+    digests = {4: "cfd89bd97b30f455f73b4587a96c4586871c0e095ab4ab077ef3e2da512ac4d9",
+               16: "60ec1f964dc0e4310414e530d008ddd950d6384369b36f6021fdfc7d17bbe2a7",
+               32: "1ef64bb1fb62d329cb1df7ad461c58c0eb709945b939e449e3cdffa0f1c2fcbf"}
+    for key, r in rows.items():
+        width = key[0]
+        check(all(type(r[k]) is int for k in "width trial order rounds requests pictures peak_rss_bytes".split())
+              and (r["status"], r["deadline_s"], r["rounds"], r["requests"], r["pictures"]) ==
+              ("ok", 12, 6, 6 * width, 9 * width), f"Burst design {key}")
+        check(r["reference_sha256"] == digests[width] and r["peak_rss_bytes"] > 0 and
+              0 < r["median_ms"] <= r["p95_ms"] <= r["worst_ms"] <= r["wall_ms"] < 12_000,
+              f"Burst evidence {key}")
+
+    # Trials use the median of per-process statistics. Selections overlap
+    # within a burst, so wall time does not equal the sum of request times.
+    reported = {
+        (4, "control"): (177.08, 23.77, 26.51, 75.49),
+        (4, "slots"): (181.39, 24.16, 26.95, 77.61),
+        (4, "queue"): (178.88, 23.95, 27.02, 76.83),
+        (4, "bounded"): (177.95, 23.67, 26.98, 76.04),
+        (16, "slots"): (569.74, 51.62, 90.34, 111.14),
+        (16, "queue"): (526.67, 63.42, 83.57, 132.72),
+        (16, "bounded"): (574.13, 53.04, 91.27, 111.87),
+        (32, "slots"): (1051.73, 94.99, 166.94, 119.54),
+        (32, "queue"): (1023.79, 135.17, 163.07, 192.64),
+        (32, "bounded"): (1037.53, 95.36, 163.39, 120.01),
+    }
+    for (width, method), targets in reported.items():
+        samples = [r for (w, _, _, m), r in rows.items() if (w, m) == (width, method)]
+        for field, value in zip(("wall_ms", "median_ms", "p95_ms", "peak_rss_bytes"), targets):
+            unit = 2**20 if field == "peak_rss_bytes" else 1
+            close(median(r[field] for r in samples) / unit, value, f"{width} {method} {field}", .00501)
+
+    methods = ("control", "bounded")
+    scans = table(root, "reader-scans", "trial order variant",
+                  {(t, j, methods[(t + j) % 2]) for t, j in product(range(1, 7), (1, 2))},
+                  "method workers width_px duration_ticks_60000 events pairs elapsed_ms ms_per_pair "
+                  "peak_rss_bytes summary_bytes attempted matched depth_labels rows_sha256")
+    for key, r in scans.items():
+        fields = "method workers width_px duration_ticks_60000 events pairs summary_bytes attempted matched depth_labels"
+        check(tuple(r[f] for f in fields.split()) == ("scan", 3, 1280, 480_000, 241, 240, 32_640, 8566, 5603, 5560)
+              and r["rows_sha256"] == "6629a2a26dcac54bb6789aa117eae77d8827375186e5a232d3f872b6410a7c71"
+              and r["elapsed_ms"] > 0 and r["peak_rss_bytes"] > 0, f"Scan parity {key}")
+        close(r["elapsed_ms"] / r["pairs"], r["ms_per_pair"], f"Per-pair time {key}")
+    for method, elapsed, peak in [("control", 972.71, 97.77), ("bounded", 979.69, 97.05)]:
+        samples = [r for (_, _, m), r in scans.items() if m == method]
+        close(median(r["elapsed_ms"] for r in samples), elapsed, method + " scan time", .00501)
+        close(median(r["peak_rss_bytes"] for r in samples) / 2**20, peak, method + " scan RSS", .00501)
+    print(f"Shared readers: {len(rows)} processes, {total(rows.values(), 'requests')} requests, "
+          f"{total(rows.values(), 'pictures')} comparisons, {len(scans)} scan controls")
+
+
+def reader_intervals(root):
+    # Preserve the four-clip rotation. Within each pair alternate which
+    # implementation goes first. Also check input movie and control counts.
+    source = table(root, "frame-timing", "trial order", set(product(range(1, 5), range(1, 5))))
+    rows = table(root, "reader-intervals", "trial order", set(product(range(1, 5), range(1, 9))),
+                 "variant take format sha256 codec width_px height_px frames distinct_frames "
+                 "measured_requests first_index active_comparisons successor_comparisons terminal_checks "
+                 "first_ms median_ms p95_ms max_ms read_peak_rss_bytes")
+    for (trial, order), r in rows.items():
+        selection, position = divmod(order - 1, 2)
+        reference = source[trial, selection + 1]
+        key = f"Reader interval {trial}/{order}"
+        check(r["variant"] == ("control", "bounded")[(selection + position) % 2], key + " order")
+        shared((reference, r), "take format sha256 codec width_px height_px frames distinct_frames "
+               "measured_requests first_index active_comparisons successor_comparisons terminal_checks", key)
+        check(0 < r["median_ms"] <= r["p95_ms"] <= r["max_ms"] and
+              0 < r["first_ms"] <= r["max_ms"] and r["read_peak_rss_bytes"] > 0, key + " costs")
+    for variant, expected in [("control", (17.45, 19.43, 131.41, 39.34)), ("bounded", (17.56, 19.96, 132.86, 39.56))]:
+        samples = [r for r in rows.values() if r["variant"] == variant]
+        for field, target in zip(("median_ms", "p95_ms", "first_ms", "read_peak_rss_bytes"), expected):
+            unit = 2**20 if field == "read_peak_rss_bytes" else 1
+            close(median(r[field] for r in samples) / unit, target, f"{variant} {field}", .00501)
+    print(f"Reader intervals: {total(rows.values(), 'measured_requests')} selections, "
+          f"{total(rows.values(), 'active_comparisons') + total(rows.values(), 'successor_comparisons')} comparisons")
+
+
+def reader_trace(root):
+    rows = table(root, "reader-trace", "sequence", {(i,) for i in range(1, 221)},
+                 "operation start_ns duration_ns")
+    events = {"hold": [], "wait": [], "interval": []}
+    last = 0
+    for (i,), r in sorted(rows.items()):
+        start, duration = r["start_ns"], r["duration_ns"]
+        check(type(i) is type(start) is type(duration) is int and duration > 0
+              and start >= last and (i != 1 or start == 0), f"Trace time {i}")
+        events[r["operation"]].extend(((start, 1), (start + duration, -1)))
+        last = start
+    for op, count, peak in [("hold", 120, 4), ("wait", 72, 12), ("interval", 28, 2)]:
+        active = list(accumulate(change for _, change in sorted(events[op])))
+        check(len(active) == count * 2 and min(active) >= 0 and max(active) == peak and active[-1] == 0,
+              f"Unbalanced or unexpected {op} trace")
+    print("Instruments: 220 paired intervals, four active readers and twelve waiting at peak")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("directory", nargs="?", type=Path, default=DEFAULT, help="Measurements directory")
@@ -1044,6 +1150,9 @@ def main():
     playback(root)
     pause_selection(root)
     authored_pictures(root)
+    reader_concurrency(root)
+    reader_intervals(root)
+    reader_trace(root)
     print("PASS. CSV consistency and derived metrics only. No sensor replay, pixel decode or device run.")
 
 
