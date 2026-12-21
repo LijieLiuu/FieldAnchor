@@ -84,6 +84,17 @@ enum TrackingScenario: String, CaseIterable, Identifiable, Sendable {
     }
 }
 
+/// The acquisition bounds define the rigid local coordinate system for a take.
+/// Later reports describe the current mesh and do not resize that system.
+struct TrackedBounds: Equatable, Sendable {
+    let center: SIMD3<Float>
+    let extent: SIMD3<Float>
+
+    var isValidReference: Bool {
+        simd_length(center) < 2 && extent.min() > 0.0001 && simd_length(extent) < 3
+    }
+}
+
 struct RawTrackedObservation: Sendable {
     let kind: TrackedObjectKind
     let observationID: UUID
@@ -92,6 +103,8 @@ struct RawTrackedObservation: Sendable {
     let rawBoundingBoxCenter: SIMD3<Float>
     let rawBoundingBoxExtent: SIMD3<Float>
     let isCurrentlyDetected: Bool
+
+    var rawBounds: TrackedBounds { .init(center: rawBoundingBoxCenter, extent: rawBoundingBoxExtent) }
 }
 
 enum TrackingLifecycleState: String, CaseIterable, Sendable {
@@ -119,8 +132,10 @@ struct StabilizedTrackedState: Sendable {
     let timestamp: TimeInterval
     let rawWorldTransform: simd_float4x4
     let displayWorldTransform: simd_float4x4
-    let rawBoundingBoxCenter: SIMD3<Float>
-    let rawBoundingBoxExtent: SIMD3<Float>
+    let rawBounds: TrackedBounds
+    let referenceBounds: TrackedBounds
+    var rawBoundingBoxCenter: SIMD3<Float> { rawBounds.center }
+    var rawBoundingBoxExtent: SIMD3<Float> { rawBounds.extent }
     let trackingState: TrackingLifecycleState
     /// Observation time of rawWorldTransform, including provisional jumps.
     let rawTimestamp: TimeInterval?
@@ -138,6 +153,18 @@ struct StabilizedTrackedState: Sendable {
             trackingState: .notSeen,
             rawTimestamp: nil, lastSeenTimestamp: nil
         )
+    }
+}
+
+extension StabilizedTrackedState {
+    /// A standalone pose has no earlier acquisition.
+    init(kind: TrackedObjectKind, timestamp: TimeInterval, rawWorldTransform: simd_float4x4,
+         displayWorldTransform: simd_float4x4, rawBoundingBoxCenter: SIMD3<Float>, rawBoundingBoxExtent: SIMD3<Float>,
+         trackingState: TrackingLifecycleState, rawTimestamp: TimeInterval?, lastSeenTimestamp: TimeInterval?) {
+        let bounds = TrackedBounds(center: rawBoundingBoxCenter, extent: rawBoundingBoxExtent)
+        self.init(kind: kind, timestamp: timestamp, rawWorldTransform: rawWorldTransform,
+                  displayWorldTransform: displayWorldTransform, rawBounds: bounds, referenceBounds: bounds,
+                  trackingState: trackingState, rawTimestamp: rawTimestamp, lastSeenTimestamp: lastSeenTimestamp)
     }
 }
 

@@ -21,8 +21,8 @@ extension StabilizedTrackedState {
     /// corrected anchors can coincide while their centers differ.
     var centerCorrectionMM: Float? {
         guard hasPose else { return nil }
-        let raw = rawWorldTransform.transformPoint(rawBoundingBoxCenter)
-        let display = displayWorldTransform.transformPoint(rawBoundingBoxCenter)
+        let raw = rawWorldTransform.transformPoint(referenceBounds.center)
+        let display = displayWorldTransform.transformPoint(referenceBounds.center)
         return simd_distance(display, raw) * 1_000
     }
 
@@ -44,7 +44,7 @@ extension ReplayFrame {
     /// the same local center by each pose before comparing world positions.
     func centerErrorMM(for pose: simd_float4x4) -> Float? {
         guard let reference, state.hasPose else { return nil }
-        let center = state.rawBoundingBoxCenter
+        let center = state.referenceBounds.center
         return simd_distance(reference.transformPoint(center), pose.transformPoint(center)) * 1000
     }
 

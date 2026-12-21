@@ -15,7 +15,7 @@ struct TrackingStabilizer: Sendable {
     private var last: RawTrackedObservation?
     // A take has one rigid reference, even if recording starts mid-track.
     // Keep the latest reported bounds in last for live mesh validation.
-    private var referenceBounds = (center: SIMD3<Float>.zero, extent: SIMD3<Float>.zero)
+    private var referenceBounds = TrackedBounds(center: .zero, extent: .zero)
     private var eventTime = -Double.infinity
     private var acceptedDelivery: TimeInterval?
     private var wasRemoved = false
@@ -138,6 +138,9 @@ struct TrackingStabilizer: Sendable {
 
         let dt = time - (last?.timestamp ?? time)
         let acquired = !same || last == nil
+        // Reject an unusable reference before claiming the identity or event time.
+        // Later raw reports can still reveal a mesh mismatch without moving the field.
+        guard !acquired || input.rawBounds.isValidReference else { return .ignored }
         // Learn cadence from accepted intervals even if the old timeout was too
         // short. A 5 Hz stream must not look like a series of new acquisitions.
         let regular = !acquired && !missing && status != .lost && dt <= 0.25 + Self.halfTick && pendingJump == nil
@@ -239,7 +242,7 @@ struct TrackingStabilizer: Sendable {
         pendingJump = nil
         let lastPosition = last?.rawWorldTransform.translation ?? position
         kind = input.kind
-        if acquired { referenceBounds = (input.rawBoundingBoxCenter, input.rawBoundingBoxExtent) }
+        if acquired { referenceBounds = input.rawBounds }
         last = input
         acceptedDelivery = receivedAt
         eventTime = time
@@ -322,8 +325,7 @@ struct TrackingStabilizer: Sendable {
             kind: kind, timestamp: time,
             rawWorldTransform: reported?.rawWorldTransform ?? last.rawWorldTransform,
             displayWorldTransform: shown,
-            rawBoundingBoxCenter: last.rawBoundingBoxCenter,
-            rawBoundingBoxExtent: last.rawBoundingBoxExtent,
+            rawBounds: last.rawBounds, referenceBounds: referenceBounds,
             trackingState: lifecycle(at: time),
             rawTimestamp: reported?.timestamp ?? last.timestamp, lastSeenTimestamp: last.timestamp
         )

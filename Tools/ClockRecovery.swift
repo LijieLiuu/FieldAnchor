@@ -61,6 +61,9 @@ import Foundation
         batchChallenge(freshFirst: false)
         batchChallenge(freshFirst: true)
         jitterChallenge()
+        realignmentChallenge()
+        futureChallenge()
+        futureJitterChallenge()
     }
 
     private static func batchChallenge(freshFirst: Bool) {
@@ -146,5 +149,93 @@ import Foundation
         }
         print("jitter_trials,requested_by_5,requested_by_8,requested_by_20")
         print([trials, byFive, byEight, byTwenty].map(String.init).joined(separator: ","))
+    }
+
+    private static func realignmentChallenge() {
+        print("arrival_jitter_ms,mapped_trials,realigned_by_5,realigned_by_12")
+        for amplitude in [0.002, 0.004, 0.008, 0.012] {
+            var seed: UInt64 = 201
+            var trials = 0, byFive = 0, byTwelve = 0
+            for rate in [24.0, 30, 60, 90, 120] {
+                for origin in [1.0, 1_001, 0] {
+                    for _ in 0..<10_000 {
+                        trials += 1
+                        var clock = SensorClock()
+                        _ = clock.time(sensor: origin == 0 ? 1 : origin, received: 501.24)
+                        var prior = 0.0
+                        for tick in 0..<12 {
+                            seed = seed &* 6_364_136_223_846_793_005 &+ 1
+                            let jitter = Double(seed >> 32) / Double(UInt32.max) * (2 * amplitude) - amplitude
+                            let dt = 0.25 + Double(tick) / rate
+                            let source = (origin == 0 ? 501 : origin) + dt
+                            prior = max(prior + 1e-6, 501 + dt + 0.020 + jitter)
+                            _ = clock.time(sensor: source, received: prior)
+                            if clock.didRealign {
+                                if tick < 5 { byFive += 1 }
+                                byTwelve += 1
+                            }
+                        }
+                    }
+                }
+            }
+            print([Int(amplitude * 1_000), trials, byFive, byTwelve].map(String.init).joined(separator: ","))
+        }
+    }
+
+    private static func futureChallenge() {
+        var trials = 0, restarts = 0, early = 0, blocked = 0
+        for rate in [5, 24, 30, 60, 90, 120] {
+            for skew in [0.151, 0.25, 0.5, 1, 2, 29.9] {
+                var clock = SensorClock()
+                precondition(clock.time(sensor: 100, received: 100) == 100)
+                precondition(clock.pause())
+                clock.resume(at: 140)
+                trials += 1
+                let confirmation = skew <= 0.170 ? 2 * rate : (rate + 1) / 2
+                for tick in 0...(3 * rate) {
+                    let dt = Double(tick) / Double(rate)
+                    if tick == confirmation {
+                        var interrupted = clock
+                        if interrupted.needsRestart { early += 1 }
+                        let fresh = 140 + dt
+                        if interrupted.time(sensor: fresh, received: fresh) != fresh { blocked += 1 }
+                    }
+                    precondition(clock.time(sensor: 140 + dt + skew, received: 140 + dt) == nil)
+                }
+                if clock.needsRestart { restarts += 1 }
+            }
+        }
+        print("future_trials,requests,early_requests,blocked_fresh")
+        print([trials, restarts, early, blocked].map(String.init).joined(separator: ","))
+    }
+
+    private static func futureJitterChallenge() {
+        print("lead_ms,trials,requests,requests_in_first_second")
+        for lead in [0.120, 0.140, 0.145, 0.149, 0.150, 0.500] {
+            var trials = 0, requests = 0, early = 0
+            for rate in [5, 15, 24, 60, 120] {
+                for jitter in [0.004, 0.010, 0.020] {
+                    var seed: UInt64 = 138
+                    for _ in 0..<1_000 {
+                        trials += 1
+                        var clock = SensorClock()
+                        _ = clock.time(sensor: 100, received: 100)
+                        _ = clock.pause()
+                        clock.resume(at: 140)
+                        var prior = 140.0
+                        for tick in 0..<(3 * rate) {
+                            seed = seed &* 6_364_136_223_846_793_005 &+ 1
+                            let noise = (Double(seed >> 32) / Double(UInt32.max) * 2 - 1) * jitter
+                            let t = 140.05 + Double(tick) / Double(rate)
+                            prior = max(prior + 0.00003, t + noise)
+                            _ = clock.time(sensor: t + lead, received: prior)
+                            if tick == rate - 1 && clock.needsRestart { early += 1 }
+                        }
+                        if clock.needsRestart { requests += 1 }
+                    }
+                }
+            }
+            print([Int(lead * 1_000), trials, requests, early].map(String.init).joined(separator: ","))
+        }
     }
 }

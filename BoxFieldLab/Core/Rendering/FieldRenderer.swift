@@ -51,6 +51,7 @@ final class FieldRenderer {
     private var externalLoaded = false
     private var fallbackLoaded = false
     private var lastRaw: simd_float4x4?
+    private var lastRawBounds: TrackedBounds?
     private var lastDisplay: simd_float4x4?
     private var lastReference: simd_float4x4?
     private var lastOpacity: Float?
@@ -95,6 +96,7 @@ final class FieldRenderer {
         rootEntity.isEnabled = false
         describeInspection(nil)
         lastRaw = nil
+        lastRawBounds = nil
         lastDisplay = nil
         lastReference = nil
         lastOpacity = nil
@@ -184,7 +186,7 @@ final class FieldRenderer {
             if rootEntity.isEnabled { reset() }
             return
         }
-        let layout = Layout(center: state.rawBoundingBoxCenter, extent: state.rawBoundingBoxExtent,
+        let layout = Layout(center: state.referenceBounds.center, extent: state.referenceBounds.extent,
                             kind: state.kind, synthetic: isSynthetic, elevatedFallback: !analytic && fallbackLoaded)
         if lastLayout != layout {
             sizeGeometry(layout)
@@ -231,6 +233,13 @@ final class FieldRenderer {
             rawAnchor.transform = Transform(matrix: state.rawWorldTransform)
             lastRaw = state.rawWorldTransform
         }
+        if tracked && options.showRaw && lastRawBounds != state.rawBounds {
+            for box in [bounds, rawGhost] {
+                box.position = state.rawBounds.center
+                box.scale = state.rawBounds.extent
+            }
+            lastRawBounds = state.rawBounds
+        }
         if state.displayWorldTransform != lastDisplay {
             displayAnchor.transform = Transform(matrix: state.displayWorldTransform)
             lastDisplay = state.displayWorldTransform
@@ -276,7 +285,7 @@ final class FieldRenderer {
         } else { describeInspection(nil) }
 
         if debug.showRawTrail && options.showRaw && tracked, let rawTime = state.rawTimestamp {
-            rawTrail.append(state.rawWorldTransform.transformPoint(layout.center), at: rawTime, opacity: 1)
+            rawTrail.append(state.rawWorldTransform.transformPoint(state.rawBounds.center), at: rawTime, opacity: 1)
         } else { rawTrail.clear() }
         if debug.showDisplayTrail {
             displayTrail.append(state.displayWorldTransform.transformPoint(layout.center), at: now, opacity: opacity)
@@ -286,7 +295,7 @@ final class FieldRenderer {
     private func sizeGeometry(_ layout: Layout) {
         // Extents are already in anchor axes, including tilted phones. Apply
         // the object's full rotation once, at the parent, without swapping axes.
-        for box in [bounds, rawGhost, displayGhost, heading] {
+        for box in [displayGhost, heading] {
             box.position = layout.center
             box.scale = layout.extent
         }

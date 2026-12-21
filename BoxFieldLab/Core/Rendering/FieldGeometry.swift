@@ -123,12 +123,12 @@ struct StageCamera: Sendable, Equatable {
     /// but compute the fit at unity zoom even if the overview was magnified.
     init(closeUp frame: ReplayFrame, orbit: StageCamera) {
         let state = frame.state
-        let center = state.rawBoundingBoxCenter
+        let center = state.referenceBounds.center
         let target = (frame.reference ?? state.displayWorldTransform).transformPoint(center)
         self.init(focus: target, distance: Self.minimumDistance)
         azimuth = orbit.azimuth
         elevation = orbit.elevation
-        let fit = Framing(self, width: state.rawBoundingBoxExtent.max(), section: true)
+        let fit = Framing(self, width: state.referenceBounds.extent.max(), section: true)
         distance = max(distance, fit.distance(state, reference: frame.reference, center: center))
     }
 
@@ -291,7 +291,7 @@ struct FieldProbe: Sendable, Equatable {
     init?(point: CGPoint, projection: StageCamera.Projection, state: StabilizedTrackedState) {
         guard state.trackingState == .tracked else { return nil }
         let pose = state.displayWorldTransform
-        let center = pose.transformPoint(state.rawBoundingBoxCenter)
+        let center = pose.transformPoint(state.referenceBounds.center)
         // Back-project to the object-local XY plane with the inverse rigid pose.
         let inverse = simd_quatf(pose).normalized.inverse
         let source = inverse.act(projection.eye - center)
@@ -299,12 +299,12 @@ struct FieldProbe: Sendable, Equatable {
         guard abs(direction.z) > 0.12 else { return nil }
         let t = -source.z / direction.z
         guard t > 0 else { return nil }
-        let intersection = (source + t * direction) / state.rawBoundingBoxExtent.max()
+        let intersection = (source + t * direction) / state.referenceBounds.extent.max()
         self.init([intersection.x, intersection.y, 0])
     }
 
     private func objectPoint(_ state: StabilizedTrackedState) -> SIMD3<Float> {
-        state.rawBoundingBoxCenter + local * state.rawBoundingBoxExtent.max()
+        state.referenceBounds.center + local * state.referenceBounds.extent.max()
     }
 
     func position(in state: StabilizedTrackedState) -> SIMD3<Float> {

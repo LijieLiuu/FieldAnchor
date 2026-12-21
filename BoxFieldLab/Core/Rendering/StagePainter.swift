@@ -201,8 +201,9 @@ struct StagePainter {
         let state = frame.state
         if state.lastSeenTimestamp == nil { return }
         let pose = state.displayWorldTransform
-        let center = pose.transformPoint(state.rawBoundingBoxCenter)
-        let extent = state.rawBoundingBoxExtent
+        let bounds = state.referenceBounds
+        let center = pose.transformPoint(bounds.center)
+        let extent = bounds.extent
         let scale = extent.max()
         let orientation = simd_quatf(pose).normalized
 
@@ -227,21 +228,21 @@ struct StagePainter {
         if options.showRaw, state.trackingState == .tracked,
            (state.correctionMM ?? 0) > 0.75 || (state.centerCorrectionMM ?? 0) > 0.75 ||
            (state.angleCorrectionDegrees ?? 0) > 0.6 {
-            wireframe(state.rawWorldTransform, color: ink(0xFF867B, 0.72), width: 1, dash: [4, 4])
+            wireframe(state.rawWorldTransform, bounds: state.rawBounds, color: ink(0xFF867B, 0.72), width: 1, dash: [4, 4])
         }
 
         if options.showReference, let reference = frame.reference {
-            let truth = reference.transformPoint(state.rawBoundingBoxCenter)
+            let truth = reference.transformPoint(bounds.center)
             let significant = (frame.positionErrorMM ?? 0) > 0.7 || (frame.centerErrorMM ?? 0) > 0.7 ||
                 (frame.angularErrorDegrees ?? 0) > 0.6
             if state.trackingState != .tracked || significant {
-                wireframe(reference, color: ink(0xF9C479, 0.92), width: 1.45, dash: [6, 4])
+                wireframe(reference, bounds: bounds, color: ink(0xF9C479, 0.92), width: 1.45, dash: [6, 4])
                 if visible {
                     stroke([projection.point(center), projection.point(truth)], ink(0xF9C479, sqrt(opacity)), 1.6)
                     if state.trackingState == .temporarilyLost {
                         // Keep the estimated outline legible for comparison as
                         // the field fades. It vanishes with the display pose.
-                        wireframe(pose, color: ink(0x6DEFE5, 0.55 * sqrt(opacity)), width: 1.3, dash: [3, 3])
+                        wireframe(pose, bounds: bounds, color: ink(0x6DEFE5, 0.55 * sqrt(opacity)), width: 1.3, dash: [3, 3])
                     }
                 }
             }
@@ -309,7 +310,7 @@ struct StagePainter {
 
     private func flux(_ center: SIMD3<Float>, _ rotation: simd_quatf, scale: Float) {
         let eye = rotation.inverse.act(projection.eye - center) / scale
-        let shadow = BoxOcclusion(eye: eye, half: frame.state.rawBoundingBoxExtent * (0.5 / scale))
+        let shadow = BoxOcclusion(eye: eye, half: frame.state.referenceBounds.extent * (0.5 / scale))
         // Shared brightness across eyes, but independent geometric visibility.
         let view = rotation.inverse.act(projection.focus + projection.toward * projection.distance - center)
         let direction = view / max(1e-6, simd_length(view))
@@ -394,10 +395,9 @@ struct StagePainter {
         }
     }
 
-    private func wireframe(_ pose: simd_float4x4, color: CGColor, width: CGFloat, dash: [CGFloat]) {
-        let state = frame.state
+    private func wireframe(_ pose: simd_float4x4, bounds: TrackedBounds, color: CGColor, width: CGFloat, dash: [CGFloat]) {
         let world = Self.corners.map { p in
-            pose.transformPoint(state.rawBoundingBoxCenter + state.rawBoundingBoxExtent * 0.5 * p)
+            pose.transformPoint(bounds.center + bounds.extent * 0.5 * p)
         }
         let corners = world.map(projection.point)
         let pattern = dash.map { $0 * unit }

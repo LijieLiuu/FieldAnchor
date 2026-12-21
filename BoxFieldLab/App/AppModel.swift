@@ -626,7 +626,7 @@ final class AppModel {
     }
 
     private var liveCenter: SIMD3<Float> {
-        frame.state.displayWorldTransform.transformPoint(frame.state.rawBoundingBoxCenter)
+        frame.state.displayWorldTransform.transformPoint(frame.state.referenceBounds.center)
     }
 
     var canInspectPose: Bool {
@@ -652,7 +652,7 @@ final class AppModel {
         if isReplay {
             camera = fittedCamera()
         } else if isHardware && frame.state.hasPose {
-            camera = StageCamera(focus: liveCenter, distance: max(1.04, frame.state.rawBoundingBoxExtent.max() * 5.7))
+            camera = StageCamera(focus: liveCenter, distance: max(1.04, frame.state.referenceBounds.extent.max() * 5.7))
             fittedLiveCamera = camera
         } else {
             camera = StageCamera(focus: SpatialTake.stageOrigin + SIMD3(0, 0.06, 0), distance: 1.04)

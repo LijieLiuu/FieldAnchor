@@ -127,7 +127,7 @@ struct SpatialTake: Codable, Sendable, Equatable {
               let first = frames.first, let last = frames.last,
               last.timeUs <= Self.maximumDurationUs else { throw Problem.duration }
         guard first.timeUs == 0, first.event == .pose else { throw Problem.sequence }
-        guard simd_length(center) < 2, extent.min() > 0.0001, simd_length(extent) < 3,
+        guard TrackedBounds(center: center, extent: extent).isValidReference,
               parameters.isValid else { throw Problem.invalid }
         var previous = -1
         var prior: Frame?
@@ -196,9 +196,7 @@ struct TakeRecorder {
 
     init(first: RawTrackedObservation, parameters: StabilizerParameters, receivedAt: Double? = nil,
          mappedClock: Bool = false) throws {
-        guard first.isCurrentlyDetected, first.isUsable, parameters.isValid,
-              simd_length(first.rawBoundingBoxCenter) < 2, first.rawBoundingBoxExtent.min() > 0.0001,
-              simd_length(first.rawBoundingBoxExtent) < 3 else {
+        guard first.isCurrentlyDetected, first.isUsable, parameters.isValid, first.rawBounds.isValidReference else {
             throw SpatialTake.Problem.invalid
         }
         self.first = first

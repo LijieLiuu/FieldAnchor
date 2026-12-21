@@ -3,6 +3,147 @@ import Testing
 
 @Suite("Discontinuous provider clocks")
 struct SensorClockRecoveryTests {
+    @Test(arguments: [0.35, 27.0, 31, 100, 500])
+    func twoBurstsCannotChangeTheClock(jump: Double) {
+        var clock = SensorClock()
+        #expect(clock.time(sensor: 1, received: 501) == 501)
+        for (tick, delivery) in [0.0, 0.0001, 0.020].enumerated() {
+            let report = clock.time(sensor: 1 + jump + Double(tick) / 120, received: 501 + delivery)
+            #expect(report == nil && !clock.needsRestart && !clock.didRealign)
+            #expect(clock.offset == 500)
+        }
+        #expect(clock.time(sensor: 1.03, received: 501.04) == 501.03)
+    }
+
+    @Test(arguments: [5, 30, 60, 90, 120])
+    func persistentFutureReportsRequestAFreshSubscriptionWithoutRetiming(hz: Int) {
+        for resumed in [false, true] {
+            var clock = SensorClock()
+            if resumed {
+                #expect(clock.time(sensor: 100, received: 100) == 100)
+                _ = clock.pause()
+                clock.resume(at: 140)
+            }
+            for tick in 0...hz {
+                let dt = Double(tick) / Double(hz)
+                for copy in 0..<3 {
+                    let receipt = 140 + dt + Double(copy) * 0.00001
+                    #expect(clock.time(sensor: 140.5 + dt, received: receipt) == nil)
+                    #expect(clock.needsRestart == (dt >= 0.5))
+                    #expect(!clock.didRealign && !clock.mappedEpoch)
+                }
+            }
+        }
+    }
+
+    @Test func shortFutureSpikesCannotInterruptAnActiveRecording() throws {
+        var clock = SensorClock()
+        var live = LiveTracking(parameters: .defaults)
+        live.arm(at: 100)
+        for start in [100.0, 100.5, 101] {
+            let accepted = clock.time(sensor: start, received: start)
+            let time = try #require(accepted)
+            live.consume(.update(observation(time)), receivedAt: start)
+            for i in 1..<30 {
+                let receipt = start + Double(i) / 60
+                #expect(clock.time(sensor: receipt + 0.5, received: receipt) == nil)
+                #expect(!clock.needsRestart)
+            }
+        }
+        #expect(live.recordingActive && live.notice == nil)
+        live.stopRecording(at: 101.5)
+        #expect(live.recording?.frames.map(\.timeUs) == [0, 500_000, 1_000_000, 1_500_000])
+    }
+
+    @Test func borderlineFutureReportsAtFiveHertzNeedSustainedRejection() {
+        var clock = SensorClock()
+        #expect(clock.time(sensor: 100, received: 100) == 100)
+        for start in [101.0, 102, 103] {
+            for tick in 0..<4 {
+                let t = start + Double(tick) / 5
+                #expect(clock.time(sensor: t + 0.159, received: t) == nil)
+                #expect(!clock.needsRestart)
+            }
+            let fresh = start + 0.8
+            #expect(clock.time(sensor: fresh + 0.149, received: fresh) == fresh + 0.149)
+        }
+        for tick in 0...10 {
+            let t = 104 + Double(tick) / 5
+            #expect(clock.time(sensor: t + 0.151, received: t) == nil)
+            #expect(clock.needsRestart == (tick == 10))
+        }
+    }
+
+    @Test(arguments: [0.5, 0.8, 1.0])
+    func aLateFirstPoseWaitsForTrackingWithinTheOriginalDeadline(lag: Double) {
+        var live = LiveTracking(parameters: .defaults)
+        live.arm(at: 100)
+        live.consume(.update(observation(100)), receivedAt: 100 + lag)
+        #expect(live.armed && live.recorder == nil)
+        var expired = live
+        expired.endIfNeeded(at: 102)
+        #expect(!expired.recordingActive && expired.recording == nil)
+        #expect(expired.notice?.contains("too late") == true)
+        live.consume(.update(observation(101.1)), receivedAt: 101.12)
+        #expect(live.recorder?.start == 101.12 && live.notice == nil)
+    }
+
+    @Test func delayedReportsWarnOnceAndStayInTheRecording() throws {
+        var live = LiveTracking(parameters: .defaults)
+        live.arm(at: 100)
+        live.consume(.update(observation(100)), receivedAt: 100)
+        for i in 1...10 {
+            let stamp = 100 + Double(i) / 10
+            live.consume(.update(observation(stamp)), receivedAt: stamp + 0.8)
+            #expect(live.recordingActive)
+            if i == 7 {
+                #expect(live.notice != nil)
+                live.dismissNotice()
+            }
+            if i < 5 || i > 7 { #expect(live.notice == nil) }
+        }
+        live.consume(.update(observation(101.9)), receivedAt: 101.92)
+        #expect(live.notice == nil && live.recordingActive)
+        live.stopRecording(at: 102)
+        let take = try #require(live.recording)
+        #expect(take.frames.count == 13 && take.timing == .provider)
+        #expect(take.frames[1...10].allSatisfy { $0.deliveryOffsetUs == 800_000 })
+        let replay = PreparedReplay(take)
+        #expect(replay.sample(at: 1.8).state.trackingState == .lost)
+        #expect(replay.sample(at: 1.92).state.trackingState == .tracked)
+    }
+
+    @Test func explicitLossAndFreshDeliveryClearOnlyTheDelayWarning() {
+        var live = LiveTracking(parameters: .defaults)
+        for start in [100.0, 102] {
+            for i in 0...6 {
+                let t = start + Double(i) / 10
+                live.consume(.update(observation(t)), receivedAt: t + 0.8)
+            }
+            #expect(live.notice != nil)
+            live.consume(.update(observation(start + 1.5, detected: start == 102)), receivedAt: start + 1.5)
+            #expect(live.notice == nil)
+        }
+        live.stopRecording(at: 104, reason: "Previous take available")
+        live.consume(.removed(boxID, 104.1), receivedAt: 104.1)
+        #expect(live.notice == "Previous take available")
+    }
+
+    @Test func slowDeliveryAndUnavailableReportsDoNotTriggerDelayWarnings() {
+        var live = LiveTracking(parameters: .defaults)
+        live.arm(at: 100)
+        for tick in 0..<10 {
+            let t = 100 + Double(tick) / 5
+            live.consume(.update(observation(t)), receivedAt: t + 0.07)
+            #expect(live.recorder != nil && live.notice == nil)
+        }
+        for tick in 0..<10 {
+            let t = 102 + Double(tick) / 5
+            live.consume(.update(observation(t, detected: false)), receivedAt: t + 0.8)
+            #expect(live.recorder != nil && live.notice == nil)
+        }
+    }
+
     @Test(arguments: [5, 30, 60, 90, 120])
     func clockThatStoppedDuringPauseRequestsANewStreamWithoutRetiming(hz: Int) {
         for initial in [0.0, 100.01, 109.0] {

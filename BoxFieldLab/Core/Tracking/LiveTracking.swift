@@ -36,7 +36,7 @@ struct SensorClock: Sendable {
 
     // A different epoch can look like a queue of old updates. Detect a
     // sustained clock conflict, but never promote the suspect poses to "now".
-    private enum Transition { case restart, resumeRestart, realign, shared }
+    private enum Transition { case restart, resumeRestart, future, realign, shared }
     private struct Discontinuity {
         let transition: Transition
         let sensor: Double
@@ -47,6 +47,8 @@ struct SensorClock: Sendable {
     }
     private var suspect: Discontinuity?
     private static let epochDistance = 30.0
+    private static let futureLimit = 0.15
+    private static let futureJitter = 0.020
     var mappedEpoch: Bool { (offset ?? 0) != 0 }
 
     mutating func time(sensor: Double, received: Double) -> Double? {
@@ -82,11 +84,18 @@ struct SensorClock: Sendable {
             needsRestart = confirmed(.restart, sensor: sensor, received: received)
             return nil
         }
-        if mapped > received + 0.15 {
+        if mapped > received + Self.futureLimit {
+            // Sustained impossible timestamps on a shared clock leave the
+            // caller with no events at all. Give a transient skew time to
+            // settle, but never turn the rejected reports into a new epoch.
+            guard mappedEpoch else {
+                needsRestart = confirmed(.future, sensor: sensor, received: received)
+                return nil
+            }
             // A late first delivery can bias an inferred offset. Require the
             // same evidence of sustained progress as a full provider restart.
             // A burst of distinct updates must not retime a good segment.
-            guard mappedEpoch, sensor + candidate <= received + 0.15 else {
+            guard sensor + candidate <= received + Self.futureLimit else {
                 suspect = nil
                 return nil
             }
@@ -110,24 +119,35 @@ struct SensorClock: Sendable {
         // Evidence for one transition cannot confirm a different one.
         if suspect?.transition != transition { suspect = nil }
         if suspect?.latestSensor == sensor { return false }
-        // A background queue can drain in several short bursts. Counting two
-        // ticks from one burst as independent can make the interval between
-        // bursts look like sustained progress. During resume, count at most
-        // one delivery per 5 ms (a quarter of the minimum evidence span).
-        if transition == .resumeRestart, let run = suspect, received >= run.latestDelivery,
+        // A queue can drain in several short bursts. Count at most one
+        // delivery per 5 ms so two bursts cannot masquerade as three ticks.
+        if let run = suspect, received >= run.latestDelivery,
            received - run.latestDelivery < 0.005 { return false }
         if var run = suspect, sensor > run.latestSensor, received > run.latestDelivery {
             let span = received - run.received
             let error = abs((sensor - run.sensor) - span)
-            // A paused clock should resume with a roughly constant offset.
-            // Don't widen the 10 ms jitter allowance as a long queue drains.
-            let tolerance = transition == .resumeRestart ? 0.010 : max(0.010, 0.3 * span)
-            if span <= 1, error <= tolerance {
+            let tolerance: Double
+            var minimumSpan = 0.020
+            switch transition {
+            case .future:
+                // Near the 150 ms limit, several low-rate reports can fail
+                // from scheduling jitter alone. Require two full seconds of
+                // rejection unless both ends clear the jitter margin.
+                let lead = min(run.sensor - run.received, sensor - received)
+                minimumSpan = lead > Self.futureLimit + Self.futureJitter ? 0.5 : 2
+                tolerance = 2 * Self.futureJitter
+            case .resumeRestart:
+                // Don't widen the jitter allowance as a long queue drains.
+                tolerance = 0.010
+            default:
+                tolerance = max(0.010, 0.3 * span)
+            }
+            if span <= (transition == .future ? 3 : 1), error <= tolerance {
                 run.latestSensor = sensor
                 run.latestDelivery = received
                 run.count += 1
                 suspect = run
-                return run.count >= 3 && span >= 0.020 - 1e-9
+                return run.count >= 3 && span >= minimumSpan - 1e-9
             }
         }
         suspect = Discontinuity(transition: transition, sensor: sensor, received: received,
@@ -158,12 +178,19 @@ struct LiveTracking {
     private struct PendingRecording {
         let expectedID: UUID?
         let requestedAt: TimeInterval?
+        var sawLatePose = false
     }
     private var pending: PendingRecording?
     var armed: Bool { pending != nil }
     private(set) var recorder: TakeRecorder?
     private(set) var recording: SpatialTake?
-    private(set) var notice: String?
+    private var captureNotice: String?
+    private var delayed: (since: Double, latest: Double, dismissed: Bool)?
+    var notice: String? {
+        if let captureNotice { return captureNotice }
+        guard let delayed, !delayed.dismissed, delayed.latest - delayed.since >= 0.5 else { return nil }
+        return "Tracking reports are arriving after the pose expires. Wait for fresh tracking or restart tracking."
+    }
     private(set) var previewOrigin: SIMD3<Float>?
     var recordingActive: Bool { armed || recorder != nil }
 
@@ -175,26 +202,29 @@ struct LiveTracking {
     /// become the first frame of a recording a person just requested.
     mutating func arm(at now: TimeInterval? = nil) {
         guard !recordingActive else { return }
-        notice = nil
+        captureNotice = nil
         pending = PendingRecording(expectedID: filter.activeID, requestedAt: now)
     }
 
     mutating func stopRecording(at time: TimeInterval, reason: String? = nil) {
         pending = nil
         guard let recorder else {
-            notice = reason
+            captureNotice = reason
             return
         }
         defer { self.recorder = nil }
         do {
             recording = try recorder.finish(at: time)
-            notice = reason
+            captureNotice = reason
         } catch {
-            notice = error.localizedDescription
+            captureNotice = error.localizedDescription
         }
     }
 
-    mutating func dismissNotice() { notice = nil }
+    mutating func dismissNotice() {
+        captureNotice = nil
+        delayed?.dismissed = true
+    }
 
     func needsStop(at now: TimeInterval) -> Bool {
         if let recorder { return recorder.isFull || now >= recorder.deadline }
@@ -204,8 +234,10 @@ struct LiveTracking {
 
     mutating func endIfNeeded(at now: TimeInterval) {
         guard needsStop(at: now) else { return }
-        stopRecording(at: now, reason: armed ? "No usable pose arrived within two seconds." :
-                        "The recording reached its limit.")
+        let timeout = pending?.sawLatePose == true
+            ? "Tracking reports arrived too late to start recording. Wait for a fresh pose."
+            : "No usable pose arrived within two seconds."
+        stopRecording(at: now, reason: armed ? timeout : "The recording reached its limit.")
     }
 
     /// Leave recordings available for export after closing the immersive space.
@@ -219,6 +251,7 @@ struct LiveTracking {
         count = 0
         rejected = 0
         decision = .ignored
+        delayed = nil
         previewOrigin = nil
         firstDelivery = nil
         log.removeAll(keepingCapacity: true)
@@ -238,6 +271,18 @@ struct LiveTracking {
         }
         guard result != .ignored else { return }
         let delivery = receivedAt ?? time
+        // A delayed but coherent queue is still useful to replay. Warn once
+        // per sustained episode, without changing time or stopping capture.
+        if case let .update(input) = event, input.isCurrentlyDetected,
+           delivery > time + filter.parameters.temporaryLossDuration {
+            if let lag = delayed, (0...0.5).contains(delivery - lag.latest) {
+                delayed?.latest = delivery
+            } else {
+                delayed = (delivery, delivery, false)
+            }
+        } else {
+            delayed = nil
+        }
         if firstDelivery == nil { firstDelivery = delivery }
         if result == .outlier || result == .yawRejected { rejected += 1 }
         if result != decision, result != .corrected {
@@ -267,6 +312,13 @@ struct LiveTracking {
                     }
                     guard input.isCurrentlyDetected, min(time, delivery) >= (pending.requestedAt ?? -.infinity),
                           result != .outlier, result != .yawRejected, let seed = filter.recordingSeed else { return }
+                    // As at the Record button, require a tracked pose when
+                    // the first frame actually arrives. A slightly future
+                    // provider timestamp has zero age at presentation.
+                    guard filter.sample(at: max(delivery, seed.timestamp)).trackingState == .tracked else {
+                        self.pending?.sawLatePose = true
+                        return
+                    }
                     recorder = try TakeRecorder(first: seed, parameters: filter.parameters,
                                                 receivedAt: receivedAt, mappedClock: mappedClock)
                     self.pending = nil
@@ -284,7 +336,7 @@ struct LiveTracking {
             }
         } catch {
             stopRecording(at: delivery, reason: error.localizedDescription)
-            notice = error.localizedDescription
+            captureNotice = error.localizedDescription
         }
     }
 
@@ -302,8 +354,7 @@ struct LiveTracking {
             state = .init(kind: pose.kind, timestamp: pose.timestamp,
                           rawWorldTransform: shifted(pose.rawWorldTransform),
                           displayWorldTransform: shifted(pose.displayWorldTransform),
-                          rawBoundingBoxCenter: pose.rawBoundingBoxCenter,
-                          rawBoundingBoxExtent: pose.rawBoundingBoxExtent,
+                          rawBounds: pose.rawBounds, referenceBounds: pose.referenceBounds,
                           trackingState: pose.trackingState,
                           rawTimestamp: pose.rawTimestamp, lastSeenTimestamp: pose.lastSeenTimestamp)
         } else { state = pose }
