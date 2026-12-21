@@ -105,7 +105,8 @@ struct ImmersiveTrackingView: View {
             SpatialTapGesture()
                 .targetedToEntity(renderer.section)
                 .onEnded { value in
-                    guard Self.canEditSection(studio, owner: owner) else { return }
+                    guard probeOwner == studio.probeOwner, value.entity === renderer.section,
+                          Self.canEditSection(studio, owner: owner) else { return }
                     // Convert once to the section's unit space, including parent scale and rotation.
                     let p = value.convert(value.location3D, from: .local, to: renderer.section)
                     guard abs(p.z) <= 0.025 else { return }

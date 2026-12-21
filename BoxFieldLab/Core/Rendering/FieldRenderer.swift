@@ -12,7 +12,8 @@ private typealias FieldColor = UIColor
 @MainActor
 final class FieldRenderer {
     let rootEntity = Entity()
-    let section = Entity()
+    private(set) var section = Entity()
+    private var hasOfferedProbeActions = false
     let occlusion = ReferenceOcclusion()
     private(set) var presentation: UUID?
     private(set) var fieldVisualSourceName = "Particle trace not loaded"
@@ -457,11 +458,30 @@ final class FieldRenderer {
         }
     }
 
+    /// A queued accessibility event identifies its entity, even when the
+    /// replacement object presents the very same actions and pin values.
+    /// Keep the scene and its mesh resources, but retire those input targets.
+    func retireProbeTargets() {
+        guard hasOfferedProbeActions else { return }
+        hasOfferedProbeActions = false
+        describeInspection(nil)
+        func replace<T: Entity>(_ target: T) -> T {
+            target.isEnabled = false
+            let replacement = target.clone(recursive: true)
+            target.removeFromParent()
+            normalizedField.addChild(replacement)
+            return replacement
+        }
+        section = replace(section)
+        probes = probes.map(replace)
+    }
+
     private func describeInspection(_ next: Inspection?) {
         guard inspection != next else { return }
         let prior = inspection
         inspection = next
         if let next, next.mode == .editing {
+            hasOfferedProbeActions = true
             section.components.set(next.section)
         } else if prior?.mode == .editing {
             section.components.remove(AccessibilityComponent.self)

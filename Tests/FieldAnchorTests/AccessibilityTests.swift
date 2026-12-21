@@ -5,6 +5,86 @@ import Testing
 @testable import FieldAnchor
 
 extension RealityKitTests {
+    @Test func queuedProbeActionsStayWithTheirDisplayedObject() throws {
+        let owner = UUID()
+        let renderer = FieldRenderer()
+        renderer.mount(owner)
+        defer { renderer.unmount() }
+        let studio = AppModel()
+        studio.select(.steadyOrbit, autoplay: false)
+        studio.toggleSection()
+        let root = renderer.rootEntity
+        func draw() {
+            renderer.update(state: studio.frame.state, debugOptions: DebugOptions(), options: studio.options,
+                            isSynthetic: true, lossDuration: 0.75, analytic: true, now: studio.frame.time)
+        }
+        func edit(_ input: FieldRenderer.ProbeInput, _ entity: Entity) -> FieldRenderer.ProbeEdit? {
+            renderer.probeEdit(input, on: entity, owner: owner, options: studio.options)
+        }
+
+        let unused = renderer.section
+        renderer.retireProbeTargets()
+        #expect(renderer.section === unused)
+
+        // Same scene, same pose and same model data. Only the reference changed.
+        draw()
+        let empty = renderer.section
+        let examples = try #require(empty.components[AccessibilityComponent.self]?.customActions.first)
+        #expect(edit(.custom(examples), empty) == .examples)
+        renderer.reset(keepingReferenceGeometry: true)
+        renderer.retireProbeTargets()
+        draw()
+        #expect(edit(.custom(examples), empty) == nil)
+        #expect(edit(.custom(examples), renderer.section) == .examples)
+
+        studio.placeExampleProbes()
+        draw()
+        let previous = renderer.section
+        let clear = try #require(previous.components[AccessibilityComponent.self]?.customActions.first)
+        let a = try #require(root.findEntity(named: "Probe A"))
+        let b = try #require(root.findEntity(named: "Probe B"))
+        #expect(edit(.custom(clear), previous) == .clear)
+        #expect(edit(.increment, a) != nil)
+        #expect(edit(.decrement, b) != nil)
+        // A scene update can also run between acquisition and the next
+        // display tick. Exercise retirement without a second reset.
+        renderer.retireProbeTargets()
+        let replacement = renderer.section
+        renderer.retireProbeTargets()
+        #expect(renderer.section === replacement)
+        draw()
+        #expect(edit(.custom(clear), previous) == nil)
+        #expect(edit(.increment, a) == nil)
+        #expect(edit(.decrement, b) == nil)
+        for retired in [empty, previous, a, b] {
+            #expect(retired.parent == nil)
+            #expect(retired.components[AccessibilityComponent.self] == nil)
+        }
+
+        let current = renderer.section
+        let newA = try #require(root.findEntity(named: "Probe A"))
+        let newB = try #require(root.findEntity(named: "Probe B"))
+        #expect(current.components[CollisionComponent.self] != nil)
+        #expect(current.components[InputTargetComponent.self] != nil)
+        #expect(!current.children.isEmpty)
+        #expect(edit(.custom(clear), current) == .clear)
+        #expect(edit(.increment, newA) != nil)
+        #expect(edit(.decrement, newB) != nil)
+        for pin in [newA, newB] {
+            #expect(pin.components[BillboardComponent.self] != nil)
+            #expect(pin.children.count == 1)
+        }
+        // Ordinary edits, redraws and timeline resets must preserve focus.
+        studio.clearProbes()
+        draw()
+        renderer.reset()
+        studio.placeExampleProbes()
+        draw()
+        #expect(renderer.section === current)
+        #expect(root.findEntity(named: "Probe A") === newA)
+        #expect(root.findEntity(named: "Probe B") === newB)
+    }
+
     @Test func accessibleSectionAndProbeActionsUseThePresentedPairOnly() throws {
         let owner = UUID()
         let renderer = FieldRenderer()

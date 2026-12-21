@@ -882,12 +882,20 @@ final class AppModel {
         }
     }
 
+    private func replaceProbeOwner() {
+        #if os(visionOS)
+        // Change RealityKit targets before SwiftUI binds the new tap gesture.
+        renderer.retireProbeTargets()
+        #endif
+        probeOwner = UUID()
+    }
+
     private func clearLive(interruption: String? = nil) {
         diagnostics = LiveDiagnostics()
         metrics = .init()
         live.clearSource(at: CACurrentMediaTime(), parameters: parameters, interruption: interruption)
         displayedAnchor = nil
-        probeOwner = UUID()
+        replaceProbeOwner()
         needsLiveFit = false
         fittedLiveCamera = nil
         if isHardware { display?.paused = true }
@@ -932,7 +940,7 @@ final class AppModel {
             if !force && idle && live.count == frame.index && now - frame.time < 0.1 { return }
             frame = live.sample(at: now, relative: isHardware)
             if displayedAnchor == nil, let id = live.filter.activeID {
-                probeOwner = UUID()
+                replaceProbeOwner()
                 displayedAnchor = id
             }
             fitLivePreviewIfNeeded()
