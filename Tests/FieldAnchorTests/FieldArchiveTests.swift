@@ -380,5 +380,35 @@ struct FieldArchiveTests {
         task.cancel()
         await #expect(throws: CancellationError.self) { try await task.value }
     }
+
+    @Test func aCompressorLaunchErrorAndANonzeroExitBothFail() async throws {
+        let missing = Process()
+        missing.executableURL = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        await #expect(throws: (any Error).self) { try await FieldArchive.runCompressor(missing) }
+        #expect(!missing.isRunning)
+
+        let failed = Process()
+        failed.executableURL = URL(fileURLWithPath: "/usr/bin/false")
+        await #expect(throws: CocoaError.self) { try await FieldArchive.runCompressor(failed) }
+        try #require(!failed.isRunning && failed.processIdentifier > 0)
+        #expect(failed.terminationReason == .exit && failed.terminationStatus != 0)
+    }
+
+    @Test func cancellationBetweenPreflightAndLaunchTerminatesTheChild() async throws {
+        // A bounded stand-in makes missed cancellation observable by exit reason,
+        // without racing zip, polling a PID or imposing a wall-clock threshold.
+        let child = Process()
+        child.executableURL = URL(fileURLWithPath: "/bin/sleep")
+        child.arguments = ["3"]
+        let task = Task {
+            try await FieldArchive.runCompressor(child) {
+                withUnsafeCurrentTask { $0?.cancel() }
+            }
+        }
+        await #expect(throws: CancellationError.self) { try await task.value }
+        try #require(!child.isRunning && child.processIdentifier > 0)
+        #expect(child.terminationReason == .uncaughtSignal)
+        #expect(child.terminationStatus == SIGTERM)
+    }
 }
 #endif

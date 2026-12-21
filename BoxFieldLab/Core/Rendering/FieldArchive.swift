@@ -1,6 +1,7 @@
 #if os(macOS)
 import CryptoKit
 import Foundation
+import Synchronization
 import simd
 
 /// Offline exchange. The viewer can inspect the baked GLBs and scalar bricks
@@ -131,16 +132,31 @@ enum FieldArchive {
         zip.currentDirectoryURL = folder
         zip.environment = ["TZ": "UTC", "PATH": "/usr/bin:/bin"]
         zip.arguments = ["-q", "-X", "-T", "FieldAnchor.zip"] + paths
+        try await runCompressor(zip)
+    }
+
+    static func runCompressor(_ zip: Process, beforeLaunch: () -> Void = {}) async throws {
+        // Successful launch and task cancellation each arrive at most once.
+        // Whichever arrives second can safely signal the child, even if it has
+        // already exited. Only the exit handler can finish a successful launch.
+        let firstEvent = Atomic(false)
+        @Sendable func launchedOrCancelled() {
+            if firstEvent.exchange(true, ordering: .acquiringAndReleasing) { zip.terminate() }
+        }
         try await withTaskCancellationHandler {
             try Task.checkCancellation()
             let status: Int32 = try await withCheckedThrowingContinuation { completion in
                 zip.terminationHandler = { completed in completion.resume(returning: completed.terminationStatus) }
-                do { try zip.run() } catch { completion.resume(throwing: error) }
+                beforeLaunch()
+                do {
+                    try zip.run()
+                    launchedOrCancelled()
+                } catch { completion.resume(throwing: error) }
             }
             try Task.checkCancellation()
             guard status == 0 else { throw CocoaError(.fileWriteUnknown) }
         } onCancel: {
-            if zip.isRunning { zip.terminate() }
+            launchedOrCancelled()
         }
     }
 
