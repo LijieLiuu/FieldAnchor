@@ -12,7 +12,8 @@ struct StereoTimingView: View {
     @Binding var dialMode: DialMode
     @State private var alternate: CGImage?
     @State private var loaded: Int?
-    @State private var failed = false
+    @State private var failure: Error?
+    @State private var alternateAttempt = 0
 
     @State private var readings: [StereoDialClock.Reading?] = []
 
@@ -31,8 +32,10 @@ struct StereoTimingView: View {
 
     var body: some View {
         let cadence = StereoCadence(times: clip.timestamps)
-        let pts = clip.timestamps[index]
+        let selected = index
+        let pts = clip.timestamps[selected]
         let assumed = StereoCadence.assumedIndex(at: pts, count: clip.timestamps.count)
+        let read = assumed.map { StereoReadRequest(index: $0, needsPair: false, attempt: alternateAttempt) }
         let shift = cadence.offsetMilliseconds[index]
         let peak = cadence.offsetMilliseconds[cadence.peakIndex]
         VStack(alignment: .leading, spacing: 10) {
@@ -75,6 +78,7 @@ struct StereoTimingView: View {
             }
         }
         .task(id: inspecting && (assumed == index || loaded == assumed)) {
+            guard !Task.isCancelled, selected == index else { return }
             readings = []
             guard inspecting, let assumed, assumed == index || loaded == assumed else { return }
             let second = assumed == index ? original : alternate
@@ -88,25 +92,28 @@ struct StereoTimingView: View {
                     return [a, b]
                 }
                 try Task.checkCancellation()
+                guard selected == index, inspecting else { return }
                 readings = pair
             } catch {
-                if !Task.isCancelled { readings = [nil, nil] }
+                if !Task.isCancelled, selected == index, inspecting { readings = [nil, nil] }
             }
         }
-        .task(id: assumed) {
+        .task(id: read) {
+            guard !Task.isCancelled, selected == index, let read, read.attempt == alternateAttempt,
+                  read.index != selected else { return }
             alternate = nil
             loaded = nil
-            failed = false
-            guard let assumed, assumed != index else { return }
+            failure = nil
             do {
                 guard #available(macOS 26, visionOS 26, *) else { throw ExternalStereoMovie.Problem.decoder }
-                let result = try await gate.run { try await clip.timingImage(assumed) }
+                let result = try await gate.run { try await clip.timingImage(read.index) }
                 try Task.checkCancellation()
+                guard selected == index, read.attempt == alternateAttempt else { return }
                 alternate = result
-                loaded = assumed
+                loaded = read.index
             } catch {
-                guard !Task.isCancelled else { return }
-                failed = true
+                guard !Task.isCancelled, selected == index, read.attempt == alternateAttempt else { return }
+                failure = error
             }
         }
     }
@@ -133,8 +140,12 @@ struct StereoTimingView: View {
                             }
                         }
                 } else if sample == nil { Text("Out of range") }
-                else if failed { Text("Picture unavailable") }
-                else { ProgressView() }
+                else if let failure {
+                    StereoReadIssue(error: failure, retryLabel: "Retry 30 frames per second comparison") {
+                        alternateAttempt += 1
+                    }
+                    .padding(.horizontal, 10)
+                } else { ProgressView() }
             }
             .frame(width: 312, height: 167)
             .clipShape(RoundedRectangle(cornerRadius: 12))
@@ -144,7 +155,7 @@ struct StereoTimingView: View {
             } else { Text("No such pair").font(StudioTheme.mono) }
         }
         .font(StudioTheme.small)
-        .accessibilityElement(children: .combine)
+        .accessibilityElement(children: !primary && failure != nil ? .contain : .combine)
     }
 
     private func chart(_ cadence: StereoCadence) -> some View {
@@ -225,7 +236,7 @@ private extension StereoTimingView {
             Text(dialHint(ambiguous: ambiguous, answers: values))
                 .font(StudioTheme.small).foregroundStyle(StudioTheme.muted)
                 .fixedSize(horizontal: false, vertical: true)
-        } else if failed || assumed == nil {
+        } else if failure != nil || assumed == nil {
             Text("Two decoded pictures are needed for this comparison.").foregroundStyle(StudioTheme.amber)
         } else { ProgressView("Locating both white pins…") }
     }

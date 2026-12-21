@@ -18,9 +18,39 @@ enum StereoSource {
 struct StereoReadRequest: Sendable, Equatable {
     let index: Int
     let needsPair: Bool
+    var attempt = 0
 
     func canReuse(index loaded: Int?, hasPair: Bool, hasPicture: Bool) -> Bool {
         loaded == index && (hasPair || (!needsPair && hasPicture))
+    }
+}
+
+/// A transient reader or Files error can recover on the original grant.
+/// Never use a retry to reclassify a file or bypass a changed-file warning.
+struct StereoReadIssue: View {
+    let error: Error
+    let retryLabel: String
+    let retry: () -> Void
+
+    static func canRetry(_ error: Error) -> Bool {
+        if let issue = error as? ExternalStereoMovie.Problem {
+            return issue == .frame || issue == .baseFrame
+        }
+        return !(error is MovieProblem)
+    }
+
+    var body: some View {
+        VStack(spacing: 10) {
+            Text(error.localizedDescription)
+                .font(StudioTheme.small).foregroundStyle(StudioTheme.amber)
+                .multilineTextAlignment(.center).lineLimit(3)
+            if Self.canRetry(error) {
+                Button(action: retry) { Label("Retry", systemImage: "arrow.clockwise") }
+                    .buttonStyle(StudioButton(compact: true))
+                    .accessibilityLabel(Text(retryLabel))
+                    .accessibilityHint("Read this picture again without moving the playhead.")
+            }
+        }
     }
 }
 
@@ -48,7 +78,8 @@ struct StereoView: View {
     @State private var explainProfile = false
     @State private var timingImage: CGImage?
     @State private var dialMode = StereoTimingView.DialMode.chart
-    @State private var error: String?
+    @State private var failure: (request: StereoReadRequest, error: Error)?
+    @State private var readAttempt = 0
     @State private var mode = Mode.matches
     @State private var selected = 0
     @State private var index = 0
@@ -68,7 +99,7 @@ struct StereoView: View {
     private var request: StereoReadRequest? {
         guard let external else { return .init(index: index, needsPair: true) }
         guard preview == nil, !dragging, phase != .background else { return nil }
-        return .init(index: index, needsPair: external.stereoEnabled && mode != .timing)
+        return .init(index: index, needsPair: external.stereoEnabled && mode != .timing, attempt: readAttempt)
     }
     #if os(visionOS)
     @State private var status = "Preparing presentation"
@@ -214,8 +245,14 @@ struct StereoView: View {
             } else {
                 Spacer()
                 Group {
-                    if let error, resultIndex == index {
-                        Text(error).foregroundStyle(StudioTheme.amber)
+                    if let failure, failure.request == request {
+                        if external != nil {
+                            StereoReadIssue(error: failure.error, retryLabel: "Retry selected video frame") {
+                                readAttempt += 1
+                            }
+                        } else {
+                            Text(failure.error.localizedDescription).foregroundStyle(StudioTheme.amber)
+                        }
                     } else if dragging {
                         Text("Release to inspect this pair.").foregroundStyle(StudioTheme.muted)
                     } else {
@@ -272,13 +309,14 @@ struct StereoView: View {
                 mode = .timing
             }
         }
-        .task(id: request) {
-            guard let request, !request.canReuse(index: resultIndex, hasPair: stereo != nil,
-                                                 hasPicture: timingImage != nil) else { return }
+        .task(id: request) { [request] in
+            guard !Task.isCancelled, let request, self.request == request,
+                  !request.canReuse(index: resultIndex, hasPair: stereo != nil, hasPicture: timingImage != nil)
+            else { return }
             stereo = nil
             loadedStill = nil
             timingImage = nil
-            error = nil
+            failure = nil
             do {
                 var candidate: StereoStill?
                 let pair: StereoInspection
@@ -327,7 +365,7 @@ struct StereoView: View {
             } catch {
                 guard !Task.isCancelled, self.request == request else { return }
                 resultIndex = request.index
-                self.error = error.localizedDescription
+                failure = (request, error)
             }
         }
     }

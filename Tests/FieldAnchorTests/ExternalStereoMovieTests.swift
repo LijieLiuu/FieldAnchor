@@ -210,6 +210,40 @@ struct ExternalStereoMovieTests {
 
     @available(macOS 26, *)
     @Test(.enabled(if: supported, "Requires stereo MV-HEVC encoding and decoding"))
+    @MainActor func retryPreservesSelectionAndRefusesAnIdenticalReplacement() async throws {
+        let files = FileManager.default
+        let url = files.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".mov")
+        let offline = url.appendingPathExtension("offline")
+        defer { try? files.removeItem(at: url); try? files.removeItem(at: offline) }
+        try await Self.writeFixture(to: url)
+        let file = ScopedFile(url)
+        let movie = try await ExternalStereoMovie.open(file)
+        let request = StereoReadRequest(index: 3, needsPair: false)
+        let before = try await movie.timingImage(request.index)
+        let pixels = try #require(before.dataProvider?.data as Data?)
+
+        try files.moveItem(at: url, to: offline)
+        do {
+            _ = try await movie.timingImage(request.index)
+            Issue.record("Unavailable file served a cached frame")
+        } catch { #expect(StereoReadIssue.canRetry(error)) }
+
+        try files.moveItem(at: offline, to: url)
+        var retry = request
+        retry.attempt += 1
+        #expect(retry != request)
+        #expect(try await movie.validatedFile() === file)
+        let restored = try await movie.timingImage(retry.index)
+        #expect((restored.dataProvider?.data as Data?) == pixels)
+
+        try files.moveItem(at: url, to: offline)
+        try files.copyItem(at: offline, to: url)
+        await #expect(throws: ExternalStereoMovie.Problem.changed) { try await movie.timingImage(retry.index) }
+        #expect(!StereoReadIssue.canRetry(ExternalStereoMovie.Problem.changed))
+    }
+
+    @available(macOS 26, *)
+    @Test(.enabled(if: supported, "Requires stereo MV-HEVC encoding and decoding"))
     func randomAccessUsesNativePTSAndDoesNotInferDepth() async throws {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".mov")
         defer { try? FileManager.default.removeItem(at: url) }
