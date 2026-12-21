@@ -17,6 +17,7 @@ enum MovieProblem: String, LocalizedError {
     case stalled = "The video encoder stopped accepting frames. Wait for other exports to finish and try again."
     case writer = "The movie encoder could not finish the requested format."
     case pixels = "The video frame could not be drawn."
+    case color = "The encoder did not preserve the movie’s BT.709 color tags."
     case unsupported = "Choose a local FieldAnchor QuickTime movie with its embedded pose take."
     case duration = "The video timeline and embedded pose take do not match."
     case calibration = "The stereo camera metadata does not match FieldAnchor. Open the original movie or the pose take."
@@ -105,7 +106,8 @@ struct TakeMovie: Sendable {
 
     // A second reader may be created long after an import. Apply the same
     // profile checks to the specific AVURLAsset it will use.
-    static func inspect(asset: AVURLAsset, expectedAdjustment: Int32? = nil) async throws -> (take: SpatialTake, format: Format) {
+    static func inspect(asset: AVURLAsset, expectedAdjustment: Int32? = nil,
+                        requireBT709: Bool = false) async throws -> (take: SpatialTake, format: Format) {
         try Task.checkCancellation()
         let url = asset.url
         guard url.isLocalStudioFile, url.pathExtension.lowercased() == "mov",
@@ -139,6 +141,15 @@ struct TakeMovie: Sendable {
               (320...1920).contains(video.dimensions.width),
               Int64(video.dimensions.width) * 9 == Int64(video.dimensions.height) * 16,
               try await asset.load(.isPlayable) else { throw MovieProblem.unsupported }
+        // Require the current encoder contract on readback only. Earlier
+        // exports with different color declarations remain inspectable.
+        if requireBT709 {
+            guard let info = CMFormatDescriptionGetExtensions(video) as? [String: Any],
+                  info[kCMFormatDescriptionExtension_ColorPrimaries as String] as? String == AVVideoColorPrimaries_ITU_R_709_2,
+                  info[kCMFormatDescriptionExtension_TransferFunction as String] as? String == AVVideoTransferFunction_ITU_R_709_2,
+                  info[kCMFormatDescriptionExtension_YCbCrMatrix as String] as? String == AVVideoYCbCrMatrix_ITU_R_709_2
+            else { throw MovieProblem.color }
+        }
         // The projection uses the whole encoded raster with square pixels.
         // A crop and a stretch can cancel out in the final presentation size.
         let raster = CGSize(width: Int(video.dimensions.width), height: Int(video.dimensions.height))
@@ -312,7 +323,8 @@ struct TakeMovie: Sendable {
         await writer.finishWriting()
         guard writer.status == .completed else { throw writer.error ?? MovieProblem.writer }
         try Task.checkCancellation()
-        let checked = try await Self.inspect(url, expectedAdjustment: camera.disparityAdjustment)
+        let checked = try await Self.inspect(asset: Self.asset(url), expectedAdjustment: camera.disparityAdjustment,
+                                             requireBT709: true)
         try Task.checkCancellation()
         guard checked.take == take, checked.format == format else { throw MovieProblem.unsupported }
         completed = true

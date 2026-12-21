@@ -22,35 +22,43 @@ struct TurnModelFormatTests {
         return Data(json.filter { !$0.isWhitespace }.utf8)
     }
 
-    @Test(arguments: [false, true])
-    func optInAndBackPreservesLegacyBytes(dual: Bool) throws {
+    private func version(for model: TurnModel) -> Int {
+        switch model {
+        case .sustained: 3
+        case .adaptive: 4
+        }
+    }
+
+    @Test(arguments: [false, true], [TurnModel.sustained, .adaptive])
+    func optInAndBackPreservesLegacyBytes(dual: Bool, model: TurnModel) throws {
         let bytes = legacyJSON(dual: dual)
         let original = try SpatialTake.decode(bytes)
         #expect(try original.encode() == bytes)
         var settings = original.parameters
-        settings.turnModel = .sustained
+        settings.turnModel = model
         let updated = try original.withParameters(settings)
-        #expect(updated.version == 3)
+        #expect(updated.version == version(for: model))
         #expect(updated.timing == original.timing && updated.frames == original.frames)
         let reopened = try SpatialTake.decode(updated.encode())
         #expect(reopened == updated)
         #expect(try reopened.withParameters(original.parameters).encode() == bytes)
     }
 
-    @Test(arguments: [false, true])
-    func inconsistentVersionModelAndClocksAreRejected(dual: Bool) throws {
+    @Test(arguments: [false, true], [TurnModel.sustained, .adaptive])
+    func inconsistentVersionModelAndClocksAreRejected(dual: Bool, model: TurnModel) throws {
         let bytes = legacyJSON(dual: dual)
         let original = try SpatialTake.decode(bytes)
         var settings = original.parameters
-        settings.turnModel = .sustained
+        settings.turnModel = model
         let text = String(decoding: try original.withParameters(settings).encode(), as: UTF8.self)
-        for version in [1, 2, 4] {
-            let wrong = text.replacingOccurrences(of: #""version":3"#, with: #""version":\#(version)"#)
+        let expected = version(for: model)
+        for version in 1...4 where version != expected {
+            let wrong = text.replacingOccurrences(of: #""version":\#(expected)"#, with: #""version":\#(version)"#)
             #expect(throws: SpatialTake.Problem.version) { try SpatialTake.decode(Data(wrong.utf8)) }
         }
-        let absent = text.replacingOccurrences(of: #""turnModel":"sustained","#, with: "")
+        let absent = text.replacingOccurrences(of: #""turnModel":"\#(model.rawValue)","#, with: "")
         #expect(throws: SpatialTake.Problem.version) { try SpatialTake.decode(Data(absent.utf8)) }
-        let unknown = text.replacingOccurrences(of: "sustained", with: "unknown")
+        let unknown = text.replacingOccurrences(of: model.rawValue, with: "unknown")
         #expect(throws: DecodingError.self) { try SpatialTake.decode(Data(unknown.utf8)) }
         let clock = #""timing":"provider","#
         let inconsistent = dual ? text.replacingOccurrences(of: clock, with: "") :
@@ -59,22 +67,23 @@ struct TurnModelFormatTests {
     }
 
     @available(macOS 26, *)
-    @Test func standardMovie() async throws {
-        try await roundTrip(.standard, dual: false)
+    @Test(arguments: [TurnModel.sustained, .adaptive])
+    func standardMovie(model: TurnModel) async throws {
+        try await roundTrip(.standard, dual: false, model: model)
     }
 
     @available(macOS 26, *)
     @Test(.enabled(if: VTIsStereoMVHEVCEncodeSupported() && VTIsStereoMVHEVCDecodeSupported(),
-                   "Requires a stereo MV-HEVC encoder and decoder"))
-    func spatialMovie() async throws {
-        try await roundTrip(.spatial, dual: true)
+                   "Requires a stereo MV-HEVC encoder and decoder"), arguments: [TurnModel.sustained, .adaptive])
+    func spatialMovie(model: TurnModel) async throws {
+        try await roundTrip(.spatial, dual: true, model: model)
     }
 
     @available(macOS 26, *)
-    private func roundTrip(_ format: TakeMovie.Format, dual: Bool) async throws {
+    private func roundTrip(_ format: TakeMovie.Format, dual: Bool, model: TurnModel) async throws {
         let original = try SpatialTake.decode(legacyJSON(dual: dual))
         var settings = original.parameters
-        settings.turnModel = .sustained
+        settings.turnModel = model
         let tuned = PreparedReplay(retuning: PreparedReplay(original), parameters: settings)
         let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".mov")
         let other = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".mov")
@@ -89,7 +98,7 @@ struct TurnModelFormatTests {
 
         // Replace just the QuickTime key with a same-length legacy key.
         var bytes = try Data(contentsOf: url)
-        let span = try #require(bytes.range(of: Data("com.fieldanchor.spatial-take.v3".utf8)))
+        let span = try #require(bytes.range(of: Data("com.fieldanchor.spatial-take.v\(version(for: model))".utf8)))
         let legacyKey = Data("com.fieldanchor.spatial-take.v\(original.version)".utf8)
         bytes.replaceSubrange(span, with: legacyKey)
         try bytes.write(to: other)
