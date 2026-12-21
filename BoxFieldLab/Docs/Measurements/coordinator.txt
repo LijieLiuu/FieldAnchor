@@ -1,0 +1,33 @@
+Simulated single-provider streams and host times. No headset or ARKit runtime.
+swift-driver version: 1.168.6 Apple Swift version 6.4.4 (swiftlang-6.4.4.3.6 clang-2100.5.3.3)
+Target: arm64-apple-macosx26.0
+baseline 86454d45fbdd LiveTracking=93280fc55064b346 TrackingCoordinator=51d23d60505ab0ec
+shortPause duplicateRoutes=1 staleOwner=true replacement=false
+end=events stopped=false interrupts=0 recording=true routes=3
+end=anchors stopped=true interrupts=1 recording=false routes=2
+end=both stopped=true interrupts=1 recording=false routes=2
+mappedPause sessions=2 routes=2 repeatedConflictStopped=true
+callbackRestart=recover staleRoutes=0 acquiredFresh=true
+callbackRestart=realign staleRoutes=1 acquiredFresh=false
+PASS emptyPause replacement[authorization,run,queued] denial revocation providerStop sameOwnerRealign
+PASS 25 identical process traces matched baseline expectations
+intermediate 21fb0be16479 LiveTracking=ff9ccf5245151a90 TrackingCoordinator=1c6cbc2ddd9a93e9
+shortPause duplicateRoutes=0 staleOwner=false replacement=true
+end=events stopped=true interrupts=1 recording=false routes=2
+end=anchors stopped=true interrupts=1 recording=false routes=2
+end=both stopped=true interrupts=1 recording=false routes=2
+mappedPause sessions=2 routes=2 repeatedConflictStopped=true
+callbackRestart=recover staleRoutes=0 acquiredFresh=true
+callbackRestart=realign staleRoutes=1 acquiredFresh=false
+PASS emptyPause replacement[authorization,run,queued] denial revocation providerStop sameOwnerRealign
+PASS 25 identical process traces matched intermediate expectations
+candidate working-tree LiveTracking=ff9ccf5245151a90 TrackingCoordinator=750bab4c063eb91a
+shortPause duplicateRoutes=0 staleOwner=false replacement=true
+end=events stopped=true interrupts=1 recording=false routes=2
+end=anchors stopped=true interrupts=1 recording=false routes=2
+end=both stopped=true interrupts=1 recording=false routes=2
+mappedPause sessions=2 routes=2 repeatedConflictStopped=true
+callbackRestart=recover staleRoutes=0 acquiredFresh=true
+callbackRestart=realign staleRoutes=0 acquiredFresh=true
+PASS emptyPause replacement[authorization,run,queued] denial revocation providerStop sameOwnerRealign
+PASS 25 identical process traces matched candidate expectations

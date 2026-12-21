@@ -30,6 +30,27 @@ The [probe](../../Tools/ClockRecovery.swift) crosses four host origins with 33 l
 
 The [coordinator](../Core/Tracking/TrackingCoordinator.swift) also stops an active session if its [session event stream](https://developer.apple.com/documentation/arkit/arkitsession) ends unexpectedly. Permission and running-state updates would otherwise be unavailable. Session identity and cancellation checks keep an old stream's termination from stopping a replacement.
 
+## Reproduce session replacement without a headset
+
+The [coordinator](../Core/Tracking/TrackingCoordinator.swift) can lose ownership in a synchronous callback as well as across an `await`. When a report realigns the clock the coordinator interrupts its client. The client can immediately stop tracking and start a different session. Looking up the current receiver after that call could give the old report to the new session. The coordinator rechecks the session after the callback. The shipping app clears its live state in that callback. A client that also replaces the session is a deliberate test of the contract.
+
+On macOS with Xcode run the [scripted checks](../../Tools/Coordinator/verify.py) from the checkout root. The first command also works in a source archive. The comparison needs local Git history for both earlier revisions.
+
+```sh
+python3 -B Tools/Coordinator/verify.py
+python3 -B Tools/Coordinator/verify.py --compare --repeat 25
+```
+
+| Scripted event | [Initial](https://github.com/LijieLiuu/FieldAnchor/tree/86454d45fbdd9e310930345c403fa026b2114bd5) | [After resume and stream fixes](https://github.com/LijieLiuu/FieldAnchor/tree/21fb0be16479e70998e0d74b54cc7b689d8cd10d) | [After callback guard](https://github.com/LijieLiuu/FieldAnchor/tree/e42520fba79fb9b898beefaaef0be3d8b44bdca1) |
+|---|---|---|---|
+| Pre-pause timestamp repeats | Old anchor acquired | Fresh anchor acquired | Fresh anchor acquired |
+| Session events finish while recording | Still recording | One interruption, take retained | One interruption, take retained |
+| Replace the session inside clock realignment | Old pose reaches new owner | Old pose reaches new owner | Only the new pose arrives |
+
+The [15 scenarios](../../Tools/Coordinator/Scenarios.swift) include a delayed authorization or run completion, two queued updates during replacement, denial, revocation, both sequences finishing and one automatic restart. Each of 25 fresh processes per revision had to meet that revision's expectations and yield the same [trace](Measurements/coordinator.txt). Earlier revisions pass this check **by reproducing the defects**.
+
+The test compiles the tracking, recording and replay code. In a temporary copy of the coordinator it replaces the ARKit and QuartzCore imports with [stand-ins](../../Tools/Coordinator/SimulatedAR.swift) and appends a read-only way to wait for the tasks. A manually controlled single provider supplies fixed geometry and relative times. Sequencing tests cover the chosen actor orderings. Authorization prompts, timestamp behavior, sensor precision and actual stream termination still require device tests.
+
 ## Smaller timing failures
 
 The clock rejects a shared timestamp more than 150 ms ahead even when the difference is too small to infer another epoch. An established offset can also make a new source unusable. For example, after mapping 1 s to 501 s, a replacement provider 300 ms ahead of the host fails under both the old offset and the shared clock. Jitter near a 30 s lead can switch the reason for rejection every tick.
