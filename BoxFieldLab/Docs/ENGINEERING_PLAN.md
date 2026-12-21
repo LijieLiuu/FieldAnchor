@@ -105,3 +105,11 @@ Two optimized runs of [fa89e69](https://github.com/LijieLiuu/FieldAnchor/tree/fa
 ### Make waiting visible
 
 **P1, small.** Distinguish time queued from time holding a reader in Instruments. Use the same opt-in signpost subsystem with static names and no file paths. Collect a separate profile of a controlled burst. Check that every observed interval ends, no more than four read operations overlap, and queued work is visible. Keep traced intervals separate from the untraced performance tables. The absence of framework sampling detail would still limit conclusions about codec internals.
+
+### Predict the default thumbnail before decoding
+
+A new encode of the Hidden stop H.264 movie changed 197 default image choices even though the total number of misses was unchanged. The measured full-sync positions fit the observations on the original four movies and their four fresh exports. Those files motivated the hypothesis and cannot validate it.
+
+1. **P1, small.** Freeze a rule before the next encode. For a rational request at frame `i`, predict the closest full-sync sample in presentation order and take the earlier sample at a tie. Use the file's own sample table, independent of the generator. Compare to the same rule using multiples of the requested interval. Report every disagreement, tie and tail selection. A single counterexample rejects exact agreement. The rule is diagnostic and must never select the app's picture.
+2. **P1, medium.** Hold the source take and renderer fixed within each format. Use the first 96 pictures of Steady orbit at 1280 × 720. Request maximum keyframe intervals of 1, 6, 15 and 30 frames in H.264 and, experimentally, MV-HEVC. Run two new encodes per condition in opposite order. Record file and take digests, actual sample positions, image counts and file sizes. A platform may lack a stereo encoder or ignore a setting. Keep such outcomes explicit.
+3. **P1, small.** Check the default, rounded and rational policies against each file’s continuous decode. Count pixel and timestamp errors independently. Time the app's existing two-picture path in a fresh process per encode. Require all rational selections and active and successor checks to pass before relying on those paths. File size and retrieval time alone cannot establish compression quality. Preserve the shipping export settings and original receipts.
