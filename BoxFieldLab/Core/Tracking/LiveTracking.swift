@@ -9,15 +9,38 @@ struct SensorClock: Sendable {
     private(set) var didRealign = false
     private var futureCount = 0
     private var lastFuture = -Double.infinity
+    private var newestSensor = -Double.infinity
+    private(set) var needsRestart = false
+
+    // A different epoch can look like a queue of old updates. Detect a
+    // sustained clock conflict, but never promote the suspect poses to "now".
+    private struct Discontinuity {
+        let sensor: Double
+        let received: Double
+        var latestSensor: Double
+        var latestDelivery: Double
+        var count: Int
+    }
+    private var suspect: Discontinuity?
+    private static let epochDistance = 30.0
     var mappedEpoch: Bool { (offset ?? 0) != 0 }
 
     mutating func time(sensor: Double, received: Double) -> Double? {
         didRealign = false
         let difference = received - sensor
-        guard difference.isFinite else { return nil }
-        if offset == nil { offset = abs(difference) > 30 ? difference : 0 }
+        guard difference.isFinite, !needsRestart else { return nil }
+        if offset == nil { offset = abs(difference) > Self.epochDistance ? difference : 0 }
         let mapped = sensor + (offset ?? 0)
         guard mapped.isFinite else { return nil }
+        let rollback = sensor < newestSensor - Self.epochDistance && mapped < received - Self.epochDistance
+        let ahead = !mappedEpoch && mapped > received + Self.epochDistance
+        if rollback || ahead {
+            futureCount = 0
+            lastFuture = -.infinity
+            checkDiscontinuity(sensor: sensor, received: received)
+            return nil
+        }
+        suspect = nil
         if mapped > received + 0.15 {
             // Never infer a different epoch for a clock we already share.
             // Require three distinct advancing reports before abandoning an
@@ -29,14 +52,35 @@ struct SensorClock: Sendable {
             // A new shared-clock reading can itself still be too far
             // ahead. Keep the old mapping until a usable segment arrives.
             futureCount = 0
-            let candidate = abs(difference) > 30 ? difference : 0
+            let candidate = abs(difference) > Self.epochDistance ? difference : 0
             guard sensor + candidate <= received + 0.15 else { return nil }
             offset = candidate
             didRealign = true
         }
         futureCount = 0
         lastFuture = -.infinity
+        newestSensor = didRealign ? sensor : max(sensor, newestSensor)
         return sensor + (offset ?? 0)
+    }
+
+    private mutating func checkDiscontinuity(sensor: Double, received: Double) {
+        // Require distinct increasing reports whose source and delivery
+        // intervals agree over at least 20 ms. A burst drained all at once
+        // or two isolated spikes must not terminate a recording.
+        if var run = suspect, sensor > run.latestSensor, received > run.latestDelivery {
+            let span = received - run.received
+            let error = abs((sensor - run.sensor) - span)
+            if span <= 1, error <= max(0.010, 0.3 * span) {
+                run.latestSensor = sensor
+                run.latestDelivery = received
+                run.count += 1
+                suspect = run
+                needsRestart = run.count >= 3 && span >= 0.020 - 1e-9
+                return
+            }
+        }
+        suspect = Discontinuity(sensor: sensor, received: received, latestSensor: sensor,
+                                latestDelivery: received, count: 1)
     }
 }
 

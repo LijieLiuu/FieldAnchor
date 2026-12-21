@@ -36,7 +36,7 @@ final class TrackingCoordinator {
 
     func modelURL(for kind: TrackedObjectKind) -> URL? { references[kind]?.usdzFile }
 
-    func start(kind: TrackedObjectKind?, highRate: Bool,
+    func start(kind: TrackedObjectKind?, highRate: Bool, canRecoverClock: Bool = true,
                receive: @escaping Receiver, onInterrupt: @escaping () -> Void) {
         stop()
         guard Self.supported else {
@@ -70,7 +70,16 @@ final class TrackingCoordinator {
                 self.references = loaded
                 let provider = ObjectTrackingProvider(referenceObjects: Array(loaded.values))
                 self.listen(to: current, provider: provider, kinds: Dictionary(
-                    uniqueKeysWithValues: loaded.map { ($0.value.id, $0.key) }))
+                    uniqueKeysWithValues: loaded.map { ($0.value.id, $0.key) }),
+                    recover: canRecoverClock ? { [weak self] in
+                        // Only a fresh provider can disambiguate a clock
+                        // restart from delayed delivery on the old stream.
+                        guard let self, self.session === current else { return }
+                        onInterrupt()
+                        guard self.session === current else { return }
+                        self.start(kind: kind, highRate: highRate, canRecoverClock: false,
+                                   receive: receive, onInterrupt: onInterrupt)
+                    } : nil)
                 try await current.run([provider])
                 guard self.session === current, !Task.isCancelled else {
                     current.stop()
@@ -100,14 +109,18 @@ final class TrackingCoordinator {
     }
 
     private func listen(to current: ARKitSession, provider: ObjectTrackingProvider,
-                        kinds: [ReferenceObject.ID: TrackedObjectKind]) {
+                        kinds: [ReferenceObject.ID: TrackedObjectKind], recover: (() -> Void)?) {
         updates = Task { [weak self] in
             for await change in provider.anchorUpdates {
                 guard let self, self.session === current, !Task.isCancelled else { return }
                 let delivery = CACurrentMediaTime()
-                guard provider.state == .running, let kind = kinds[change.anchor.referenceObject.id],
-                      let time = self.clock.time(sensor: change.timestamp, received: delivery)
-                else { continue }
+                guard provider.state == .running, let kind = kinds[change.anchor.referenceObject.id] else { continue }
+                guard let time = self.clock.time(sensor: change.timestamp, received: delivery) else {
+                    guard self.clock.needsRestart else { continue }
+                    if let recover { recover() }
+                    else { self.fail("The tracking clock changed again. Restart tracking.") }
+                    return
+                }
                 // Never mix timestamps from different epochs in one filter
                 // or one recording. The new pose starts a fresh acquisition.
                 if self.clock.didRealign { self.interrupted?() }
