@@ -2,7 +2,7 @@
 
 FieldAnchor attaches an ideal dipole field to a tracked object. Use the same motion on Mac and visionOS to ask two questions. **Where should the attachment be now? Which stereo picture actually belongs there?** The app pairs an ARKit and RealityKit tracking scene with a SwiftUI replay editor, an AVFoundation media pipeline and a stereo inspector.
 
-[Watch the two-minute showcase](BoxFieldLab/Docs/Media/FieldAnchor-Studio.webm) · [Scene guide and live demo](BoxFieldLab/Docs/SHOWCASE.md) · [Engineering review](BoxFieldLab/Docs/REVIEW.md)
+[Watch the two-minute showcase](BoxFieldLab/Docs/Media/FieldAnchor-Studio.webm) · [Frame 49 or 50? (24 s)](BoxFieldLab/Docs/Media/FrameTiming.webm) · [Scene guide and live demo](BoxFieldLab/Docs/SHOWCASE.md) · [Engineering review](BoxFieldLab/Docs/REVIEW.md)
 
 ![Two decoded pictures and their times in the FieldAnchor inspector](BoxFieldLab/Docs/Images/Timing.png)
 
@@ -10,7 +10,7 @@ FieldAnchor attaches an ideal dipole field to a tracked object. Use the same mot
 
 ### Start with the timing demo
 
-For the offline film, open [Watch.html](BoxFieldLab/Docs/Media/Watch.html) from a local checkout. Choose any of 20 scenes, use **Hold final frame** to read the measurement, or follow the text guide. GitHub displays the source of the HTML page.
+For the offline film, open [Watch.html](BoxFieldLab/Docs/Media/Watch.html) from a local checkout. Choose any of 20 scenes, use **Hold final frame** to read a result, or try **Frame 49 or 50?** to make your own selection before viewing the answer. GitHub displays the source of the HTML page.
 
 - **Mac, macOS 26+.** From the repository root run `swift run -c release FieldAnchor`, then **Open** [Solar-Lunar.mov](BoxFieldLab/Docs/Media/Solar-Lunar.mov) from `BoxFieldLab/Docs/Media`. Choose **Timing → Peak**. When the inspector says **2D only**, choose **Peak** directly. No encoder or sample download is needed.
 - **visionOS 26+.** Run the Xcode target. To see playback alongside the inspector, choose **? → Open another window** first, where available. Then choose **? → Solar & Lunar** in one window. The built-in movie opens at its peak offset.
@@ -50,7 +50,7 @@ On visionOS, open [BoxFieldLab.xcodeproj](BoxFieldLab.xcodeproj) in Xcode. Choos
 
 ## Five built-in examples
 
-Open **?** on either platform, or use the Mac **Demo** menu. Each shortcut replaces the current take, filter and pins with a paused example using the Balanced filter. Export any edits you want to keep first.
+Open **?** on either platform, or use the Mac **Demo** menu. Shortcuts **⌘1–5** replace the current take, filter and pins with a paused example using the Balanced filter. Export any edits you want to keep first. The optional **⌘6** and **⌘7** inspectors preserve the take.
 
 | Mac | Example | Try this |
 |---|---|---|
@@ -79,8 +79,9 @@ The [offline inertial study](BoxFieldLab/Docs/FUSION_RESULTS.md) adds a second m
 1. Start **Hidden stop** with **⌘1**. Choose **Export** and save a **Spatial** QuickTime movie, or choose **Standard** for annotated H.264.
 2. **Open** the exported movie. AVPlayer drives the playhead. Switch between the **Original** and the **Reconstruction**. On Mac the live player shows a 2D preview.
 3. Choose the clock (**⌘G**), enter **1.623456** and press **Go**. Frame 49 was authored at 1.600000 s. The model estimates 7.0 mm of movement in the intervening 23.456 ms.
-4. For the spatial export on a stereo-capable device, **Inspect stereo frame** decodes both views of the original MV-HEVC sample. **Scan movie** checks the entire timeline. **Inspect pair** returns to the selected original. **Freeze** makes a still from the selected pair. The Export panel independently renders a new still at the playhead.
-5. Use **Go to time → Use frame start → Go** to align the two times. Change the filter, then **Restore original filter**. The encoded images stay the same.
+4. Choose **Frame timing** (or **Timing** beside **Inspect stereo frame**). Frame 50 starts in **9.877 ms**. It’s closer, but frame 49 is still active. Move the slider and watch the estimates change while the images stay fixed. **Reset** returns to the paused pose. [**Changes** reveals small pixel differences](BoxFieldLab/Docs/MEDIA.md#two-times-in-one-view).
+5. For the spatial export on a stereo-capable device, **Inspect stereo frame** decodes both views of the original MV-HEVC sample. **Scan movie** checks the entire timeline. **Inspect pair** returns to the selected original. **Freeze** makes a still from the selected pair. The Export panel independently renders a new still at the playhead.
+6. Use **Go to time → Use frame start → Go** to align the two times. Change the filter, then **Restore original filter**. The encoded images stay the same.
 
 ![Both eyes of an original spatial movie at a playhead between video samples](BoxFieldLab/Docs/Images/MovieFrame.jpg)
 

@@ -31,13 +31,30 @@ li p{font-size:.94rem;margin:.3em .35rem .55rem}
 button{font:600 1.04rem/1.25 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;display:flex;gap:.7rem;align-items:baseline;width:100%;text-align:left;cursor:pointer;padding:.7rem .35rem;min-height:44px;border:0;background:none;color:var(--ink)}
 li:has([aria-current]){border-color:var(--accent);background:linear-gradient(#11262d,transparent)}
 [aria-current]{color:var(--accent)}
-#problem{color:var(--gold)}
+#problem,#missing-clip{color:var(--gold)}
+#open-challenge[hidden]{display:none}
+#open-challenge{width:fit-content;padding:.6rem 0;color:var(--gold);align-items:center;font-size:.98rem}
+#open-challenge:hover{color:white}
+dialog{width:min(94vw,1160px,calc(165vh - 520px));min-width:min(94vw,480px);max-width:94vw;max-height:94vh;background:var(--sheet);color:var(--ink);border:1px solid #36536a;border-radius:18px;padding:clamp(.85rem,2vw,1.5rem);overscroll-behavior:contain}
+dialog::backdrop{background:#02070fde}
+dialog form{display:flex;align-items:center;justify-content:space-between;gap:.75rem;padding-bottom:.7rem}
+dialog button{background:#172a3c;padding:.65rem 1rem;border-radius:10px;justify-content:center;width:auto;align-items:center}
+dialog button:hover,dialog button[aria-pressed=true]{background:#254154;color:var(--accent)}
+dialog button[aria-pressed=true]{box-shadow:inset 0 0 0 2px currentColor}
+dialog p{margin:1rem 0 .6rem}
+dialog .answers{display:flex;gap:.65rem;flex-wrap:wrap}
+dialog .answers button{flex:auto;font:600 .95rem ui-monospace,monospace}
+dialog output{display:block;margin-top:.8rem;line-height:1.45;min-height:2.9em;color:var(--accent)}
+dialog details{font-size:.95rem;color:var(--quiet)}
+dialog summary{padding:.65rem 0;color:var(--ink);cursor:pointer}
+dialog details p{margin-top:0}
+@media(max-height:500px){dialog{width:94vw}dialog video{max-height:57vh}}
 #controls:not([hidden]){display:flex;gap:.55rem;flex-wrap:wrap;margin:.85rem 0}
 #controls button{background:#112334;border:1px solid #355168;color:var(--accent);width:auto;font-size:.92rem;padding:.45rem .8rem;border-radius:10px;align-items:center}
 #controls button:disabled{color:var(--quiet);opacity:.58;cursor:default}
 #controls button:hover:enabled{background:#1c3648;color:white}
 @media(max-width:510px){#controls:not([hidden]){display:grid;grid-template-columns:repeat(2,1fr)}#controls button{justify-content:center}}
-@media print{#controls:not([hidden]){display:none}}
+@media print{#controls:not([hidden]),#open-challenge,dialog{display:none}}
 @media(max-width:850px),(max-height:545px){main{display:block;padding-top:1rem}#stage{position:relative;top:auto;margin-bottom:2rem}header span{margin:0}#stage nav{font-size:1rem}li p{font-size:1rem}}
 @media(max-width:520px){header{padding:.85rem 0;gap:.35rem .6rem}header span{width:100%}#now{gap:.55rem}#now span{width:100%}}
 @media print{body{background:white;color:#111}#stage,button time{position:static}video,#stage nav,svg{display:none}header,main{display:block;width:100%}li{break-inside:avoid}button,p,time,header span,[aria-current],#now span{color:#111}}
@@ -58,6 +75,7 @@ li:has([aria-current]){border-color:var(--accent);background:linear-gradient(#11
       <button id="next" type="button">Next</button>
     </div>
     <p id="description">The flat film combines a Mac demonstration, simulated faults, offline measurements and visionOS Simulator footage. The accompanying MOV is a separate stereo test clip.</p>
+    <button id="open-challenge" type="button" aria-haspopup="dialog" hidden>Frame 49 or 50? &nbsp;·&nbsp; 24 s close-up</button>
     <nav aria-label="Local files">
       <a href="FieldAnchor-Studio.webm" download>Film</a>
       <a href="Solar-Lunar.mov" download>Stereo test clip</a>
@@ -92,8 +110,23 @@ li:has([aria-current]){border-color:var(--accent);background:linear-gradient(#11
     </ol>
   </section>
 </main>
+<dialog id="challenge" aria-labelledby="prompt">
+  <form method="dialog"><h2 id="prompt">Frame 49 or 50?</h2><button autofocus>Close</button></form>
+  <video id="closeup" src="FrameTiming.webm" controls playsinline preload="metadata" aria-label="A 24-second comparison of two frames and the motion between them" aria-describedby="transcript"></video>
+  <p id="missing-clip" hidden>Keep FrameTiming.webm beside this page. You can still answer the question and read the transcript below.</p>
+  <p id="when">Which picture is active at <strong>1.623456 s</strong> on the take clock?</p>
+  <div class="answers" role="group" aria-labelledby="when">
+    <button type="button" aria-pressed="false" data-frame="49">49 &nbsp; 1.600000 s</button>
+    <button type="button" aria-pressed="false" data-frame="50">50 &nbsp; 1.633333 s</button>
+  </div>
+  <output id="verdict" aria-live="polite">Choose a frame or play the clip to see the answer.</output>
+  <details><summary>Read the close-up transcript</summary>
+    <p id="transcript">Frame 49 began 23.456 ms ago. Frame 50 is closer, but it starts 9.877 ms in the future. In the Mac inspector the slider previews motion while the original pictures stay fixed. The Balanced filter estimates a 7.0 mm center shift. The pixel comparison shows absolute RGB differences amplified 16 times. They peak at 187 out of 255 before amplification and can include compression. The visionOS Simulator shows two times from one view. Checking stereo alignment requires both tagged views. Physical testing remains open.</p>
+    <a href="FrameTiming.webm" download>Save the close-up</a>
+  </details>
+</dialog>
 <script>
-const film=document.querySelector('video'), items=Array.from(document.querySelectorAll('button[data-seconds]')), now=document.querySelector('#now');
+const film=document.getElementById('film'), items=Array.from(document.querySelectorAll('button[data-seconds]')), now=document.querySelector('#now');
 const controls=document.getElementById('controls'), previous=document.getElementById('previous'), next=document.getElementById('next');
 const description=document.getElementById('description');
 let active;
@@ -141,5 +174,30 @@ film.addEventListener('seeked',update);
 film.addEventListener('error',failed);
 if(film.error)failed();
 update();
+
+const challenge=document.getElementById('challenge'), clip=document.getElementById('closeup');
+const trigger=document.getElementById('open-challenge'), verdict=document.getElementById('verdict');
+const choices=challenge.querySelectorAll('button[data-frame]'), invitation=verdict.textContent;
+function clipFailed(){document.getElementById('missing-clip').hidden=false}
+clip.addEventListener('error',clipFailed);
+if(clip.error)clipFailed();
+if(typeof challenge.showModal==='function')trigger.hidden=false;
+trigger.addEventListener('click',()=>{
+  film.pause();
+  clip.pause();
+  if(clip.readyState>=1)clip.currentTime=0;
+  challenge.querySelector('details').open=false;
+  choices.forEach(b=>b.setAttribute('aria-pressed','false'));
+  verdict.textContent=invitation;
+  challenge.showModal();
+  challenge.scrollTop=0;
+});
+challenge.addEventListener('close',()=>clip.pause());
+choices.forEach(choice=>choice.addEventListener('click',()=>{
+  choices.forEach(b=>b.setAttribute('aria-pressed',String(b===choice)));
+  verdict.textContent=choice.dataset.frame==='49'
+    ? 'Correct. Frame 49 has been active for 23.456 ms. Its interval ends in 9.877 ms.'
+    : 'Frame 50 is closer, but starts 9.877 ms in the future. Frame 49 is still active.';
+}));
 </script>
 </html>

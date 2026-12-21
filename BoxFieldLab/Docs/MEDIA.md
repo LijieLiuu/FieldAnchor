@@ -102,6 +102,20 @@ At a playhead of **1.623456 s**, frame 49 starts at **1.600000 s**. The poses ar
 - [StereoMovieFrame](../Core/Rendering/MovieFrame.swift) keeps the imported asset and file grant alive. A separate reader asks for [both video layers](https://developer.apple.com/documentation/videotoolbox/kvtdecompressionpropertykey_requestedmvhevcvideolayerids) in the selected interval. The inspector checks the exact PTS and both tags, then converts the two decoded surfaces to sRGB. It never seeks the player to take a screenshot.
 - A visionOS [MoviePortal](../App/MoviePortal.swift) requests stereo spatial playback and displays the system's actual mode. Only one [VideoPlayerComponent](https://developer.apple.com/documentation/realitykit/videoplayercomponent/init%28avplayer%3A%29) owns a player at a time. Other windows can still control playback. See [Apple's media presentation session](https://developer.apple.com/videos/play/wwdc2025/296/).
 
+### Two times in one view
+
+On macOS 26 or visionOS 26, choose **Frame timing** for an authored H.264 movie or a spatial movie on a base-view decoder. With full stereo decoding, choose **Timing** beside **Inspect stereo frame**. Both routes compare the active picture with the next one in presentation order. This is one view at two times. Only **Inspect stereo frame** requests the two tagged views at the same time.
+
+![Frame 49 of Hidden stop beside amplified changes to frame 50, with a model estimate of 7.0 mm since frame start](Images/FrameTiming.png)
+
+Open the Hidden stop movie at 1.623456 s. Frame 49 is 23.456 ms old, while frame 50 is only 9.877 ms away on the take clock. Choosing the nearest picture would show the future. **Frame start** sets both estimates to zero when a pose is available. The slider samples the selected filter inside this interval. **Reset** restores the opening selection. These controls never seek or resume the shared player. If a different window changes the take, this sheet keeps its original file and filter.
+
+**Changes** shows the absolute channel differences between the two decoded sRGB pictures, amplified 16 times and clipped for display. **Peak** is the largest difference before amplification, on a 0–255 scale. Compression and the Standard movie’s annotations can contribute. A brighter patch need not mean faster motion. The estimates below come from the reconstructed poses. If either pose is unavailable the sheet shows a dash. The last picture has no successor, even when the take contains a later pose.
+
+The [single-view reader](../Core/Rendering/MovieFrame.swift) validates the original file stamp on both sides of a read. It checks the embedded take and profile, then uses a bounded AVAssetReader range and exact rational presentation timestamps for one or two pictures. An untagged MV-HEVC picture has no verified eye identity. The [timing sheet](../App/StereoFrameTimingView.swift) keeps the pictures fixed and computes a change map only on request. [Small fixtures](../../Tests/FieldAnchorTests/AuthoredPictureTests.swift) compare decoded RGBA bytes to sequential reads through a one-tick tail. [Pose tests](../../Tests/FieldAnchorTests/AuthoredIntervalTests.swift) exercise both sides of each rounded edge, loss, filter labels and window changes.
+
+The [frame request study](FRAME_REQUESTS.md) compares three generator policies and checks the indexed reader against every image in four movies. Rounding a frame start to the nearest microsecond was enough to select the previous image on 310 of 930 requests.
+
 ## The virtual stereo rig
 
 The eyes are rectified and parallel, separated by **12 mm**, with **54°** horizontal field of view, square pixels and centered principal points. Framing is locked over the visible corrected trajectory. A still additionally includes its exact chosen time. Diagnostic overlays can physically conflict with the depth of a foreground surface. The standard movie retains them. The stereo movie and photo omit them.

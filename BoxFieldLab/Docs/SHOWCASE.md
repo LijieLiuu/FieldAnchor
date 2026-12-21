@@ -12,6 +12,20 @@ The silent film is flat video with on-screen explanations. It combines decoded c
 
 **Third minute · Defend a design choice.** With the [measured trajectories](MOTION.md), compare the same plant turn under Standard, Sustained and Adaptive. State the cost of the clean two-pose baseline under noise. Open the [offline fusion experiment](FUSION_RESULTS.md). Rotate the assumed mounting frame and ask when a simpler baseline wins. Without the traces, use **Equal-radius probes** and explain why the attachment and mask use different transforms. On visionOS, try **? → Open another window** before opening the calibration clip. The two control windows share one replay. Each can have its own read-only media inspector.
 
+## Frame 49 or 50?
+
+Open [Watch.html](Media/Watch.html) locally and choose **Frame 49 or 50?** under the main film. You can answer first, then play the [24-second close-up](Media/FrameTiming.webm). Close it to return to the same paused chapter. If the browser cannot play the video, the question and transcript remain available.
+
+| Start | What to notice |
+|---|---|
+| 0:00 | Two original pictures from one decoded MV-HEVC base view of Hidden stop. Which one is active at 1.623456 s? |
+| 0:04 | Frame 49 has started. Frame 50 is nearer, but it is 9.877 ms in the future on the take clock. |
+| 0:08 | The Mac slider samples the Balanced reconstruction across 23.456 ms of motion. At the pause the estimated center has moved 7.0 mm. The two pictures remain fixed. |
+| 0:14 | The RGB difference map amplifies pixel changes 16 times. The peak is 187 out of 255 before amplification on this encode. Compression can contribute. |
+| 0:19 | The visionOS Simulator can show a time comparison with a single decoded view. Eye alignment requires a separate check with both tagged views. |
+
+The close-up combines decoded frames, titles, a diagram, a scripted sequence of native Mac slider values and a Simulator view. The slider movement is slowed for inspection. The film does not measure playback latency. [Read the frame request study](FRAME_REQUESTS.md) for the effect of a one-third microsecond timing error.
+
 ## Scene guide
 
 | Start | Scene | What to look for |
@@ -62,4 +76,6 @@ Use an isolated Simulator with a test installation. In Xcode, edit the **Run** a
 
 A second control window should never apply these launch presets again. Keep the Simulator visible while observing transitions. With base-view decoding only, the timing demo remains available. Use **Open** on a saved spatial photo for a separate check of the two HEIC views.
 
-Additional file import checks use the app container's **Documents** folder. On a disposable installation, use Xcode's container tools or `xcrun simctl get_app_container` with the installed application identifier to locate its data. Stage copies only. `--demo-native` reads `Solar-Lunar.mov`. `--demo-timing` reads the same copy at its timing peak, falling back to the bundled clip when the copy is missing. `--demo-open-photo` reads `FieldAnchorDemo.heic`. `--demo-movie` expects a FieldAnchor-authored `FieldAnchorDemo.mov` with an embedded take. `--demo-frame` needs its spatial version and selects 1.623456 s or the end of a shorter take.
+Additional file import checks use the app container's **Documents** folder. On a disposable installation, use Xcode's container tools or `xcrun simctl get_app_container` with the installed application identifier to locate its data. Stage copies only. `--demo-native` reads `Solar-Lunar.mov`. `--demo-timing` reads the same copy at its timing peak, falling back to the bundled clip when the copy is missing. `--demo-open-photo` reads `FieldAnchorDemo.heic`. `--demo-movie` expects a FieldAnchor-authored `FieldAnchorDemo.mov` with an embedded take. `--demo-frame` accepts either the Standard or Spatial version and selects 1.623456 s or the end of a shorter take. On visionOS 26 or later it opens the stereo inspector when the file and decoder support it. Otherwise it shows [**Frame timing**](MEDIA.md#two-times-in-one-view). Use `--demo-frame --timing-only` to request the single-view comparison even with stereo support.
+
+For a short follow-up to the film, use the exported **Hidden stop** take. At this pause, invite the viewer to pick frame 49 or 50. Frame 50 is nearer, but starts 9.877 ms in the future. Toggle **Changes** to see how little separates the pictures. Slide back to **Frame start**, then **Reset**. Balanced estimates a 7.0 mm center shift. Those numbers come from the embedded motion, while the change map uses the two decoded pictures.
