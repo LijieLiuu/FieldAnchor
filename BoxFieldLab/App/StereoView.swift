@@ -47,6 +47,7 @@ struct StereoView: View {
     @State private var handoffBusy = false
     @State private var explainProfile = false
     @State private var timingImage: CGImage?
+    @State private var dialMode = StereoTimingView.DialMode.chart
     @State private var error: String?
     @State private var mode = Mode.matches
     @State private var selected = 0
@@ -185,7 +186,7 @@ struct StereoView: View {
                 .id(ObjectIdentifier(preview))
             } else if let external, let timingImage, resultIndex == index, !external.stereoEnabled || mode == .timing {
                 if request != nil {
-                    StereoTimingView(clip: external, original: timingImage, gate: gate, index: $index)
+                    StereoTimingView(clip: external, original: timingImage, gate: gate, index: $index, dialMode: $dialMode)
                         .id(index)
                 }
             } else if let stereo, resultIndex == index {
@@ -194,7 +195,7 @@ struct StereoView: View {
                 }
                 if mode == .timing, let external {
                     if request != nil {
-                        StereoTimingView(clip: external, original: stereo.left, gate: gate, index: $index)
+                        StereoTimingView(clip: external, original: stereo.left, gate: gate, index: $index, dialMode: $dialMode)
                             .id(index)
                     }
                 } else {
@@ -259,6 +260,10 @@ struct StereoView: View {
             positioned = true
             #if os(visionOS) && targetEnvironment(simulator)
             let peak = openAtPeak || CommandLine.arguments.contains("--demo-timing")
+            if openAtPeak {
+                if CommandLine.arguments.contains("--read-pins") { dialMode = .pins }
+                if CommandLine.arguments.contains("--read-rays") { dialMode = .rays }
+            }
             #else
             let peak = openAtPeak
             #endif

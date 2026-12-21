@@ -267,10 +267,10 @@ struct NativeClipPlayer: View {
                 Text("Waiting for video. Pause to return to the inspector.").foregroundStyle(StudioTheme.amber)
             } else {
                 #if os(macOS)
-                Text(clip.stereoEnabled ? "Muted 2D preview  ·  Pause to inspect both eyes at the player time."
+                Text(clip.stereoEnabled ? "Muted 2D preview  ·  Pause to inspect the frame at the player time."
                                         : "Muted 2D preview  ·  Pause to compare timestamps.")
                 #else
-                Text(clip.stereoEnabled ? "Muted playback  ·  Pause to inspect both eyes at the player time."
+                Text(clip.stereoEnabled ? "Muted playback  ·  Pause to inspect the frame at the player time."
                                         : "Muted 2D preview  ·  Pause to compare timestamps.")
                 #endif
             }
