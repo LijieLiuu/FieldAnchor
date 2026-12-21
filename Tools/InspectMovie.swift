@@ -115,6 +115,19 @@ struct InspectMovie {
         guard range.start == .zero, range.duration == end, duration == end else {
             throw Failure("Track duration \(range.duration.seconds) or movie duration \(duration.seconds) disagrees with \(end.seconds).")
         }
+        // A swap or repeat can keep all 30 Hz output times and the same
+        // duration. Each edit must map the endpoints back to those same
+        // media instants with no intervening gap.
+        let edits = try await track.load(.segments)
+        var cursor = CMTime.zero
+        for edit in edits {
+            let from = edit.timeMapping.source, to = edit.timeMapping.target
+            guard !edit.isEmpty, from.start == cursor, to.start == cursor,
+                  from.end == to.end, to.end.isNumeric, to.end > cursor, to.end <= end
+            else { throw Failure("Video edit changes the relationship between pictures and poses.") }
+            cursor = to.end
+        }
+        guard cursor == end else { throw Failure("Incomplete video edits.") }
         let formats = try await track.load(.formatDescriptions)
         guard formats.count == 1, let format = formats.first else { throw Failure("Ambiguous stream format.") }
         // Check the output declaration independently of the decoded pixels.

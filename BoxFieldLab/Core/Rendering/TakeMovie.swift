@@ -64,6 +64,22 @@ struct TakeMovie: Sendable {
         try await inspect(url).take
     }
 
+    /// The sample cursor sees media timestamps. AVPlayer follows the edit
+    /// list, which can reorder, repeat or stretch the same samples without
+    /// changing their timestamps or the movie duration. Allow contiguous
+    /// identity segments only, covering the complete embedded take.
+    private static func hasIdentityTimeline(_ segments: [AVAssetTrackSegment], end: CMTime) -> Bool {
+        var next = CMTime.zero
+        for segment in segments {
+            let mapping = segment.timeMapping
+            guard !segment.isEmpty, mapping.source == mapping.target, mapping.target.start == next,
+                  mapping.target.duration.isNumeric, mapping.target.duration > .zero else { return false }
+            next = mapping.target.end
+            guard next <= end else { return false }
+        }
+        return next == end
+    }
+
     /// The seek contract needs one image at every 30 Hz boundary. Nominal
     /// rate and total duration alone can hide dropped or retimed frames.
     /// Walk the sample table in presentation order without decoding pixels.
@@ -132,9 +148,11 @@ struct TakeMovie: Sendable {
         let videos = try await asset.loadTracks(withMediaType: .video)
         guard videos.count == 1, let track = videos.first else { throw MovieProblem.unsupported }
         let range = try await track.load(.timeRange)
+        let segments = try await track.load(.segments)
         let end = MovieFrameTime.timestamp(take.duration)
         try Task.checkCancellation()
         guard take.duration >= 0.1, range.start == .zero, duration == end, range.duration == end,
+              hasIdentityTimeline(segments, end: end),
               hasExpectedCadence(track, end: end) else { throw MovieProblem.duration }
         let formats = try await track.load(.formatDescriptions)
         guard formats.count == 1, let video = formats.first,
