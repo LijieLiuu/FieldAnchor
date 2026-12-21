@@ -39,20 +39,23 @@ struct MovieQualityTests {
             let asset = AVURLAsset(url: url)
             let duration = try await asset.load(.duration)
             #expect(duration == CMTime(value: Int64(ticks), timescale: 60_000))
-            let tracks = try await asset.loadTracks(withMediaType: .video)
-            let track = try #require(tracks.first)
-            let reader = try AVAssetReader(asset: asset)
-            // Check decoded presentation order. A compressed stream can also
-            // contain decode-only samples with duplicate timestamps.
-            let output = AVAssetReaderTrackOutput(track: track, outputSettings: [
-                kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA
-            ])
-            let provider = reader.outputProvider(for: output)
-            try reader.start()
-            var times: [CMTime] = []
-            while let sample = try await provider.next() { times.append(sample.presentationTimeStamp) }
-            #expect(reader.status == .completed)
-            #expect(times == (0..<count).map { CMTime(value: Int64($0), timescale: 30) })
+            try await MovieReaderPool.shared.read {
+                let tracks = try await asset.loadTracks(withMediaType: .video)
+                let track = try #require(tracks.first)
+                let reader = try AVAssetReader(asset: asset)
+                // Check decoded presentation order. A compressed stream can also
+                // contain decode-only samples with duplicate timestamps.
+                let output = AVAssetReaderTrackOutput(track: track, outputSettings: [
+                    kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA
+                ])
+                let provider = reader.outputProvider(for: output)
+                try reader.start()
+                defer { if reader.status == .reading { reader.cancelReading() } }
+                var times: [CMTime] = []
+                while let sample = try await provider.movieSample() { times.append(sample.presentationTimeStamp) }
+                #expect(reader.status == .completed)
+                #expect(times == (0..<count).map { CMTime(value: Int64($0), timescale: 30) })
+            }
 
             if count == 4 {
                 let generator = AVAssetImageGenerator(asset: asset)

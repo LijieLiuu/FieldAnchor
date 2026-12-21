@@ -270,7 +270,11 @@ struct ExternalStereoMovie: Sendable {
 
     @available(macOS 26, visionOS 26, *)
     private func pictures(_ index: Int) async throws -> Pictures {
-        try Task.checkCancellation()
+        try await MovieReaderPool.shared.read { try await loadPictures(index) }
+    }
+
+    @available(macOS 26, visionOS 26, *)
+    private func loadPictures(_ index: Int) async throws -> Pictures {
         let invalid = stereoEnabled ? Problem.frame : Problem.baseFrame
         guard timestamps.indices.contains(index) else { throw invalid }
         let source = try await validatedFile()
@@ -295,10 +299,10 @@ struct ExternalStereoMovie: Sendable {
         defer { if reader.status == .reading { reader.cancelReading() } }
         for prior in start..<index {
             try Task.checkCancellation()
-            guard try await provider.next()?.presentationTimeStamp == timestamps[prior] else { throw invalid }
+            guard try await provider.movieSample()?.presentationTimeStamp == timestamps[prior] else { throw invalid }
         }
         try Task.checkCancellation()
-        guard let sample = try await provider.next(), sample.presentationTimeStamp == timestamps[index]
+        guard let sample = try await provider.movieSample(), sample.presentationTimeStamp == timestamps[index]
         else { throw invalid }
         let images: Pictures
         switch sample.content {
@@ -312,7 +316,7 @@ struct ExternalStereoMovie: Sendable {
         default: throw invalid
         }
         try Task.checkCancellation()
-        guard try await provider.next() == nil, reader.status == .completed else { throw invalid }
+        guard try await provider.movieSample() == nil, reader.status == .completed else { throw invalid }
         try Task.checkCancellation()
         guard try ScopedFile.MovieStamp(file.url) == stamp else { throw Problem.changed }
         return images

@@ -91,9 +91,7 @@ struct StereoMovieInspector: View {
         do {
             guard #available(macOS 26, visionOS 26, *) else { throw StereoMovieFrame.Problem.decoder }
             let rows = try await original.scan { completed, _ in
-                await MainActor.run {
-                    if !Task.isCancelled, attempt == id, reviewing { progress = completed }
-                }
+                if !Task.isCancelled, attempt == id, reviewing { progress = completed }
             }
             try Task.checkCancellation()
             guard attempt == id, reviewing else { return }

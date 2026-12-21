@@ -93,7 +93,11 @@ struct StereoMovieFrame: Sendable {
     /// from it or combine the two times into a spatial photo.
     @available(macOS 26, visionOS 26, *)
     func timingImages(format: TakeMovie.Format) async throws -> (active: CGImage, following: CGImage?) {
-        try Task.checkCancellation()
+        try await MovieReaderPool.shared.read { try await loadTimingImages(format: format) }
+    }
+
+    @available(macOS 26, visionOS 26, *)
+    private func loadTimingImages(format: TakeMovie.Format) async throws -> (active: CGImage, following: CGImage?) {
         let interval = FieldTrace.begin("Read frame timing")
         defer { interval?.end() }
         guard let asset = file.movieAsset else { throw MovieProblem.unsupported }
@@ -115,7 +119,7 @@ struct StereoMovieFrame: Sendable {
         var pictures = [CGImage]()
         for index in indices {
             try Task.checkCancellation()
-            guard let sample = try await provider.next(), sample.presentationTimeStamp == pts(index),
+            guard let sample = try await provider.movieSample(), sample.presentationTimeStamp == pts(index),
                   case let .pixelBuffer(surface) = sample.content else { throw Problem.picture }
             do {
                 pictures.append(try autoreleasepool {
@@ -126,7 +130,7 @@ struct StereoMovieFrame: Sendable {
             }
         }
         try Task.checkCancellation()
-        guard try await provider.next() == nil, reader.status == .completed,
+        guard try await provider.movieSample() == nil, reader.status == .completed,
               let active = pictures.first else { throw Problem.picture }
         try Task.checkCancellation()
         guard try ScopedFile.MovieStamp(file.url) == stamp else { throw Problem.changed }
@@ -136,10 +140,11 @@ struct StereoMovieFrame: Sendable {
 
     /// Read in presentation order and analyze a bounded number of pairs at
     /// once. Keep only compact summaries (at most 1,800) across the full scan.
-    /// Progress counts completed pairs. No partial timeline escapes on failure.
+    /// Report completed pairs on the main actor. The synchronous callback
+    /// cannot await another reader while this scan occupies a slot.
     @available(macOS 26, visionOS 26, *)
     func scan(maximumInFlight: Int = 3,
-              progress: @Sendable (Int, Int) async -> Void = { _, _ in }) async throws -> [StereoFrameSummary] {
+              progress: (@MainActor @Sendable (Int, Int) -> Void)? = nil) async throws -> [StereoFrameSummary] {
         try Task.checkCancellation()
         let interval = FieldTrace.begin("Scan stereo movie")
         defer { interval?.end() }
@@ -152,8 +157,8 @@ struct StereoMovieFrame: Sendable {
         }
     }
 
-    /// The validated movie uses a 16:9 raster. Bound the application's live
-    /// input to three pairs and at most two 1080p pairs' worth of pixels.
+    /// The validated movie uses a 16:9 raster. Bound one scan's live input
+    /// to three pairs and at most two 1080p pairs' worth of pixels.
     /// Decoder ahead-of-time buffering and Core Image caches are additional.
     static func workerLimit(width: Int, requested: Int = 3) -> Int {
         guard (320...1920).contains(width) else { return 1 }
@@ -263,10 +268,20 @@ struct StereoMovieFrame: Sendable {
     @available(macOS 26, visionOS 26, *)
     private func read<Element: Sendable>(
         _ indices: Range<Int>, maximumInFlight: Int,
-        progress: @Sendable (Int, Int) async -> Void = { _, _ in },
+        progress: (@MainActor @Sendable (Int, Int) -> Void)? = nil,
         reduce: @Sendable @escaping (Int, StereoInspection) -> Element
     ) async throws -> [Element] {
-        try Task.checkCancellation()
+        try await MovieReaderPool.shared.read {
+            try await loadPairs(indices, maximumInFlight: maximumInFlight, progress: progress, reduce: reduce)
+        }
+    }
+
+    @available(macOS 26, visionOS 26, *)
+    private func loadPairs<Element: Sendable>(
+        _ indices: Range<Int>, maximumInFlight: Int,
+        progress: (@MainActor @Sendable (Int, Int) -> Void)?,
+        reduce: @Sendable @escaping (Int, StereoInspection) -> Element
+    ) async throws -> [Element] {
         guard VTIsStereoMVHEVCDecodeSupported() else { throw Problem.decoder }
         guard let asset = file.movieAsset else { throw MovieProblem.unsupported }
         _ = try await file.originalMovieStamp()
@@ -299,7 +314,7 @@ struct StereoMovieFrame: Sendable {
                 while next < indices.upperBound && next - indices.lowerBound - finished.count < limit {
                     try Task.checkCancellation()
                     let index = next
-                    guard let sample = try await provider.next(), sample.presentationTimeStamp == pts(index),
+                    guard let sample = try await provider.movieSample(), sample.presentationTimeStamp == pts(index),
                           case let .taggedBuffers(buffers) = sample.content, buffers.count == 2
                     else { throw Problem.frame }
                     group.addTask {
@@ -311,7 +326,7 @@ struct StereoMovieFrame: Sendable {
                 finished.append(result)
                 try Task.checkCancellation()
                 if completed < indices.count && completed.isMultiple(of: 6) {
-                    await progress(completed, indices.count)
+                    await progress?(completed, indices.count)
                 }
             }
             finished.sort { $0.0 < $1.0 }
@@ -319,10 +334,78 @@ struct StereoMovieFrame: Sendable {
         }
         // Require end-of-stream before publishing completion. A correct sample
         // table alone does not guarantee a successful decode.
-        guard try await provider.next() == nil, reader.status == .completed else { throw Problem.frame }
+        guard try await provider.movieSample() == nil, reader.status == .completed else { throw Problem.frame }
         try Task.checkCancellation()
-        await progress(indices.count, indices.count)
+        await progress?(indices.count, indices.count)
         try Task.checkCancellation()
         return results
+    }
+}
+
+/// Reserve a reader before creating decoder state. An arriving request
+/// cannot displace another window, including during a cancellation race.
+actor MovieReaderPool {
+    static let shared = MovieReaderPool(capacity: 4)
+    private var free: Int
+    private struct Waiter {
+        let id: UUID
+        let reply: CheckedContinuation<Bool, Never>
+    }
+    private var waiters = [Waiter]()
+    var queued: Int { waiters.count }
+
+    init(capacity: Int) {
+        precondition(capacity > 0)
+        free = capacity
+    }
+
+    private func cancel(_ id: UUID) {
+        guard let i = waiters.firstIndex(where: { $0.id == id }) else { return }
+        waiters.remove(at: i).reply.resume(returning: false)
+    }
+
+    func read<T: Sendable>(_ work: @Sendable () async throws -> T) async throws -> T {
+        try Task.checkCancellation()
+        if free > 0 {
+            free -= 1
+        } else {
+            let id = UUID()
+            let admitted = await withTaskCancellationHandler {
+                await withCheckedContinuation { reply in
+                    guard !Task.isCancelled else { reply.resume(returning: false); return }
+                    waiters.append(Waiter(id: id, reply: reply))
+                }
+            } onCancel: {
+                Task { await self.cancel(id) }
+            }
+            guard admitted else { throw CancellationError() }
+        }
+        defer {
+            if waiters.isEmpty { free += 1 }
+            else { waiters.removeFirst().reply.resume(returning: true) }
+        }
+        try Task.checkCancellation()
+        let result = try await work()
+        try Task.checkCancellation()
+        return result
+    }
+}
+
+// The framework may wait synchronously while fulfilling an async sample
+// request. Keep that wait off Swift's cooperative pool without transferring
+// ownership of the reader or moving analysis children onto this queue.
+private let moviePulls = DispatchQueue(label: "FieldAnchor.movie-samples", qos: .userInitiated,
+                                      attributes: .concurrent)
+
+@available(macOS 26, visionOS 26, *)
+extension AVAssetReaderOutput.Provider {
+    func movieSample() async throws -> Payload? {
+        try await withTaskExecutorPreference(moviePulls) {
+            #if DEBUG
+            dispatchPrecondition(condition: .onQueue(moviePulls))
+            #endif
+            try Task.checkCancellation()
+            return try await next()
+        }
     }
 }

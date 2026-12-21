@@ -61,7 +61,9 @@ struct MovieTests {
             #expect(info[kCMFormatDescriptionExtension_HorizontalDisparityAdjustment as String] as? Int32 == rig.disparityAdjustment)
         }
         if format == .standard || VTIsStereoMVHEVCDecodeSupported() {
-            try await verifyFrames(asset: asset, track: track, stereo: format == .spatial)
+            try await MovieReaderPool.shared.read {
+                try await verifyFrames(asset: asset, stereo: format == .spatial)
+            }
         }
         let generator = AVAssetImageGenerator(asset: asset)
         let image = try await generator.image(at: .zero).image
@@ -69,7 +71,9 @@ struct MovieTests {
     }
 
     @available(macOS 26.0, *)
-    private func verifyFrames(asset: AVAsset, track: AVAssetTrack, stereo: Bool) async throws {
+    private func verifyFrames(asset: AVAsset, stereo: Bool) async throws {
+        let tracks = try await asset.loadTracks(withMediaType: .video)
+        let track = try #require(tracks.first)
         var attributes: [String: Any] = [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA]
         if stereo {
             attributes[AVVideoDecompressionPropertiesKey] = [
@@ -79,9 +83,10 @@ struct MovieTests {
         let output = AVAssetReaderTrackOutput(track: track, outputSettings: attributes)
         let provider = reader.outputProvider(for: output)
         try reader.start()
+        defer { if reader.status == .reading { reader.cancelReading() } }
         var count = 0
         var previous: [UInt8]?
-        while let sample = try await provider.next() {
+        while let sample = try await provider.movieSample() {
             #expect(abs(sample.presentationTimeStamp.seconds - Double(count) / 30) < 0.0001)
             count += 1
             var pixels: [UInt8] = []

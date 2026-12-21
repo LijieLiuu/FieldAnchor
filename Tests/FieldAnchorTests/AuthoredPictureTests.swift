@@ -38,6 +38,11 @@ struct AuthoredPictureTests {
     /// and hard-coded PTS. Neither the indexed reader nor its time math is used.
     @available(macOS 26, *)
     private func sequential(_ url: URL) async throws -> [Data] {
+        try await MovieReaderPool.shared.read { try await decodeContinuously(url) }
+    }
+
+    @available(macOS 26, *)
+    private func decodeContinuously(_ url: URL) async throws -> [Data] {
         let asset = TakeMovie.asset(url)
         let tracks = try await asset.loadTracks(withMediaType: .video)
         let track = try #require(tracks.first)
@@ -53,7 +58,7 @@ struct AuthoredPictureTests {
         try reader.start()
         defer { if reader.status == .reading { reader.cancelReading() } }
         var images = [Data]()
-        while let sample = try await provider.next() {
+        while let sample = try await provider.movieSample() {
             let pts = CMTime(value: Int64(2_000 * images.count), timescale: 60_000)
             try #require(sample.presentationTimeStamp == pts)
             guard case let .pixelBuffer(surface) = sample.content else { throw StereoMovieFrame.Problem.picture }
@@ -96,6 +101,49 @@ struct AuthoredPictureTests {
     @Test(.enabled(if: VTIsStereoMVHEVCEncodeSupported(), "Requires an MV-HEVC encoder to make the fixture"))
     func spatialBasePicturesMatchContinuousDecode() async throws {
         try await check(.spatial)
+    }
+
+    @available(macOS 26, *)
+    @Test func independentWindowsAgreeWithContinuousDecodeThroughCancellationAndFailure() async throws {
+        let take = try fixture()
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".mov")
+        defer { try? FileManager.default.removeItem(at: url) }
+        try await TakeMovie(PreparedReplay(take), format: .standard, width: 320).write(to: url)
+        let expected = try await sequential(url)
+        let times = [0.166676, 0.1, 0.133333, 0.066667, 0, 0.033333]
+        let indices = [5, 3, 4, 2, 0, 1]
+        try await withThrowingTaskGroup(of: Int.self) { group in
+            for i in 0..<18 {
+                let n = i % indices.count
+                let frame = StereoMovieFrame(file: ScopedFile(url), take: take, time: times[n])
+                group.addTask {
+                    if i == 6 {
+                        withUnsafeCurrentTask { $0?.cancel() }
+                        await #expect(throws: CancellationError.self) {
+                            try await frame.timingImages(format: .standard)
+                        }
+                        return 0
+                    }
+                    if i == 11 {
+                        await #expect(throws: StereoMovieFrame.Problem.changed) {
+                            try await frame.timingImages(format: .spatial)
+                        }
+                        return 0
+                    }
+                    let result = try await frame.timingImages(format: .standard)
+                    let index = indices[n]
+                    #expect(try raster(result.active) == expected[index])
+                    if index == 5 { #expect(result.following == nil) }
+                    else { #expect(try raster(#require(result.following)) == expected[index + 1]) }
+                    return 1
+                }
+            }
+            var complete = 0
+            for try await count in group { complete += count }
+            #expect(complete == 16)
+        }
+        let last = StereoMovieFrame(file: ScopedFile(url), take: take, time: 0.166667)
+        #expect(try await raster(last.timingImages(format: .standard).active) == expected[5])
     }
 
     @available(macOS 26, *)
