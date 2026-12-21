@@ -13,6 +13,17 @@ struct StudioSheetView: View {
 
     @State private var photo: StereoSource?
 
+    init(studio: AppModel, section: StudioSheet, owner: StudioFiles? = nil) {
+        self.studio = studio
+        self.section = section
+        self.owner = owner
+        // Seed this sheet exactly once. Reappearing after Back must not
+        // re-open the photo when the selected demo is still the same.
+        if case let .export(selection) = section, selection.inspectPhoto {
+            _photo = State(initialValue: .photo(replay: selection.replay, time: selection.frame.time))
+        }
+    }
+
     #if os(visionOS)
     private let actionSpacing: CGFloat = 16
     #else
@@ -31,18 +42,13 @@ struct StudioSheetView: View {
             } else if case let .importedPhoto(snapshot) = section {
                 StereoView(frame: .imported(snapshot), back: { dismiss() })
             } else if case let .movieFrame(selection) = section {
-                StereoView(frame: .movie(selection), back: { dismiss() })
+                StereoMovieInspector(original: selection, close: { dismiss() })
             } else if let photo {
                 StereoView(frame: photo, back: { self.photo = nil }, save: { data in
                     files.savePhotoData(data)
                     dismiss()
                 })
             } else { sheet }
-        }
-        .onAppear {
-            if case let .export(selection) = section, selection.inspectPhoto {
-                photo = .photo(replay: selection.replay, time: selection.frame.time)
-            }
         }
     }
 
@@ -118,6 +124,11 @@ struct StudioSheetView: View {
         Text("Phones always keep tilt. Upright mode rejects brief heading flips on symmetric objects. Response presets preserve your orientation and turn settings. Reset restores the defaults.")
             .font(StudioTheme.small).foregroundStyle(StudioTheme.muted)
         control("Rotation gain", $draft.yawLerpFactor, 0.01...1)
+        if draft.keepsTilt(for: studio.targetKind), draft.turnModel == .adaptive {
+            Text("Adaptive response changes between gains of about 0.095 and 0.284. Outside that range it stays at the nearest limit.")
+                .font(StudioTheme.small).foregroundStyle(StudioTheme.muted)
+                .fixedSize(horizontal: false, vertical: true)
+        }
         control("Flip threshold", $draft.yawFlipThresholdRadians, 0.1...Float.pi, scale: 180 / .pi, unit: "°")
             .disabled(draft.keepsTilt(for: studio.targetKind))
         control("Loss timeout", $draft.temporaryLossDuration, 0.1...2, scale: 1000, unit: "ms")
@@ -155,7 +166,7 @@ struct StudioSheetView: View {
                 }.disabled(results.isEmpty)
             }
         }
-        Text("\(TrackingScenario.allCases.count) synthetic takes, \(StabilizerPreset.allCases.count) standard presets, 30 Hz observations and a 90 Hz display clock. These checks run with sustained turns off. Select a row to inspect the replay.")
+        Text("\(TrackingScenario.allCases.count) synthetic takes, \(StabilizerPreset.allCases.count) standard presets, 30 Hz observations and a 90 Hz display clock. These checks use standard rotation. Select a row to inspect the replay.")
             .foregroundStyle(StudioTheme.muted).fixedSize(horizontal: false, vertical: true)
         if results.contains(where: { !$0.issues.isEmpty }) {
             SectionTitle("Needs review")
@@ -367,8 +378,11 @@ struct StudioSheetView: View {
         Text("\(selection.title)   ·   \(selection.source)   ·   \(replay.take.frames.count) events").font(.headline)
         Text("Export uses the take, filter and time from when this sheet opened. Movies use a fixed camera and include relative poses.")
             .foregroundStyle(StudioTheme.muted).fixedSize(horizontal: false, vertical: true)
-        if replay.parameters.turnModel == .sustained {
-            Text("Follow sustained turns is on. Reopening a saved take or movie requires a version 3 reader.")
+        if let model = replay.parameters.turnModel {
+            let version = model == .adaptive ? 4 : 3
+            let active = replay.parameters.keepsTilt(for: replay.take.kind)
+            let use = active ? "is active" : "is saved but inactive for upright poses"
+            Text("\(model.rawValue.capitalized) rotation \(use). Reopening a take or movie requires a version \(version) reader.")
                 .foregroundStyle(StudioTheme.amber).fixedSize(horizontal: false, vertical: true)
         }
         if replay.take.source == .arkit {
@@ -485,7 +499,7 @@ struct StudioSheetView: View {
         SectionTitle("Follow a phone")
         Text("Choose Phone lift, then Bad pose. The red outline shows a false rotation. The angle correction plot shows how much of that rotation was rejected. Choose Center error and enable Hold to see what that turn would do to the field.")
         Text("Position measures the anchor origin. Center measures the local box center where the analytic field is attached. Correction compares the display with the raw pose. Error compares it with the known synthetic pose.")
-        Text("Enable Follow sustained turns to respond faster to consistent full 3D rotations. The Angle RMS readout includes tracked estimates and predictions during short gaps. The setting is optional because some motion reversals get worse.")
+        Text("For full 3D rotation, Sustained follows consistent turns. Adaptive blends a steady pose with a motion forecast. Try each at the same instant. Angle RMS includes tracked estimates and short gaps. A lower average can still hide worse peaks. Choose a chart measure to jump to its largest plotted error.")
         SectionTitle("Inspect the scene")
         Text("Drag to orbit, pinch to zoom and use the viewfinder to reset. Select Probe, then choose two points on the violet plane. The pins stay in the local XY plane, in units of the object's longest side. Each contour joins points of equal modeled magnitude. From the outside in, the levels double from 1 to 8.")
         Text("The model is an ideal dipole along local +X. Example pair compares two points at the same radius. The axial magnitude is twice the equatorial magnitude. Particle speed is illustrative.")

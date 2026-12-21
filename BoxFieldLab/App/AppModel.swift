@@ -56,6 +56,12 @@ final class AppModel {
     private(set) var metrics = LiveDiagnostics.Snapshot()
     @ObservationIgnored private var diagnostics = LiveDiagnostics()
     private(set) var parameters = StabilizerParameters.defaults
+    // Controls can request another edit while the last complete replay stays
+    // visible. Never pair a new filter with earlier checkpoints or scores.
+    private var pendingParameters: StabilizerParameters?
+    @ObservationIgnored private var retuneWorker: Task<Void, Never>?
+    var requestedParameters: StabilizerParameters { pendingParameters ?? parameters }
+    var retuning: Bool { pendingParameters != nil }
     private(set) var title = TrackingScenario.hiddenStop.label
     private(set) var results: [ValidationResult] = []
     private(set) var evaluating = false
@@ -255,6 +261,7 @@ final class AppModel {
 
     func suspend() {
         guard !suspended else { return }
+        cancelRetune()
         pause()
         suspended = true
         display?.paused = true
@@ -276,6 +283,7 @@ final class AppModel {
         guard canChangeSource() else { return }
         openingWindow?.cancel()
         guard mode != input else { return }
+        cancelRetune()
         pause()
         mode = input
         if isReplay { refreshReplayIfNeeded() }
@@ -350,6 +358,7 @@ final class AppModel {
                  format: TakeMovie.Format = .standard, analysis precomputed: ReplayAnalysis? = nil) {
         guard canChangeSource() else { return }
         openingWindow?.cancel()
+        cancelRetune()
         pause()
         movie?.close()
         movie = nil
@@ -373,11 +382,11 @@ final class AppModel {
         transport = Transport(duration: prepared.duration)
         transport.loops = loops
         if let file {
-            movie = MoviePlayback(file: file, duration: prepared.duration, format: format) { [weak self] in
+            movie = MoviePlayback(file: file, duration: prepared.duration, format: format, onFailure: { [weak self] in
                 guard let self else { return }
                 self.detachMovie()
                 self.issue = MovieProblem.playback.localizedDescription
-            }
+            })
             if movie == nil { issue = MovieProblem.unsupported.localizedDescription }
         }
         showVideo = true
@@ -399,8 +408,84 @@ final class AppModel {
         if isReplay { frame = replay.sample(at: time) }
     }
 
+    /// Live input and the small built-in demos update inline. Imported and
+    /// recorded takes can span a minute, even with very few sensor events.
+    func requestRetune(_ updated: StabilizerParameters) {
+        guard !suspended, updated.isValid, updated != requestedParameters else { return }
+        guard isReplay, scenario == nil, updated != parameters else {
+            apply(updated)
+            return
+        }
+        pendingParameters = updated
+        if let retuneWorker { retuneWorker.cancel() }
+        else { startRetune() }
+    }
+
+    private func cancelRetune() {
+        guard retuning else { return }
+        pendingParameters = nil
+        retuneWorker?.cancel()
+    }
+
+    /// Hold just one running job and one replacement setting, even across
+    /// windows and take changes. The next job starts when its predecessor
+    /// releases the worker slot, never concurrently with it.
+    private func startRetune() {
+        guard let requested = pendingParameters else { return }
+        retuneWorker = Task { [weak self, replay, takeID] in
+            defer {
+                self?.retuneWorker = nil
+                self?.startRetune()
+            }
+            guard let (next, analysis) = await Self.prepareRetune(replay, parameters: requested) else { return }
+            var fits: [Bool: StageCamera] = [:]
+            // A reset, orbit or pin may change the required fit during either
+            // await. Compute each of the two possible fits at most once.
+            while !Task.isCancelled, let section = self?.automaticSection, fits[section] == nil {
+                fits[section] = await Self.fitRetune(next, section: section)
+            }
+            guard let self, !Task.isCancelled, self.isReplay, self.takeID == takeID,
+                  self.pendingParameters == requested else { return }
+            let interval = FieldTrace.begin("Install retune")
+            self.parameters = requested
+            self.publishRetune(next, analysis: analysis, fits: fits)
+            self.resetRendering()
+            self.tick(at: CACurrentMediaTime(), force: true)
+            self.pendingParameters = nil
+            interval?.end()
+        }
+    }
+
+    #if compiler(>=6.2)
+    @concurrent
+    #endif
+    nonisolated private static func prepareRetune(_ source: PreparedReplay, parameters: StabilizerParameters)
+        async -> (PreparedReplay, ReplayAnalysis)? {
+        guard !Task.isCancelled else { return nil }
+        let interval = FieldTrace.begin("Prepare retune")
+        defer { interval?.end() }
+        let next = PreparedReplay(retuning: source, parameters: parameters)
+        guard !Task.isCancelled else { return nil }
+        return (next, ReplayAnalysis(next))
+    }
+
+    #if compiler(>=6.2)
+    @concurrent
+    #endif
+    nonisolated private static func fitRetune(_ next: PreparedReplay, section: Bool) async -> StageCamera? {
+        guard !Task.isCancelled else { return nil }
+        return StageCamera(preview: next, section: section)
+    }
+
+    func waitForRetune() async {
+        while let worker = retuneWorker { await worker.value }
+    }
+
+    /// Synchronous reference path for direct model operations.
     func apply(_ updated: StabilizerParameters) {
-        guard updated.isValid, updated != parameters else { return }
+        guard updated.isValid else { return }
+        cancelRetune()
+        guard updated != parameters else { return }
         guard !live.recordingActive else { issue = "Stop recording before changing the filter."; return }
         parameters = updated
         if isReplay { refreshReplayIfNeeded() } else { clearLive() }
@@ -414,12 +499,23 @@ final class AppModel {
         guard replay.parameters != parameters else { return }
         let interval = FieldTrace.begin("Retune replay")
         defer { interval?.end() }
+        let next = PreparedReplay(retuning: replay, parameters: parameters)
+        publishRetune(next, analysis: ReplayAnalysis(next), fits: [:])
+    }
+
+    private var automaticSection: Bool? {
+        let section = options.showSection || !options.probes.isEmpty
+        return isReplay && camera == fittedCameras[section] ? section : nil
+    }
+
+    private func publishRetune(_ next: PreparedReplay, analysis: ReplayAnalysis, fits: [Bool: StageCamera]) {
         // Replacing the replay clears its camera fits. Capture ownership first
         // so an old automatic fit can't be mistaken for a deliberate orbit.
-        let automatic = isReplay && camera == fittedCameras[options.showSection || !options.probes.isEmpty]
-        replay = PreparedReplay(retuning: replay, parameters: parameters)
+        let automatic = automaticSection != nil
+        replay = next
+        fittedCameras = fits
         if automatic { camera = fittedCamera() }
-        analysis = ReplayAnalysis(replay)
+        self.analysis = analysis
         updateComparison()
     }
 

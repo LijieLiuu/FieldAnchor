@@ -20,9 +20,9 @@ build() (
     cd "$scratch/$variant/BoxFieldLab"
     xcrun swiftc -swift-version 6 -target "$(uname -m)-apple-macos15.0" -O -whole-module-optimization \
         -module-cache-path "$scratch/modules" "$@" \
-        App/{AppModel,DisplayDriver,InspectorView,RootView,StageView,StereoView,StudioFiles,StudioSheetView,TransportView}.swift \
+        App/{AppModel,DisplayDriver,InspectorView,RootView,StageView,StudioFiles,StudioSheetView,TransportView}.swift App/Stereo*.swift \
         Core/Tracking/{LiveDiagnostics,LiveTracking,ManualTrackingDriver,Replay,ReplayAnalysis,Simulation,SpatialTake,TrackedObjectModels,TrackingStabilizer}.swift \
-        Core/Rendering/{FieldArchive,FieldGeometry,MovieFrame,MovieFrameTime,MoviePlayback,SpatialPhoto,StagePainter,StereoInspection,TakeMovie}.swift \
+        Core/Rendering/{FieldArchive,FieldGeometry,MovieFrame,MovieFrameTime,MoviePlayback,SpatialPhoto,StagePainter,TakeMovie}.swift Core/Rendering/Stereo*.swift \
         Core/Utilities/*.swift "$scratch/StudioBenchmark.swift" -o "$scratch/$variant-bench"
 )
 build "$archive" -D BASELINE

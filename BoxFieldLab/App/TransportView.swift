@@ -44,6 +44,7 @@ struct TransportView: View {
         let paired = studio.showingHold
         let limit = studio.plotLimit
         let takeID = studio.takeID
+        let analysisID = studio.analysis.id
         let canScrub = enabled && phase == .active && sheet == nil
         VStack(spacing: 12) {
             HStack(spacing: 12) {
@@ -53,6 +54,14 @@ struct TransportView: View {
                             Button { studio.plotMetric = item } label: {
                                 if item == metric { Label(item.rawValue, systemImage: "checkmark") }
                                 else { Text(item.rawValue) }
+                            }
+                        }
+                    }
+                    if let peak = studio.analysis.peak(metric) {
+                        Section("Jump to chart peak") {
+                            peakAction("Display", metric: metric, peak: peak, analysisID: analysisID)
+                            if paired, let held = studio.analysis.peak(metric, held: true) {
+                                peakAction("Hold", metric: metric, peak: held, analysisID: analysisID)
                             }
                         }
                     }
@@ -183,6 +192,20 @@ struct TransportView: View {
             .lineLimit(1)
         }
         .padding(18).studioPanel()
+    }
+
+    private func peakAction(_ label: String, metric: ReplayAnalysis.Metric,
+                            peak: ReplayAnalysis.Peak, analysisID: UUID) -> some View {
+        let amount = String(format: "%.2f %@", peak.value, metric.unit)
+        let unit = metric.unit == "ms" ? "milliseconds" : metric.unit == "°" ? "degrees" : "millimeters"
+        let spoken = String(format: "%.2f %@ at %@ seconds", peak.value, unit, ReplayTime.text(peak.time))
+        return Button("\(label) · \(amount) at \(ReplayTime.text(peak.time)) s") {
+            guard studio.isReplay, !studio.retuning, studio.analysis.id == analysisID, studio.plotMetric == metric else { return }
+            studio.pause()
+            studio.seek(peak.time)
+        }
+        .accessibilityLabel("Jump to \(label) chart peak, \(spoken)")
+        .disabled(studio.retuning)
     }
 
     private func rateLabel(_ rate: Double) -> String { String(format: "%.2g×", rate) }

@@ -153,8 +153,21 @@ struct InspectorView: View {
         let t = MovieFrameTime(at: studio.frame.time, duration: movie.duration)
         let saved = studio.replay.take.parameters
         let original = (StabilizerPreset.matching(saved)?.label ?? "Custom")
-            + (saved.turnModel == .sustained ? " · Sustained turns" : "")
+            + (saved.turnModel.map { " · " + $0.rawValue.capitalized } ?? "")
         let codec = movie.format == .spatial ? "MV-HEVC" : "H.264"
+        if movie.waitingForMedia {
+            Label("Waiting for the movie. You can close it and keep the pose timeline.", systemImage: "hourglass")
+                .font(StudioTheme.small).foregroundStyle(StudioTheme.amber)
+                .fixedSize(horizontal: false, vertical: true)
+            Button {
+                guard studio.movie === movie, movie.waitingForMedia else { return }
+                studio.detachMovie()
+            } label: {
+                Text("Continue with poses").frame(maxWidth: .infinity)
+            }
+            .buttonStyle(StudioButton(compact: true))
+            .accessibilityHint("Close the movie and pause the reconstruction at the requested time.")
+        }
         VStack(alignment: .leading, spacing: 5) {
             Text("\(codec)  ·  30 fps  ·  \(original)")
                 .font(StudioTheme.small).foregroundStyle(StudioTheme.cyan)
@@ -183,13 +196,14 @@ struct InspectorView: View {
             .accessibilityValue(motion.map {
                 "\(spokenMeasurement($0.centerMM, unit: "mm")), \(spokenMeasurement($0.degrees, unit: "°"))"
             } ?? "Unavailable")
-            if studio.parameters != saved {
-                Text("Only the reconstruction and metrics use your new filter.")
+            if studio.parameters != saved || studio.requestedParameters != saved {
+                Text("Changing the filter affects only the reconstruction and metrics.")
                     .font(StudioTheme.small).foregroundStyle(StudioTheme.muted)
                     .fixedSize(horizontal: false, vertical: true)
-                Button { studio.apply(saved) } label: {
+                Button { studio.requestRetune(saved) } label: {
                     Text("Restore original filter").frame(maxWidth: .infinity)
                 }.buttonStyle(StudioButton(compact: true))
+                    .disabled(studio.requestedParameters == saved)
             }
         }.font(StudioTheme.mono)
         if movie.format == .spatial, #available(macOS 26, visionOS 26, *) {
@@ -206,53 +220,59 @@ struct InspectorView: View {
     }
 
     private var filterControls: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        let requested = studio.requestedParameters
+        let selected = StabilizerPreset.matching(requested)
+        return VStack(alignment: .leading, spacing: 10) {
             HStack {
-                SectionTitle((studio.preset == nil ? "Custom" : "Filter") + " · " + studio.orientationLabel)
+                SectionTitle(studio.retuning ? "Updating filter…" :
+                    (selected == nil ? "Custom" : "Filter") + " · " + studio.orientationLabel)
                 Spacer()
                 Button { sheet = .tuning(TuningSelection(studio)) } label: { Label("Tune", systemImage: "slider.horizontal.3") }
                     .buttonStyle(StudioButton(compact: true))
+                    .disabled(studio.retuning)
             }
             HStack(spacing: 4) {
                 ForEach(StabilizerPreset.allCases) { preset in
-                    Button(preset.label) { studio.apply(preset.response(for: studio.parameters)) }
-                        .buttonStyle(StudioButton(selected: studio.preset == preset, compact: true))
+                    Button(preset.label) { studio.requestRetune(preset.response(for: studio.requestedParameters)) }
+                        .buttonStyle(StudioButton(selected: selected == preset, compact: true))
                         .minimumScaleFactor(0.85)
-                        .accessibilityAddTraits(studio.preset == preset ? .isSelected : [])
+                        .accessibilityAddTraits(selected == preset ? .isSelected : [])
                 }
             }
             Text(String(format: "%.0f ms horizon   ·   %.0f mm cap   ·   %.2f s loss",
-                        studio.parameters.predictionLeadTime * 1000, studio.parameters.maxPredictionStepMeters * 1000,
-                        studio.parameters.temporaryLossDuration))
+                        requested.predictionLeadTime * 1000, requested.maxPredictionStepMeters * 1000,
+                        requested.temporaryLossDuration))
                 .font(StudioTheme.small).foregroundStyle(StudioTheme.muted).lineLimit(1).minimumScaleFactor(0.85)
-            let full3D = studio.parameters.keepsTilt(for: studio.targetKind)
-            let followsTurns = studio.parameters.turnModel == .sustained
-            if full3D || studio.targetKind == nil || followsTurns {
-                Button {
-                    var settings = studio.parameters
-                    settings.turnModel = followsTurns ? nil : .sustained
-                    studio.apply(settings)
-                } label: {
-                    HStack {
-                        Image(systemName: followsTurns ? "checkmark.circle.fill" : "circle")
-                        Text("Follow sustained turns")
-                        Spacer(minLength: 4)
-                        Text(followsTurns ? "On" : "Off")
-                    }.frame(maxWidth: .infinity)
+            let full3D = requested.keepsTilt(for: studio.targetKind)
+            if full3D || studio.targetKind == nil || requested.turnModel != nil {
+                SectionTitle("3D rotation")
+                Picker("3D rotation", selection: Binding(
+                    get: { studio.requestedParameters.turnModel },
+                    set: { choice in
+                        var settings = studio.requestedParameters
+                        settings.turnModel = choice
+                        studio.requestRetune(settings)
+                    }
+                )) {
+                    Text("Standard").tag(TurnModel?.none)
+                    Text("Sustained").tag(TurnModel?.some(.sustained))
+                    Text("Adaptive").tag(TurnModel?.some(.adaptive))
                 }
-                .buttonStyle(StudioButton(selected: followsTurns, compact: true))
-                .accessibilityLabel("Follow sustained turns")
-                .accessibilityValue(followsTurns ? "On" : "Off")
-                .accessibilityHint("Respond faster to consistent rotation in full 3D. Saved takes use version 3 when on.")
+                .labelsHidden()
+                .pickerStyle(.segmented)
+                .help("Sustained follows consistent turns. Adaptive compares a quiet estimate with angular motion. Upright poses are unaffected.")
+                .accessibilityHint("Choose how to follow turns in full 3D. Upright poses are unaffected.")
                 if full3D, studio.isReplay, studio.replay.take.source == .synthetic,
                    let angle = studio.analysis.angularError.rms {
-                    Text(String(format: "Angle RMS  %.2f°  ·  Tracked + gaps", angle))
+                    Text(studio.retuning ? "Recomputing angle error…" :
+                         String(format: "Angle RMS  %.2f°  ·  Tracked + gaps", angle))
                         .font(StudioTheme.small).monospacedDigit().foregroundStyle(StudioTheme.muted)
-                        .accessibilityLabel(String(format: "Root mean square angle error while tracked or predicting through gaps, %.2f degrees", angle))
+                        .accessibilityLabel(studio.retuning ? "Recomputing angle error" :
+                            String(format: "Root mean square angle error while tracked or predicting through gaps, %.2f degrees", angle))
                         .help("Sampled across the replay at 90 Hz, including predictions during short gaps. Lost poses are excluded.")
                         .accessibilityHint("Sampled across the replay at 90 hertz. Includes short gaps and excludes lost poses.")
                 } else {
-                    Text("Applies to full 3D rotation only. Saves version 3 takes when on.")
+                    Text(full3D ? "Only affects full 3D turns." : "Applies when tracking a full 3D pose.")
                         .font(StudioTheme.small).foregroundStyle(StudioTheme.muted)
                         .fixedSize(horizontal: false, vertical: true)
                 }

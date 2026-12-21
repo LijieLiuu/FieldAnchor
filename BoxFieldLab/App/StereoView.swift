@@ -16,6 +16,9 @@ struct StereoView: View {
     let frame: StereoSource
     let back: () -> Void
     var save: ((Data) -> Void)?
+    var timeline: (() -> Void)?
+    var hasTimeline = false
+    var openedAt: Double?
 
     private enum Mode: String {
         case matches = "Matches", coverage = "Coverage", left = "Left", right = "Right"
@@ -38,7 +41,7 @@ struct StereoView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            HStack {
+            HStack(spacing: controlSpacing) {
                 switch frame {
                 case let .photo(_, time):
                     Button { back() } label: { Label("Back", systemImage: "chevron.left") }
@@ -61,9 +64,17 @@ struct StereoView: View {
                     Spacer()
                     VStack(alignment: .trailing, spacing: 3) {
                         Text(String(format: "Original   %.6f s", t.poseSampleTime))
-                        Text(String(format: "Playhead   %.6f s", t.playheadSeconds)).foregroundStyle(StudioTheme.cyan)
+                        Text(String(format: "Opened at   %.6f s", openedAt ?? t.playheadSeconds))
+                            .foregroundStyle(StudioTheme.cyan)
                     }.font(StudioTheme.mono)
                     Spacer()
+                    if let timeline {
+                        Button(action: timeline) {
+                            Label(hasTimeline ? "Timeline" : "Scan movie", systemImage: "waveform")
+                        }
+                        .disabled(stereo == nil && !hasTimeline)
+                        .accessibilityHint("Review every original stereo pair without moving the playhead.")
+                    }
                     Button("Done", action: back).keyboardShortcut(.cancelAction)
                 }
             }
@@ -119,22 +130,25 @@ struct StereoView: View {
             guard stereo == nil else { return }
             do {
                 let pair: StereoInspection
+                let source: Data?
                 switch frame {
                 case let .photo(replay, time):
                     let bytes = try await SpatialPhoto.encode(replay, at: time)
                     pair = try await StereoInspection.analyze(bytes)
-                    data = bytes
+                    source = bytes
                 case let .imported(snapshot):
                     pair = snapshot.inspection
-                    data = snapshot.data
+                    source = snapshot.data
                 case let .movie(selection):
                     guard #available(macOS 26, visionOS 26, *) else { throw StereoMovieFrame.Problem.decoder }
                     pair = try await selection.decode()
+                    source = nil
                 }
                 try Task.checkCancellation()
+                data = source
                 selected = nearest(to: CGPoint(x: Double(pair.left.width) / 2, y: Double(pair.left.height) / 2), in: pair)
                 #if os(visionOS) && targetEnvironment(simulator)
-                if #available(visionOS 26.0, *), CommandLine.arguments.contains("--demo-stereo") { mode = .spatial }
+                if #available(visionOS 26.0, *), data != nil, CommandLine.arguments.contains("--demo-stereo") { mode = .spatial }
                 if CommandLine.arguments.contains("--demo-coverage") { mode = .coverage }
                 #endif
                 stereo = pair

@@ -84,12 +84,12 @@ struct TuningSelection: Equatable {
     }
 
     @MainActor func isCurrent(in studio: AppModel) -> Bool {
-        !studio.live.recordingActive && self == Self(studio)
+        !studio.live.recordingActive && !studio.retuning && self == Self(studio)
     }
 
     @MainActor func apply(_ draft: StabilizerParameters, to studio: AppModel) {
         guard isCurrent(in: studio) else { return }
-        studio.apply(draft)
+        studio.requestRetune(draft)
     }
 }
 
@@ -127,7 +127,7 @@ enum StudioSheet: Identifiable {
     /// Capture the value at the button press, before the sheet is presented.
     /// Another window may then load a take, change tuning, or switch to ARKit.
     @MainActor static func exporting(_ studio: AppModel, inspectPhoto: Bool = false) -> Self? {
-        guard studio.isReplay else { return nil }
+        guard studio.isReplay, !studio.retuning else { return nil }
         studio.pause()
         // Freeze one instant that can be typed back into Go to time. Rounding up
         // could include an undelivered pose or a different fixed probe cell.
@@ -308,7 +308,7 @@ private struct StudioHeader: View {
                 .help("Open a FieldAnchor take, movie or compatible stereo HEIC")
             Button { sheet = .exporting(studio) } label: {
                 Label("Export", systemImage: "square.and.arrow.up")
-            }.disabled(!studio.isReplay)
+            }.disabled(!studio.isReplay || studio.retuning)
             Button { sheet = .evaluation } label: {
                 Label("Evaluate", systemImage: "chart.xyaxis.line")
             }.disabled(studio.live.recordingActive)

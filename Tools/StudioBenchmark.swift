@@ -2,7 +2,10 @@ import Foundation
 import simd
 
 /// Main-actor model latency with a paused playhead. No window, movie or live provider.
-@main @MainActor struct StudioBenchmark {
+#if !RETUNE_BENCHMARK
+@main
+#endif
+@MainActor struct StudioBenchmark {
     enum Fixture: String, CaseIterable {
         case hiddenStop, smoothBox, providerPhone, syntheticPhone
 

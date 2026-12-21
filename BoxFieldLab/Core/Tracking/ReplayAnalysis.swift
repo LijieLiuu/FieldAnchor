@@ -106,9 +106,13 @@ struct ReplayAnalysis: Sendable {
         let heldAngle: Float?
         let poseAgeMS: Float?
 
-        /// The plot samples at 90 Hz. The inspector and timeline also need
-        /// these same measurements between samples, at the exact playhead.
+        /// The plot, inspector and timeline need the same measurements
+        /// between score ticks as on the 90 Hz assessment grid.
         init(_ frame: ReplayFrame, comparingWith replay: PreparedReplay? = nil) {
+            self.init(frame, held: frame.reference == nil ? nil : replay?.heldObservation(for: frame))
+        }
+
+        fileprivate init(_ frame: ReplayFrame, held: simd_float4x4?) {
             time = frame.time
             state = frame.state.trackingState
             correction = frame.state.correctionMM
@@ -120,7 +124,7 @@ struct ReplayAnalysis: Sendable {
             poseAgeMS = frame.state.hasPose ? frame.age.map { Float($0 * 1000) } : nil
             // Zero-order hold sees every report, including rejected spikes.
             // A recording has no ground truth and a lost pose has no score.
-            if let reference = frame.reference, let held = replay?.heldObservation(for: frame) {
+            if let reference = frame.reference, let held {
                 heldCenterError = frame.centerErrorMM(for: held)
                 heldError = simd_distance(held.translation, reference.translation) * 1000
                 heldAngle = radiansToDegrees(angularDistance(simd_quatf(held), simd_quatf(reference)))
@@ -173,7 +177,7 @@ struct ReplayAnalysis: Sendable {
 
         func limit(for analysis: ReplayAnalysis, compareHold: Bool) -> Float {
             let peaks = analysis.waveformPeaks[self]
-            let peak = max(peaks?.value ?? 0, compareHold ? peaks?.held ?? 0 : 0)
+            let peak = max(peaks?.value?.value ?? 0, compareHold ? peaks?.held?.value ?? 0 : 0)
             return max(1, ceil(peak * 1.05 * 2) / 2)
         }
     }
@@ -186,10 +190,22 @@ struct ReplayAnalysis: Sendable {
 
     let id = UUID()
     let points: [Point]
-    // Statistics use only the 90 Hz grid. The plot must also include every
-    // delivery, since two reports can arrive between consecutive display ticks.
+    // The score uses only the uniform grid. The plot also includes both
+    // sides of each delivery on the take's integer microsecond clock.
     let waveform: [Point]
-    private let waveformPeaks: [Metric: (value: Float, held: Float)]
+
+    struct Peak: Equatable, Sendable {
+        let value: Float
+        let time: Double
+    }
+    private let waveformPeaks: [Metric: (value: Peak?, held: Peak?)]
+
+    /// First highest plotted sample, including sub-tick events. A continuous
+    /// trajectory can still reach a larger value between samples.
+    func peak(_ metric: Metric, held: Bool = false) -> Peak? {
+        let peaks = waveformPeaks[metric]
+        return held ? peaks?.held : peaks?.value
+    }
     let markers: [Marker]
     let observedError: Statistics
     let gapError: Statistics
@@ -212,54 +228,101 @@ struct ReplayAnalysis: Sendable {
     /// Include the final pose in the chart, but don't count it as an extra interval.
     static let frequency = 90.0
 
+    private typealias Tick = (time: Double, score: Bool)
+
+    /// Merge the final microsecond before each delivery, the delivery itself
+    /// and the 90 Hz score grid. Keep shared instants once, including the
+    /// rounded final tick which can already equal the endpoint.
+    private static func ticks(_ replay: PreparedReplay, steps: Int) -> [Tick] {
+        let frames = replay.take.frames
+        var ticks: [Tick] = []
+        ticks.reserveCapacity(steps + 1 + frames.count * 2)
+        var next = 1
+        for i in 0...steps {
+            let time = min(replay.duration, (Double(i) * 1_000_000 / frequency).rounded() / 1_000_000)
+            if let last = ticks.last, time <= last.time { break }
+            while next < frames.count, frames[next].seconds <= time {
+                let event = frames[next]
+                let before = Double(event.timeUs - 1) / 1_000_000
+                if event.event != .end, before > (ticks.last?.time ?? 0) { ticks.append((before, false)) }
+                if event.seconds < time { ticks.append((event.seconds, false)) }
+                next += 1
+            }
+            ticks.append((time, true))
+        }
+        return ticks
+    }
+
+    private struct Samples: Sendable {
+        var waveform: [Point] = []
+        var yaw: [Float] = []
+
+        private static func collect(_ replay: PreparedReplay, _ ticks: ArraySlice<Tick>) -> Self {
+            var result = Self()
+            result.waveform.reserveCapacity(ticks.count)
+            guard let first = ticks.first else { return result }
+            var cursor = replay.index(at: first.time)
+            for tick in ticks {
+                let frame = replay.sample(at: tick.time, cursor: &cursor)
+                // Pass the one comparison transform. Wrapping the entire
+                // replay in Optional per point contends on shared array retains.
+                let held = frame.reference == nil ? nil : replay.heldObservation(for: frame)
+                result.waveform.append(Point(frame, held: held))
+                if tick.score, let angle = frame.state.yawCorrectionDegrees { result.yaw.append(angle) }
+            }
+            return result
+        }
+
+        static func prepare(_ replay: PreparedReplay, _ ticks: [Tick]) -> Self {
+            let workers = min(4, ticks.count / 2_048)
+            guard workers > 1 else { return collect(replay, ticks[...]) }
+            // Split by sample count, even if many events arrive in one tick.
+            // Join in clock order so reductions and tied peaks are deterministic.
+            let jobs = (0..<workers).map { i in
+                let range = (i * ticks.count / workers)..<((i + 1) * ticks.count / workers)
+                return SummaryGroup { collect(replay, ticks[range]) }
+            }
+            DispatchQueue.concurrentPerform(iterations: jobs.count) { jobs[$0].prepare() }
+            var result = Self()
+            result.waveform.reserveCapacity(ticks.count)
+            for job in jobs {
+                let batch = job.result
+                result.waveform.append(contentsOf: batch.waveform)
+                result.yaw.append(contentsOf: batch.yaw)
+            }
+            return result
+        }
+    }
+
     init(_ replay: PreparedReplay) {
+        let steps = Int(ceil(replay.duration * Self.frequency))
+        let ticks = Self.ticks(replay, steps: steps)
+        let samples = Samples.prepare(replay, ticks)
+        let merged = samples.waveform
+        let yaw = samples.yaw
         var points: [Point] = []
-        var merged: [Point]?
         var markers: [Marker] = []
         var angles: [Float] = []
         var corrections: [Float] = []
-        var yaw: [Float] = []
         var previous = TrackingLifecycleState.notSeen
         var lost = 0.0
         var gaps = 0
         var losses = 0
-        let steps = Int(ceil(replay.duration * Self.frequency))
-        var cursor = 0
         points.reserveCapacity(steps + 1)
         if replay.take.source == .synthetic { angles.reserveCapacity(steps + 1) }
         corrections.reserveCapacity(steps + 1)
-        yaw.reserveCapacity(steps + 1)
-        for i in 0...steps {
-            // Match the event format's microsecond precision at shared sampling instants.
-            let time = min(replay.duration, (Double(i) * 1_000_000 / Self.frequency).rounded() / 1_000_000)
-            // A final grid tick can round up to the exact endpoint (for
-            // example 66,667 µs). Count that sample and its error only once.
-            if let last = points.last {
-                guard time > last.time else { break }
-                if last.state == .lost { lost += time - last.time }
+        for i in ticks.indices where ticks[i].score {
+            let point = merged[i]
+            if let last = points.last, last.state == .lost { lost += point.time - last.time }
+            if previous != point.state {
+                if point.state == .temporarilyLost { gaps += 1 }
+                if point.state == .lost { losses += 1 }
+                markers.append(.init(time: point.time, title: point.state.label))
+                previous = point.state
             }
-            // On-grid sources share storage. Otherwise merge off-grid events
-            // in order and advance the same cursor, never duplicating a tick.
-            let frames = replay.take.frames
-            while cursor + 1 < frames.count, frames[cursor + 1].seconds < time {
-                if merged == nil { merged = points }
-                let next = replay.sample(at: frames[cursor + 1].seconds, cursor: &cursor)
-                merged?.append(Point(next, comparingWith: replay))
-            }
-            let frame = replay.sample(at: time, cursor: &cursor)
-            let state = frame.state.trackingState
-            if previous != state {
-                if state == .temporarilyLost { gaps += 1 }
-                if state == .lost { losses += 1 }
-                markers.append(.init(time: time, title: state.label))
-                previous = state
-            }
-            let point = Point(frame, comparingWith: replay)
             if let error = point.angleError { angles.append(error) }
             if let correction = point.angleCorrection { corrections.append(correction) }
-            if let angle = frame.state.yawCorrectionDegrees { yaw.append(angle) }
             points.append(point)
-            merged?.append(point)
         }
         var rejects = 0
         var outliers = 0
@@ -323,13 +386,34 @@ struct ReplayAnalysis: Sendable {
         (self.heldTracked, self.heldGap, self.angleCorrection) = held.result
         (self.angularError, self.heldAngle, self.deliveryOffsetMS) = orientation.result
         (self.poseAgeMS, self.yawCorrection) = timing.result
-        let waveform = merged ?? points
-        self.waveform = waveform
-        self.waveformPeaks = Dictionary(uniqueKeysWithValues: Metric.allCases.map { metric in
-            let value = waveform.lazy.compactMap(metric.value).max() ?? 0
-            let held = metric.requiresReference ? waveform.lazy.compactMap(metric.held).max() ?? 0 : 0
-            return (metric, (value, held))
-        })
+        self.waveform = merged
+        self.waveformPeaks = Self.peaks(in: merged)
+    }
+
+    private static func peaks(in points: [Point]) -> [Metric: (value: Peak?, held: Peak?)] {
+        func measure(_ value: Float?, _ time: Double, _ peak: inout Peak?) {
+            if let value, value > (peak?.value ?? -.infinity) {
+                peak = Peak(value: value, time: time)
+            }
+        }
+        var error, center, angle, heldError, heldCenter, heldAngle: Peak?
+        var correction, centerCorrection, angleCorrection, age: Peak?
+        for p in points {
+            measure(p.error, p.time, &error)
+            measure(p.centerError, p.time, &center)
+            measure(p.angleError, p.time, &angle)
+            measure(p.heldError, p.time, &heldError)
+            measure(p.heldCenterError, p.time, &heldCenter)
+            measure(p.heldAngle, p.time, &heldAngle)
+            measure(p.correction, p.time, &correction)
+            measure(p.centerCorrection, p.time, &centerCorrection)
+            measure(p.angleCorrection, p.time, &angleCorrection)
+            measure(p.poseAgeMS, p.time, &age)
+        }
+        return [.error: (error, heldError), .centerError: (center, heldCenter),
+                .angleError: (angle, heldAngle), .correction: (correction, nil),
+                .centerCorrection: (centerCorrection, nil), .angleCorrection: (angleCorrection, nil),
+                .age: (age, nil)]
     }
 
     /// CSV never represents an absent measurement or unavailable reference as zero.
