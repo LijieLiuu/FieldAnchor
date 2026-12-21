@@ -41,8 +41,8 @@ struct StudioSheetView: View {
                 TimeEditor(studio: studio, takeID: id, seconds: seconds)
             } else if case let .importedPhoto(snapshot) = section {
                 StereoView(frame: .imported(snapshot), back: { dismiss() })
-            } else if case let .externalVideo(movie) = section {
-                StereoView(frame: .external(movie), back: { dismiss() })
+            } else if case let .externalVideo(movie, timing) = section {
+                StereoView(frame: .external(movie), back: { dismiss() }, openAtPeak: timing)
             } else if case let .movieFrame(selection) = section {
                 StereoMovieInspector(original: selection, close: { dismiss() })
             } else if let photo {
@@ -491,6 +491,27 @@ struct StudioSheetView: View {
                 .keyboardShortcut(KeyEquivalent(Character(String(index + 1))), modifiers: [.command])
                 #endif
             }
+        }
+        if StudioFiles.labURL != nil {
+            SectionTitle("Inspect a spatial video")
+            Button {
+                files.requestTimingDemo(in: studio)
+                dismiss()
+            } label: {
+                HStack {
+                    Label("Solar & Lunar", systemImage: "film")
+                    Spacer()
+                    #if os(macOS)
+                    Text("⌘6").font(StudioTheme.mono).foregroundStyle(StudioTheme.muted)
+                    #endif
+                }
+            }
+            .disabled(studio.live.recordingActive || studio.issue != nil)
+            #if os(macOS)
+            .keyboardShortcut("6")
+            #endif
+            Text("Compare an original frame with a 30 fps lookup. The two dials run for eight seconds at three frame rates. Your current replay stays open.")
+                .font(StudioTheme.small).foregroundStyle(StudioTheme.muted).fixedSize(horizontal: false, vertical: true)
         }
         SectionTitle("Try a controlled occlusion")
         Text("Choose Hidden stop and pause at Blind interval. The gold outline is the known reference. The cyan box is the estimate. Hold compares it with freezing the last observation, shown as a dashed white line.")

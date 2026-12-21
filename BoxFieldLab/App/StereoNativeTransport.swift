@@ -147,7 +147,7 @@ struct StereoNativeTransport: View {
 
 /// A separate muted clock belongs to this inspector only. Never start or
 /// retime the currently loaded take, even in another window. A preview is
-/// disposable. Every pause goes back to an exact indexed, two-eye read.
+/// disposable. Every pause goes back to an exact indexed, media read.
 @MainActor @Observable
 final class NativeClipPreview {
     let clip: ExternalStereoMovie
@@ -178,7 +178,7 @@ final class NativeClipPreview {
         guard !stopped, let movie else { return }
         movie.update(loops: false)
         if movie.failed {
-            message = "Playback stopped. You can still inspect the decoded pairs."
+            message = "Playback stopped. You can still inspect individual frames."
             stop()
         } else if !movie.playing {
             stop()
@@ -226,8 +226,12 @@ struct NativeClipPlayer: View {
                 if let movie = preview.movie {
                     Group {
                         #if os(visionOS)
-                        MoviePortal(movie: movie) { finish() }
-                            .id(ObjectIdentifier(movie)).offset(z: 2)
+                        if clip.stereoEnabled {
+                            MoviePortal(movie: movie) { finish() }
+                                .id(ObjectIdentifier(movie)).offset(z: 2)
+                        } else {
+                            PlayerSurface(player: movie.player).offset(z: 2)
+                        }
                         #else
                         PlayerSurface(player: movie.player)
                         #endif
@@ -242,12 +246,14 @@ struct NativeClipPlayer: View {
             ProgressView(value: pts.seconds, total: clip.duration.seconds)
                 .accessibilityLabel("Movie position")
             if preview.movie?.waitingForMedia == true {
-                Text("Waiting for video. Pause to return to the stereo pairs.").foregroundStyle(StudioTheme.amber)
+                Text("Waiting for video. Pause to return to the inspector.").foregroundStyle(StudioTheme.amber)
             } else {
                 #if os(macOS)
-                Text("Muted 2D preview  ·  Pause to inspect both eyes at the player time.")
+                Text(clip.stereoEnabled ? "Muted 2D preview  ·  Pause to inspect both eyes at the player time."
+                                        : "Muted 2D preview  ·  Pause to compare timestamps.")
                 #else
-                Text("Muted playback  ·  Pause to inspect both eyes at the player time.")
+                Text(clip.stereoEnabled ? "Muted playback  ·  Pause to inspect both eyes at the player time."
+                                        : "Muted 2D preview  ·  Pause to compare timestamps.")
                 #endif
             }
         }

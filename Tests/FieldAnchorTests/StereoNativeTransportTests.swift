@@ -226,7 +226,7 @@ struct StereoNativeTransportTests {
         #expect(a.busy && b.busy)
         try await wait { !a.busy && !b.busy }
         #expect(studio.replay.take == take && a.problem == nil && b.problem == nil)
-        guard case let .externalVideo(clip) = b.sheet else {
+        guard case let .externalVideo(clip, false) = b.sheet else {
             Issue.record("Missing read-only sheet")
             return
         }

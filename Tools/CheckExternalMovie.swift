@@ -23,9 +23,10 @@ import VideoToolbox
             guard #available(macOS 26, *) else { throw Failure("Requires macOS 26 or later.") }
             var arguments = Array(CommandLine.arguments.dropFirst())
             let edits = arguments.first == "--apple-edits"
-            if edits { arguments.removeFirst() }
+            let base = arguments.first == "--base"
+            if edits || base { arguments.removeFirst() }
             guard arguments.count == 1, let path = arguments.first else {
-                throw Failure("Pass one local spatial MOV file, optionally after --apple-edits.")
+                throw Failure("Pass one local spatial MOV file, optionally after --apple-edits or --base.")
             }
             let file = ScopedFile(URL(fileURLWithPath: path))
             if edits {
@@ -35,7 +36,7 @@ import VideoToolbox
                       SHA256.hash(data: bytes).map({ String(format: "%02x", $0) }).joined() == expected
                 else { throw Failure("Use the original Apple MV-HEVC sample with SHA-256 " + expected + ".") }
             }
-            try await check(file, edits: edits)
+            try await check(file, edits: edits, base: base)
         } catch {
             FileHandle.standardError.write(Data("Stereo verification failed. \(error.localizedDescription)\n".utf8))
             exit(1)
@@ -59,8 +60,8 @@ import VideoToolbox
     }
 
     @available(macOS 26, *)
-    private static func check(_ file: ScopedFile, edits: Bool) async throws {
-        let movie = try await ExternalStereoMovie.open(file)
+    private static func check(_ file: ScopedFile, edits: Bool, base: Bool) async throws {
+        let movie = try await ExternalStereoMovie.open(file, policy: base ? .baseOnly : .stereo)
         guard let asset = file.movieAsset, let track = try await asset.loadTracks(withMediaType: .video).first,
               let tags = try await track.load(.formatDescriptions).first?.tagCollections
         else { throw Failure("Missing stereo track.") }
@@ -112,6 +113,12 @@ import VideoToolbox
             return pairs
         }
 
+        if base {
+            // Compare to identified views only on stereo-capable hardware.
+            let eyes = VTIsStereoMVHEVCDecodeSupported() ? try await read() : nil
+            try await checkBase(movie, asset: asset, track: track, eyes: eyes)
+            return
+        }
         let reference = try await read()
         guard reference.map(\.pts) == movie.timestamps else { throw Failure("Presentation times disagree.") }
         if edits {
@@ -129,6 +136,45 @@ import VideoToolbox
             let actual = try Pair(pts: pts, left: digest(pair.left), right: digest(pair.right))
             guard actual == reference[i] else { throw Failure("Indexed frame \(i) differs from the sequential decode.") }
             print("\(i),\(pts.value),\(pts.timescale),\(status),equal,\(pair.attemptedCount),\(pair.matches.count)")
+        }
+    }
+
+    /// Compare untagged reverse seeks to uninterrupted base video. Eye
+    /// equality is descriptive for the selected file and decoder, never a
+    /// source of eye labels for the application.
+    @available(macOS 26, *)
+    private static func checkBase(_ movie: ExternalStereoMovie, asset: AVURLAsset, track: AVAssetTrack,
+                                  eyes: [Pair]?) async throws {
+        if let eyes, eyes.map(\.pts) != movie.timestamps { throw Failure("Stereo timestamps disagree.") }
+        let reader = try AVAssetReader(asset: asset)
+        let output = AVAssetReaderTrackOutput(track: track, outputSettings: [
+            kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA
+        ])
+        let provider = reader.outputProvider(for: output)
+        try reader.start()
+        defer { if reader.status == .reading { reader.cancelReading() } }
+        var reference = [SHA256.Digest]()
+        while let sample = try await provider.next() {
+            let i = reference.count
+            guard movie.timestamps.indices.contains(i), sample.presentationTimeStamp == movie.timestamps[i],
+                  case let .pixelBuffer(surface) = sample.content else {
+                throw Failure("Unexpected base picture or timestamp at index \(i).")
+            }
+            reference.append(try autoreleasepool {
+                try digest(StereoMovieFrame.image(surface, width: movie.width, height: movie.height))
+            })
+        }
+        guard reader.status == .completed, reference.count == movie.timestamps.count else {
+            throw Failure("Incomplete sequential base decode.")
+        }
+        print("index,pts_value,pts_timescale,base_indexed,left_equal,right_equal")
+        for i in reference.indices.reversed() {
+            let hash = try digest(await movie.timingImage(i))
+            guard hash == reference[i] else { throw Failure("Base picture \(i) differs from sequential decoding.") }
+            let left = eyes.map { String($0[i].left == hash) } ?? ""
+            let right = eyes.map { String($0[i].right == hash) } ?? ""
+            let pts = movie.timestamps[i]
+            print("\(i),\(pts.value),\(pts.timescale),equal,\(left),\(right)")
         }
     }
 

@@ -86,13 +86,24 @@ struct ExternalStereoMovieTests {
         #expect(short.times == [.zero] && short.starts == [0])
     }
 
-    enum Fixture { case native, marked, stripped, rotated, color }
+    @Test func baseVideoIsAnExplicitCapabilityChoice() throws {
+        typealias Policy = ExternalStereoMovie.ViewPolicy
+        #expect(throws: ExternalStereoMovie.Problem.decoder) { try Policy.stereo.usesStereo(supported: false) }
+        #expect(try Policy.stereo.usesStereo(supported: true))
+        for supported in [false, true] {
+            #expect(try Policy.available.usesStereo(supported: supported) == supported)
+            #expect(try !Policy.baseOnly.usesStereo(supported: supported))
+        }
+    }
+
+    enum Fixture { case native, rightFirst, marked, stripped, rotated, color }
 
     /// Author a square clip with variable intervals, distinct luminance per
     /// eye and picture, a short tail and no FieldAnchor pose or original file.
     @available(macOS 26, *)
     static func writeFixture(to url: URL, profile: Fixture = .native) async throws {
         let reserved = profile == .stripped
+        let leftLayer = profile == .rightFirst ? 1 : 0
         let width = 320, height = reserved ? 180 : 320
         let writer = try AVAssetWriter(outputURL: url, fileType: .mov)
         defer { if writer.status == .writing { writer.cancelWriting() } }
@@ -108,7 +119,7 @@ struct ExternalStereoMovieTests {
         let compression: [String: Any] = [
             kVTCompressionPropertyKey_MVHEVCVideoLayerIDs as String: [0, 1],
             kVTCompressionPropertyKey_MVHEVCViewIDs as String: [0, 1],
-            kVTCompressionPropertyKey_MVHEVCLeftAndRightViewIDs as String: [0, 1],
+            kVTCompressionPropertyKey_MVHEVCLeftAndRightViewIDs as String: [leftLayer, 1 - leftLayer],
             kVTCompressionPropertyKey_HasLeftStereoEyeView as String: true,
             kVTCompressionPropertyKey_HasRightStereoEyeView as String: true,
             kVTCompressionPropertyKey_StereoCameraBaseline as String: reserved ? 12_000 : 11_800,
@@ -146,7 +157,7 @@ struct ExternalStereoMovieTests {
                     }
                 }
                 pair.append(CMTaggedDynamicBuffer(tags: [.videoLayerID(Int64(layer)),
-                    .stereoView(layer == 0 ? .leftEye : .rightEye)], content: CVReadOnlyPixelBuffer(buffer)))
+                    .stereoView(layer == leftLayer ? .leftEye : .rightEye)], content: CVReadOnlyPixelBuffer(buffer)))
             }
             let pts = CMTime(value: tick, timescale: 30_000)
             try await TakeMovie.appendWhenReady { try receiver.appendImmediately(pair, with: pts) }
@@ -155,6 +166,46 @@ struct ExternalStereoMovieTests {
         receiver.finish()
         await writer.finishWriting()
         try #require(writer.status == .completed)
+    }
+
+    @available(macOS 26, *)
+    @Test(.enabled(if: supported, "Requires stereo MV-HEVC encoding and decoding"),
+          arguments: [Fixture.native, .rightFirst])
+    func baseVideoMayBelongToEitherEyeAndNeverEnablesStereoInspection(_ profile: Fixture) async throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".mov")
+        defer { try? FileManager.default.removeItem(at: url) }
+        try await Self.writeFixture(to: url, profile: profile)
+        let file = ScopedFile(url)
+        let stereo = try await ExternalStereoMovie.open(file, policy: .available)
+        let base = try await ExternalStereoMovie.open(file, policy: .baseOnly)
+        #expect(stereo.stereoEnabled && !base.stereoEnabled)
+        #expect(stereo.timestamps == base.timestamps && stereo.duration == base.duration)
+        #expect(try await base.validatedFile() === file)
+        await #expect(throws: ExternalStereoMovie.Problem.decoder) { try await base.decode(0) }
+        await #expect(throws: ExternalStereoMovie.Problem.decoder) { try await base.leftImage(0) }
+        for index in [-1, base.timestamps.count] {
+            await #expect(throws: ExternalStereoMovie.Problem.baseFrame) { try await base.timingImage(index) }
+        }
+        // The untagged base layer is 0 in these fixtures. The two files
+        // deliberately assign its pixels to opposite eyes.
+        for i in base.timestamps.indices.reversed() {
+            let pair = try await stereo.decode(i)
+            let single = try await base.timingImage(i)
+            let timed = try await stereo.timingImage(i)
+            let left = try #require(pair.left.dataProvider?.data as Data?)
+            let right = try #require(pair.right.dataProvider?.data as Data?)
+            let bytes = try #require(single.dataProvider?.data as Data?)
+            #expect((timed.dataProvider?.data as Data?) == left)
+            #expect(left != right)
+            #expect(bytes == (profile == .rightFirst ? right : left))
+        }
+        let cancelled = Task {
+            withUnsafeCurrentTask { $0?.cancel() }
+            return try await base.timingImage(0)
+        }
+        await #expect(throws: CancellationError.self) { try await cancelled.value }
+        try Data([0]).write(to: url, options: .atomic)
+        await #expect(throws: ExternalStereoMovie.Problem.changed) { try await base.timingImage(0) }
     }
 
     @available(macOS 26, *)
@@ -216,7 +267,9 @@ struct ExternalStereoMovieTests {
         case .color: .color
         default: .reserved
         }
-        await #expect(throws: expected) { try await ExternalStereoMovie.open(file) }
+        for policy: ExternalStereoMovie.ViewPolicy in [.stereo, .available, .baseOnly] {
+            await #expect(throws: expected) { try await ExternalStereoMovie.open(file, policy: policy) }
+        }
     }
 
     @available(macOS 26, *)
@@ -235,7 +288,10 @@ struct ExternalStereoMovieTests {
                                                            presetName: AVAssetExportPresetPassthrough))
             session.timeRange = CMTimeRange(start: t(start), end: t(4_800))
             try await session.export(to: cut, as: .mov)
-            let edited = try await ExternalStereoMovie.open(ScopedFile(cut))
+            let file = ScopedFile(cut)
+            let edited = try await ExternalStereoMovie.open(file)
+            let base = try await ExternalStereoMovie.open(file, policy: .baseOnly)
+            #expect(base.timestamps == edited.timestamps && base.duration == edited.duration)
 
             // In this VFR fixture, the second picture begins at tick 1,001.
             // The trim may leave exactly one tick of the original first pair.
@@ -247,6 +303,8 @@ struct ExternalStereoMovieTests {
             for i in indices.indices.reversed() {
                 let pair = try await edited.decode(i)
                 let reference = try await original.decode(indices[i])
+                let timing = try await base.timingImage(i)
+                #expect((timing.dataProvider?.data as Data?) == (reference.left.dataProvider?.data as Data?))
                 for (actual, target) in [(pair.left, reference.left), (pair.right, reference.right)] {
                     let actualBytes = try #require(actual.dataProvider?.data as Data?)
                     let referenceBytes = try #require(target.dataProvider?.data as Data?)

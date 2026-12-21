@@ -116,6 +116,14 @@ final class StudioFiles {
     var problem: String?
     @ObservationIgnored private var job: Task<Void, Never>?
     @ObservationIgnored private var preparingExport = false
+    @ObservationIgnored private weak var guideRequest: AppModel?
+
+    /// Only the optional, locally verified demo bundle has this clip. The
+    /// normal Open path never guesses a file's meaning from its name.
+    static let labURL: URL? = {
+        guard #available(macOS 26, visionOS 26, *) else { return nil }
+        return Bundle.main.url(forResource: "Solar-Lunar", withExtension: "mov")
+    }()
     @ObservationIgnored private weak var openingStudio: AppModel?
     @ObservationIgnored fileprivate var reviewingRecording = false
     var busy: Bool { activity != nil || importAttempt != nil || exporting || document != nil }
@@ -151,6 +159,17 @@ final class StudioFiles {
         }
     }
 
+    func requestTimingDemo(in studio: AppModel) {
+        guard let url = Self.labURL, !studio.live.recordingActive, studio.issue == nil else { return }
+        if case .help = sheet {
+            // The guide dismisses first. Never compete with the sheet being
+            // dismissed or leave a latent request when this window closes.
+            guideRequest = studio
+        } else if canOpen {
+            open(url, in: studio)
+        }
+    }
+
     func requestOpen() {
         guard canOpen else { return }
         importAttempt = UUID()
@@ -181,9 +200,14 @@ final class StudioFiles {
     func sheetDismissed() {
         presentingSheet = false
         presentExport()
+        if let pending = guideRequest {
+            guideRequest = nil
+            if canOpen { requestTimingDemo(in: pending) }
+        }
     }
 
     func closeWindow() {
+        guideRequest = nil
         cancel()
         discardExport()
         importAttempt = nil
@@ -285,10 +309,12 @@ final class StudioFiles {
                     self.openingStudio?.openings.finish(in: self)
                     self.openingStudio = nil
                     self.activity = "Reading spatial video timestamps"
-                    let clip = try await ExternalStereoMovie.open(file)
+                    let clip = try await ExternalStereoMovie.open(file, policy: .available)
                     try Task.checkCancellation()
                     self.finishJob()
-                    if self.canOpen { self.sheet = .externalVideo(clip) }
+                    if self.canOpen {
+                        self.sheet = .externalVideo(clip, startAtPeak: file.url == Self.labURL)
+                    }
                     return
                 }
                 try Task.checkCancellation()

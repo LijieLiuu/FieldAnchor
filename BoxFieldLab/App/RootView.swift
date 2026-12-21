@@ -96,7 +96,7 @@ struct TuningSelection: Equatable {
 enum StudioSheet: Identifiable {
     case tuning(TuningSelection), evaluation, diagnostics, export(ExportSelection), movieFrame(StereoMovieFrame), help
     case importedPhoto(ImportedPhoto)
-    case externalVideo(ExternalStereoMovie)
+    case externalVideo(ExternalStereoMovie, startAtPeak: Bool = false)
     case time(takeID: UUID, seconds: Double)
 
     var id: String { title }
@@ -339,7 +339,7 @@ private struct StudioHeader: View {
             // Opt-in rehearsal hooks for simctl. Never start a hardware provider.
             let args = CommandLine.arguments
             if studio.space != .closed { return }
-            if args.contains("--demo-native") {
+            if args.contains("--demo-native") || args.contains("--demo-timing") {
                 files.open(URL.documentsDirectory.appendingPathComponent("Solar-Lunar.mov"), in: studio)
             } else if args.contains("--demo-adaptive") {
                 studio.startDemo(.rotation)

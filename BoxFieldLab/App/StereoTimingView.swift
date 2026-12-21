@@ -34,7 +34,7 @@ struct StereoCadence: Sendable {
     }
 }
 
-/// Both pictures are the left eye. This exposes a timing error without
+/// Both pictures use one camera. This exposes a timing error without
 /// accidentally presenting two different instants as one stereo pair.
 struct StereoTimingView: View {
     let clip: ExternalStereoMovie
@@ -74,7 +74,9 @@ struct StereoTimingView: View {
             Text(explanation(assumed, at: pts))
                 .fixedSize(horizontal: false, vertical: true)
                 .font(StudioTheme.body)
-            Text("Both pictures use the left eye. The chart shows the offset from a 30 fps grid by pair number.")
+            Text(clip.stereoEnabled
+                 ? "Both pictures use the left eye. The chart shows the offset from a 30 fps grid by pair number."
+                 : "Both pictures use the base view. The chart shows the offset from a 30 fps grid by pair number.")
                 .font(StudioTheme.small).foregroundStyle(StudioTheme.muted)
                 .fixedSize(horizontal: false, vertical: true)
         }
@@ -85,7 +87,7 @@ struct StereoTimingView: View {
             guard let assumed, assumed != index else { return }
             do {
                 guard #available(macOS 26, visionOS 26, *) else { throw ExternalStereoMovie.Problem.decoder }
-                let result = try await gate.run { try await clip.leftImage(assumed) }
+                let result = try await gate.run { try await clip.timingImage(assumed) }
                 try Task.checkCancellation()
                 alternate = result
                 loaded = assumed
@@ -110,7 +112,7 @@ struct StereoTimingView: View {
             ZStack {
                 Color.black
                 if let image {
-                    Image(image, scale: 1, label: Text("Left eye")).resizable().scaledToFit()
+                    Image(image, scale: 1, label: Text(clip.stereoEnabled ? "Left eye" : "Base view")).resizable().scaledToFit()
                 } else if sample == nil { Text("Out of range") }
                 else if failed { Text("Picture unavailable") }
                 else { ProgressView() }

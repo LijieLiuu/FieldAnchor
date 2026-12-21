@@ -5,6 +5,22 @@ import VideoToolbox
 /// Read-only spatial video. Its presentation times are independent of
 /// the active take, synthetic camera and reconstruction clock.
 struct ExternalStereoMovie: Sendable {
+    /// Select the decode path once, before reading any pictures. A broken
+    /// stereo stream must never be reinterpreted as a successful mono read.
+    enum ViewPolicy: Sendable {
+        case stereo, available, baseOnly
+
+        func usesStereo(supported: Bool) throws -> Bool {
+            switch self {
+            case .stereo:
+                guard supported else { throw Problem.decoder }
+                return true
+            case .available: return supported
+            case .baseOnly: return false
+            }
+        }
+    }
+
     enum Problem: String, LocalizedError {
         case file = "Choose a local, self-contained MOV up to 180 MiB."
         case changed = "The movie changed during inspection. Open it again."
@@ -14,10 +30,11 @@ struct ExternalStereoMovie: Sendable {
         case color = "Inspection supports SDR video with BT.709 color tags."
         case timing = "Choose a movie up to 60 seconds and 3,600 images per eye with increasing presentation times starting at zero."
         case edit = "Inspection supports one continuous video segment at its original speed."
-        case lead = "The first stereo pair could not be decoded. Try the original untrimmed movie."
+        case lead = "The first frame could not be decoded. Try the original untrimmed movie."
         case reordering = "Inspection supports at most 16 pictures that display before a sync picture but decode after it."
         case decoder = "A stereo MV-HEVC decoder is required to inspect both eyes."
         case frame = "Both eyes could not be decoded at the selected movie timestamp."
+        case baseFrame = "The base video frame could not be decoded at the selected timestamp."
         var errorDescription: String? { rawValue }
     }
 
@@ -28,6 +45,7 @@ struct ExternalStereoMovie: Sendable {
     let baselineMeters: Double
     let horizontalFOVDegrees: Double
     let adjustment: Double
+    let stereoEnabled: Bool
     private let file: ScopedFile
     private let stamp: FileStamp
     private let layerIDs: [Int64]
@@ -184,7 +202,7 @@ struct ExternalStereoMovie: Sendable {
     }
 
     @available(macOS 26, visionOS 26, *)
-    static func open(_ file: ScopedFile) async throws -> Self {
+    static func open(_ file: ScopedFile, policy: ViewPolicy = .stereo) async throws -> Self {
         try Task.checkCancellation()
         guard let asset = file.movieAsset, asset.referenceRestrictions.contains(.forbidAll) else { throw Problem.file }
         let stamp = try FileStamp(file.url)
@@ -236,16 +254,16 @@ struct ExternalStereoMovie: Sendable {
             }
             if matchesGrid(.zero) || matchesGrid(clippedHead) { throw Problem.reserved }
         }
-        guard VTIsStereoMVHEVCDecodeSupported() else { throw Problem.decoder }
+        let stereo = try policy.usesStereo(supported: VTIsStereoMVHEVCDecodeSupported())
         guard try FileStamp(file.url) == stamp else { throw Problem.changed }
         let movie = Self(timestamps: samples.times, duration: range.duration, width: width, height: height,
                          baselineMeters: Double(baseline) / 1_000_000, horizontalFOVDegrees: Double(fov) / 1_000,
-                         adjustment: Double(shift) / 10_000, file: file, stamp: stamp, layerIDs: layout.layerIDs,
-                         readStarts: samples.starts)
+                         adjustment: Double(shift) / 10_000, stereoEnabled: stereo,
+                         file: file, stamp: stamp, layerIDs: layout.layerIDs, readStarts: samples.starts)
         // A passthrough cut can leave pictures before its first decodable
         // sync point. Reject an empty lead instead of shifting pair numbers.
         do { _ = try await movie.pictures(0) }
-        catch Problem.frame {
+        catch Problem.frame, Problem.baseFrame {
             try Task.checkCancellation()
             throw Problem.lead
         }
@@ -262,9 +280,16 @@ struct ExternalStereoMovie: Sendable {
     }
 
     @available(macOS 26, visionOS 26, *)
-    private func pictures(_ index: Int) async throws -> (CMTaggedDynamicBuffer, CMTaggedDynamicBuffer) {
+    private enum Pictures: Sendable {
+        case eyes(CVReadOnlyPixelBuffer, CVReadOnlyPixelBuffer)
+        case base(CVReadOnlyPixelBuffer)
+    }
+
+    @available(macOS 26, visionOS 26, *)
+    private func pictures(_ index: Int) async throws -> Pictures {
         try Task.checkCancellation()
-        guard timestamps.indices.contains(index) else { throw Problem.frame }
+        let invalid = stereoEnabled ? Problem.frame : Problem.baseFrame
+        guard timestamps.indices.contains(index) else { throw invalid }
         let source = try await validatedFile()
         guard let asset = source.movieAsset,
               let track = try await asset.loadTracks(withMediaType: .video).first else { throw Problem.changed }
@@ -272,12 +297,12 @@ struct ExternalStereoMovie: Sendable {
         let end = index + 1 == timestamps.count ? duration : timestamps[index + 1]
         let start = readStarts[index]
         reader.timeRange = CMTimeRange(start: timestamps[start], end: end)
-        let settings: [String: Any] = [
-            kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
-            AVVideoDecompressionPropertiesKey: [
+        var settings: [String: Any] = [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA]
+        if stereoEnabled {
+            settings[AVVideoDecompressionPropertiesKey] = [
                 kVTDecompressionPropertyKey_RequestedMVHEVCVideoLayerIDs as String: layerIDs
             ]
-        ]
+        }
         let output = AVAssetReaderTrackOutput(track: track, outputSettings: settings)
         let provider = reader.outputProvider(for: output)
         try Task.checkCancellation()
@@ -287,32 +312,57 @@ struct ExternalStereoMovie: Sendable {
         defer { if reader.status == .reading { reader.cancelReading() } }
         for prior in start..<index {
             try Task.checkCancellation()
-            guard try await provider.next()?.presentationTimeStamp == timestamps[prior] else { throw Problem.frame }
+            guard try await provider.next()?.presentationTimeStamp == timestamps[prior] else { throw invalid }
         }
         try Task.checkCancellation()
-        guard let sample = try await provider.next(), sample.presentationTimeStamp == timestamps[index],
-              case let .taggedBuffers(buffers) = sample.content, let views = Layout(buffers.map(\.tags)),
-              views.layerIDs == layerIDs else { throw Problem.frame }
+        guard let sample = try await provider.next(), sample.presentationTimeStamp == timestamps[index]
+        else { throw invalid }
+        let images: Pictures
+        switch sample.content {
+        case let .taggedBuffers(buffers) where stereoEnabled:
+            guard let views = Layout(buffers.map(\.tags)), views.layerIDs == layerIDs,
+                  case let .pixelBuffer(left) = buffers[views.leftIndex].content,
+                  case let .pixelBuffer(right) = buffers[views.rightIndex].content else { throw invalid }
+            images = .eyes(left, right)
+        case let .pixelBuffer(base) where !stereoEnabled:
+            images = .base(base)
+        default: throw invalid
+        }
         try Task.checkCancellation()
-        guard try await provider.next() == nil, reader.status == .completed else { throw Problem.frame }
+        guard try await provider.next() == nil, reader.status == .completed else { throw invalid }
         try Task.checkCancellation()
         guard try FileStamp(file.url) == stamp else { throw Problem.changed }
-        return (buffers[views.leftIndex], buffers[views.rightIndex])
+        return images
     }
 
-    /// Use the same indexed reader and tag validation for a timing
-    /// comparison. Only the left image is kept and no matcher is run.
+    /// A timing comparison needs only one consistent view. An untagged
+    /// base-layer buffer carries no trustworthy left/right identification.
+    @available(macOS 26, visionOS 26, *)
+    func timingImage(_ index: Int) async throws -> CGImage {
+        let image: CVReadOnlyPixelBuffer
+        switch try await pictures(index) {
+        case let .eyes(left, _): image = left
+        case let .base(base): image = base
+        }
+        do {
+            return try autoreleasepool {
+                try StereoMovieFrame.image(image, width: width, height: height)
+            }
+        } catch StereoMovieFrame.Problem.frame {
+            throw stereoEnabled ? Problem.frame : Problem.baseFrame
+        }
+    }
+
     @available(macOS 26, visionOS 26, *)
     func leftImage(_ index: Int) async throws -> CGImage {
-        let (left, _) = try await pictures(index)
-        return try autoreleasepool {
-            try StereoMovieFrame.image(left, width: width, height: height)
-        }
+        guard stereoEnabled else { throw Problem.decoder }
+        return try await timingImage(index)
     }
 
     @available(macOS 26, visionOS 26, *)
     func decode(_ index: Int) async throws -> StereoInspection {
-        let (leftBuffer, rightBuffer) = try await pictures(index)
+        guard stereoEnabled, case let .eyes(leftBuffer, rightBuffer) = try await pictures(index)
+        else { throw Problem.decoder }
         return try autoreleasepool {
             let left = try StereoMovieFrame.image(leftBuffer, width: width, height: height)
             let right = try StereoMovieFrame.image(rightBuffer, width: width, height: height)

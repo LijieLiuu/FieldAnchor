@@ -137,7 +137,14 @@ struct StereoMovieFrame: Sendable {
     @available(macOS 26, visionOS 26, *)
     static func image(_ buffer: CMTaggedDynamicBuffer, width: Int, height: Int) throws -> CGImage {
         try Task.checkCancellation()
-        guard let rgb, case let .pixelBuffer(surface) = buffer.content else { throw Problem.frame }
+        guard case let .pixelBuffer(surface) = buffer.content else { throw Problem.frame }
+        return try image(surface, width: width, height: height)
+    }
+
+    @available(macOS 26, visionOS 26, *)
+    static func image(_ surface: CVReadOnlyPixelBuffer, width: Int, height: Int) throws -> CGImage {
+        try Task.checkCancellation()
+        guard let rgb else { throw Problem.frame }
         return try surface.withUnsafeBuffer { raw in
             let frame = CIImage(cvPixelBuffer: raw)
             guard CVPixelBufferGetPixelFormatType(raw) == kCVPixelFormatType_32BGRA,

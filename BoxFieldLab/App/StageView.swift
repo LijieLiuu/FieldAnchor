@@ -320,10 +320,10 @@ struct PlayerSurface: NSViewRepresentable {
     static func dismantleNSView(_ view: NSView, coordinator: ()) { (view.layer as? AVPlayerLayer)?.player = nil }
 }
 #else
-private final class PlaybackView: UIView {
+final class PlaybackView: UIView {
     override class var layerClass: AnyClass { AVPlayerLayer.self }
 }
-private struct PlayerSurface: UIViewRepresentable {
+struct PlayerSurface: UIViewRepresentable {
     let player: AVPlayer
     func makeUIView(context: Context) -> PlaybackView {
         let view = PlaybackView()
