@@ -5,49 +5,91 @@ import Testing
 
 @Suite("Recording and decision time grids")
 struct CaptureGridTests {
-    @Test func twoRoundedEndpointsCannotChangeTheReturnGate() throws {
-        // Shift each endpoint independently in 50 ns steps on either side
-        // of a motion reset or a hard loss. This is a concentrated boundary
-        // test, not a model of how often anchors reach those thresholds.
+    // Shift each endpoint in 50 ns steps. Concentrating cases near a
+    // decision boundary exercises ties without estimating field incidence.
+    private func disagreements(starts: [Double], lags: [Double],
+                               rejected: TrackingDecision, accepted: TrackingDecision,
+                               trace: (Double, Double, Double) -> [RawTrackedObservation]) throws -> Int {
         let wide = ProcessInfo.processInfo.environment["FIELDANCHOR_SWEEP_TICKS"] == "1"
         let phases = wide ? Array(-10...10) : [-9, 0, 1, 8]
         let offsets = wide ? Array(-30...30) : [-18, -11, -9, 0, 9, 11, 18]
-        var mismatches = 0, outliers = 0, accepted = 0
-        for start in [0.0, 70_000.0] {
-            for lag in [0.0, 0.04] {
-                for limit in [0.25, 0.75] {
-                    for phase in phases {
-                        let first = start + 0.1 + Double(phase) * 0.05e-6
-                        for offset in offsets {
-                            let next = first + limit + Double(offset) * 0.05e-6
-                            var live = LiveTracking(parameters: .defaults)
-                            live.arm(at: start)
-                            for point in [observation(start, kind: .phone), observation(first, kind: .phone),
-                                          observation(start + 0.12, kind: .phone, detected: false),
-                                          observation(next, x: limit == 0.25 ? 0.1 : 2.6, kind: .phone)] {
-                                live.consume(.update(point), receivedAt: point.timestamp + lag)
-                            }
-                            let frame = live.sample(at: next + lag, relative: true)
-                            live.stopRecording(at: next + lag + 0.1)
-                            guard let take = live.recording, take.frames.count == 5 else {
-                                Issue.record("Dropped an event near a reset boundary")
-                                return
-                            }
-                            let replay = try PreparedReplay(SpatialTake.decode(take.encode()))
-                            let moved = simd_distance(frame.state.displayWorldTransform.translation,
-                                                      replay.state(atDelivery: 3).displayWorldTransform.translation)
-                            if frame.decision != replay.checkpoints[3].decision ||
-                                frame.state.trackingState != replay.state(atDelivery: 3).trackingState ||
-                                moved > 1e-5 { mismatches += 1 }
-                            if frame.decision == .outlier { outliers += 1 }
-                            if frame.decision == .reacquired { accepted += 1 }
+        var mismatches = 0, rejections = 0, acceptances = 0
+        for start in starts {
+            for lag in lags {
+                for phase in phases {
+                    for offset in offsets {
+                        let points = trace(start, Double(phase) * 0.05e-6, Double(offset) * 0.05e-6)
+                        var live = LiveTracking(parameters: .defaults)
+                        live.arm(at: start)
+                        for point in points {
+                            live.consume(.update(point), receivedAt: point.timestamp + lag)
                         }
+                        let delivery = try #require(points.last).timestamp + lag
+                        let frame = live.sample(at: delivery, relative: true)
+                        live.stopRecording(at: delivery + 0.1)
+                        let take = try #require(live.recording)
+                        try #require(take.frames.count == points.count + 1 && take.frames.last?.event == .end)
+
+                        // Compare the last actual delivery, before the synthetic stop.
+                        let replay = try PreparedReplay(SpatialTake.decode(take.encode()))
+                        let index = points.count - 1
+                        let state = replay.state(atDelivery: index)
+                        let a = frame.state.displayWorldTransform
+                        let b = state.displayWorldTransform
+                        let agrees = frame.decision == replay.checkpoints[index].decision &&
+                            frame.state.trackingState == state.trackingState &&
+                            simd_distance(a.translation, b.translation) <= 1e-5 &&
+                            angularDistance(simd_quatf(a), simd_quatf(b)) <= 0.002
+                        if !agrees { mismatches += 1 }
+                        if frame.decision == rejected { rejections += 1 }
+                        if frame.decision == accepted { acceptances += 1 }
                     }
                 }
             }
         }
-        #expect(outliers > 0 && accepted > 0)
-        #expect(outliers + accepted == 8 * phases.count * offsets.count)
+        // A gate that always returns the same answer would also agree with itself.
+        #expect(rejections > 0 && acceptances > 0)
+        #expect(rejections + acceptances == starts.count * lags.count * phases.count * offsets.count)
+        return mismatches
+    }
+
+    @Test func twoRoundedEndpointsCannotChangeTheReturnGate() throws {
+        var mismatches = 0
+        for limit in [0.25, 0.75] {
+            mismatches += try disagreements(starts: [0, 70_000], lags: [0, 0.04],
+                                           rejected: .outlier, accepted: .reacquired) { start, phase, offset in
+                let first = start + 0.1 + phase
+                let next = first + limit + offset
+                return [observation(start, kind: .phone), observation(first, kind: .phone),
+                        observation(start + 0.12, kind: .phone, detected: false),
+                        observation(next, x: limit == 0.25 ? 0.1 : 2.6, kind: .phone)]
+            }
+        }
+        #expect(mismatches == 0)
+    }
+
+    @Test func uprightTurnDwellSurvivesCapture() throws {
+        let mismatches = try disagreements(starts: [0.00000042, 70_000.00000031], lags: [0.00000023, 0.04000051],
+                                          rejected: .yawRejected, accepted: .turnConfirmed) { start, phase, offset in
+            let first = start + 0.08 + phase
+            // Keep the candidate heading consistent while straddling its 480 ms dwell.
+            return [observation(start)] + (0...12).map {
+                observation(first + Double($0) * (0.48 + offset) / 12, yaw: .pi)
+            }
+        }
+        #expect(mismatches == 0)
+    }
+
+    @Test func learnedCadenceSurvivesCapture() throws {
+        let mismatches = try disagreements(starts: [0.00000042, 70_000.00000031], lags: [0.00000023, 0.04000051],
+                                          rejected: .outlier, accepted: .reacquired) { start, phase, offset in
+            // Two intervals near 120 ms establish a learned deadline near
+            // 300 ms. Sweep the 3.5 µs allowance as well as the cadence.
+            let first = start + 0.12 + phase
+            let second = first + 0.12 + phase
+            return [observation(start), observation(first), observation(second),
+                    observation(second + 0.300003 + offset, x: 0.1)]
+        }
         #expect(mismatches == 0)
     }
 
