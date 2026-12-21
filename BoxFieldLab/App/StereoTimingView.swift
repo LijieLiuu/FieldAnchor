@@ -1,39 +1,6 @@
 import CoreMedia
 import SwiftUI
 
-/// A counterfactual diagnostic, never a source of timestamps for playback.
-/// Compare frame number i with i/30, then ask which frame a constant-rate
-/// lookup would request at the real PTS. These are different questions.
-struct StereoCadence: Sendable {
-    let offsetMilliseconds: [Double]
-    let peakIndex: Int
-
-    init(times: [CMTime]) {
-        // ExternalStereoMovie validates increasing nonnegative timestamps,
-        // a 60 s duration and no more than 3600 pairs. Subtract as integers
-        // before converting to Double so an exact grid reports zero drift.
-        var offsets = [Double]()
-        var peak = 0
-        offsets.reserveCapacity(times.count)
-        for (i, t) in times.enumerated() {
-            let delta = 30 * t.value - Int64(i) * Int64(t.timescale)
-            offsets.append(Double(delta) / (30 * Double(t.timescale)) * 1_000)
-            if abs(offsets[i]) > abs(offsets[peak]) { peak = i }
-        }
-        offsetMilliseconds = offsets
-        peakIndex = peak
-    }
-
-    /// Selection uses floor at the query, including an exact frame start.
-    /// Do not clamp a request past the end to an unrelated last picture.
-    static func assumedIndex(at pts: CMTime, count: Int) -> Int? {
-        guard pts.isNumeric, pts.epoch == 0, pts >= .zero,
-              pts <= CMTime(value: 60, timescale: 1) else { return nil }
-        let candidate = Int(pts.convertScale(30, method: .roundTowardZero).value)
-        return (0..<count).contains(candidate) ? candidate : nil
-    }
-}
-
 /// Both pictures use one camera. This exposes a timing error without
 /// accidentally presenting two different instants as one stereo pair.
 struct StereoTimingView: View {

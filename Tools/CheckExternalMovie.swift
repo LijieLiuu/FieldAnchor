@@ -24,9 +24,10 @@ import VideoToolbox
             var arguments = Array(CommandLine.arguments.dropFirst())
             let edits = arguments.first == "--apple-edits"
             let base = arguments.first == "--base"
-            if edits || base { arguments.removeFirst() }
+            let timing = arguments.first == "--timing"
+            if edits || base || timing { arguments.removeFirst() }
             guard arguments.count == 1, let path = arguments.first else {
-                throw Failure("Pass one local spatial MOV file, optionally after --apple-edits or --base.")
+                throw Failure("Pass one local spatial MOV file, optionally after --apple-edits, --timing or --base.")
             }
             let file = ScopedFile(URL(fileURLWithPath: path))
             if edits {
@@ -36,10 +37,63 @@ import VideoToolbox
                       SHA256.hash(data: bytes).map({ String(format: "%02x", $0) }).joined() == expected
                 else { throw Failure("Use the original Apple MV-HEVC sample with SHA-256 " + expected + ".") }
             }
-            try await check(file, edits: edits, base: base)
+            if timing { try await compareTiming(ExternalStereoMovie.open(file, policy: .stereo)) }
+            else { try await check(file, edits: edits, base: base) }
         } catch {
             FileHandle.standardError.write(Data("Stereo verification failed. \(error.localizedDescription)\n".utf8))
             exit(1)
+        }
+    }
+
+    /// Two passes in opposite order, at most 240 unique positions per pass.
+    /// The counterfactual lookup costs the same on both paths. Report it
+    /// separately. No view layout, video playback, display or indexing here.
+    @available(macOS 26, *)
+    private static func compareTiming(_ movie: ExternalStereoMovie) async throws {
+        let count = movie.timestamps.count
+        let n = min(count, 240)
+        _ = try await movie.decode(0)
+        _ = try await movie.timingImage(0)
+        print("pass,index,order,primary,alternate,primary_ms,alternate_ms,extra_raster_bytes,rgba_equal")
+        for pass in 0..<2 {
+            for step in 0..<n {
+                let k = pass == 0 ? step : n - 1 - step
+                let index = n == 1 ? 0 : k * (count - 1) / (n - 1)
+                let other = StereoCadence.assumedIndex(at: movie.timestamps[index], count: count)
+                let fullFirst = (k + pass).isMultiple(of: 2)
+                var reference: SHA256.Digest?
+                var rows = [String]()
+                for (order, match) in [fullFirst, !fullFirst].enumerated() {
+                    let start = DispatchTime.now().uptimeNanoseconds
+                    let image: CGImage
+                    let extra: Int
+                    if match {
+                        let pair = try await movie.decode(index)
+                        image = pair.left
+                        extra = pair.right.bytesPerRow * pair.right.height
+                    } else {
+                        image = try await movie.timingImage(index)
+                        extra = 0
+                    }
+                    let primary = DispatchTime.now().uptimeNanoseconds - start
+                    var alternate = 0.0
+                    if let other, other != index {
+                        let begin = DispatchTime.now().uptimeNanoseconds
+                        _ = try await movie.timingImage(other)
+                        alternate = Double(DispatchTime.now().uptimeNanoseconds - begin) / 1e6
+                    }
+                    let check = try digest(image)
+                    if let reference, check != reference {
+                        throw Failure("Left picture mismatch at index \(index).")
+                    }
+                    reference = check
+                    let mode = match ? "matched" : "timing"
+                    let row = "\(pass),\(index),\(order),\(mode),\(other.map(String.init) ?? ""),"
+                    rows.append(row + String(format: "%.6f,%.6f,", Double(primary) / 1e6, alternate)
+                                + "\(extra),1")
+                }
+                print(rows.joined(separator: "\n"))
+            }
         }
     }
 

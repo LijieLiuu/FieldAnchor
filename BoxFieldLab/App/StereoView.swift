@@ -13,6 +13,17 @@ enum StereoSource {
     case external(ExternalStereoMovie)
 }
 
+/// A full pair can satisfy a timing request. A single picture must never
+/// be promoted to a matched pair, even when the selected PTS is unchanged.
+struct StereoReadRequest: Sendable, Equatable {
+    let index: Int
+    let needsPair: Bool
+
+    func canReuse(index loaded: Int?, hasPair: Bool, hasPicture: Bool) -> Bool {
+        loaded == index && (hasPair || (!needsPair && hasPicture))
+    }
+}
+
 struct StereoView: View {
     let frame: StereoSource
     let back: () -> Void
@@ -31,7 +42,7 @@ struct StereoView: View {
 
     @State private var data: Data?
     @State private var stereo: StereoInspection?
-    @State private var baseImage: CGImage?
+    @State private var timingImage: CGImage?
     @State private var error: String?
     @State private var mode = Mode.matches
     @State private var selected = 0
@@ -49,8 +60,10 @@ struct StereoView: View {
         return nil
     }
 
-    private var request: Int? {
-        external != nil && (preview != nil || dragging || phase == .background) ? nil : index
+    private var request: StereoReadRequest? {
+        guard let external else { return .init(index: index, needsPair: true) }
+        guard preview == nil, !dragging, phase != .background else { return nil }
+        return .init(index: index, needsPair: external.stereoEnabled && mode != .timing)
     }
     #if os(visionOS)
     @State private var status = "Preparing presentation"
@@ -94,13 +107,13 @@ struct StereoView: View {
                             let start = restart ? 0 : index
                             preview = NativeClipPreview(movie, start: start)
                             stereo = nil
-                            baseImage = nil
+                            timingImage = nil
                             resultIndex = nil
                         } label: {
                             Label(restart ? "Replay" : "Play", systemImage: restart ? "arrow.counterclockwise" : "play.fill")
                         }
                         .keyboardShortcut(.space, modifiers: [])
-                        .disabled(dragging || phase == .background || (stereo == nil && baseImage == nil) || resultIndex != index)
+                        .disabled(dragging || phase == .background || (stereo == nil && timingImage == nil) || resultIndex != index)
                         .accessibilityHint(restart ? "Play from the first pair." : "Start a muted preview at this pair.")
                     }
                     Button("Done", action: back).keyboardShortcut(.cancelAction)
@@ -126,6 +139,13 @@ struct StereoView: View {
             }
             if let external, preview == nil {
                 StereoNativeTransport(movie: external, index: $index, dragging: $dragging)
+                if external.stereoEnabled {
+                    modes(width: external.width, height: external.height)
+                } else {
+                    Text("Stereo decoding unavailable  ·  Comparing one camera at two times")
+                        .foregroundStyle(StudioTheme.amber)
+                        .font(StudioTheme.small)
+                }
             }
             if let preview {
                 NativeClipPlayer(preview: preview) { sample, message in
@@ -135,27 +155,14 @@ struct StereoView: View {
                     previewMessage = message
                 }
                 .id(ObjectIdentifier(preview))
-            } else if let external, let baseImage, resultIndex == index {
-                Text("Stereo decoding unavailable  ·  Comparing one camera at two times")
-                    .foregroundStyle(StudioTheme.amber)
-                    .font(StudioTheme.small)
+            } else if let external, let timingImage, resultIndex == index, !external.stereoEnabled || mode == .timing {
                 if request != nil {
-                    StereoTimingView(clip: external, original: baseImage, gate: gate, index: $index)
+                    StereoTimingView(clip: external, original: timingImage, gate: gate, index: $index)
                         .id(index)
                 }
             } else if let stereo, resultIndex == index {
-                HStack(spacing: controlSpacing) {
-                    choice(.matches)
-                    choice(.coverage)
-                    choice(.left)
-                    choice(.right)
-                    if external != nil { choice(.timing) }
-                    #if os(visionOS)
-                    if #available(visionOS 26.0, *), data != nil { choice(.spatial) }
-                    #endif
-                    Spacer()
-                    Text(String(format: "%d × %d per eye", stereo.left.width, stereo.left.height))
-                        .foregroundStyle(StudioTheme.muted).font(StudioTheme.small)
+                if external == nil {
+                    modes(width: stereo.left.width, height: stereo.left.height)
                 }
                 if mode == .timing, let external {
                     if request != nil {
@@ -183,7 +190,13 @@ struct StereoView: View {
                     } else if dragging {
                         Text("Release to inspect this pair.").foregroundStyle(StudioTheme.muted)
                     } else {
-                        ProgressView(external?.stereoEnabled == false ? "Reading the base view…" : "Preparing both eyes for comparison…")
+                        if external?.stereoEnabled == false {
+                            ProgressView("Reading the base view…")
+                        } else if request?.needsPair == false {
+                            ProgressView("Reading the left eye…")
+                        } else {
+                            ProgressView("Preparing both eyes for comparison…")
+                        }
                     }
                 }.frame(maxWidth: .infinity)
             }
@@ -219,9 +232,10 @@ struct StereoView: View {
             }
         }
         .task(id: request) {
-            guard let request, (stereo == nil && baseImage == nil) || resultIndex != request else { return }
+            guard let request, !request.canReuse(index: resultIndex, hasPair: stereo != nil,
+                                                 hasPicture: timingImage != nil) else { return }
             stereo = nil
-            baseImage = nil
+            timingImage = nil
             error = nil
             do {
                 let pair: StereoInspection
@@ -236,15 +250,15 @@ struct StereoView: View {
                     source = snapshot.data
                 case let .external(movie):
                     guard #available(macOS 26, visionOS 26, *) else { throw ExternalStereoMovie.Problem.decoder }
-                    if !movie.stereoEnabled {
-                        let image = try await gate.run { try await movie.timingImage(request) }
+                    if !request.needsPair {
+                        let image = try await gate.run { try await movie.timingImage(request.index) }
                         try Task.checkCancellation()
                         guard self.request == request else { return }
-                        baseImage = image
-                        resultIndex = request
+                        timingImage = image
+                        resultIndex = request.index
                         return
                     }
-                    pair = try await gate.run { try await movie.decode(request) }
+                    pair = try await gate.run { try await movie.decode(request.index) }
                     source = nil
                 case let .movie(selection):
                     guard #available(macOS 26, visionOS 26, *) else { throw StereoMovieFrame.Problem.decoder }
@@ -253,7 +267,7 @@ struct StereoView: View {
                 }
                 try Task.checkCancellation()
                 guard self.request == request else { return }
-                resultIndex = request
+                resultIndex = request.index
                 data = source
                 selected = nearest(to: CGPoint(x: Double(pair.left.width) / 2, y: Double(pair.left.height) / 2), in: pair)
                 #if os(visionOS) && targetEnvironment(simulator)
@@ -263,9 +277,25 @@ struct StereoView: View {
                 stereo = pair
             } catch {
                 guard !Task.isCancelled, self.request == request else { return }
-                resultIndex = request
+                resultIndex = request.index
                 self.error = error.localizedDescription
             }
+        }
+    }
+
+    private func modes(width: Int, height: Int) -> some View {
+        HStack(spacing: controlSpacing) {
+            choice(.matches)
+            choice(.coverage)
+            choice(.left)
+            choice(.right)
+            if external != nil { choice(.timing) }
+            #if os(visionOS)
+            if #available(visionOS 26.0, *), data != nil { choice(.spatial) }
+            #endif
+            Spacer()
+            Text(String(format: "%d × %d per eye", width, height))
+                .foregroundStyle(StudioTheme.muted).font(StudioTheme.small)
         }
     }
 

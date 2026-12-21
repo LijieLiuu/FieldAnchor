@@ -7,6 +7,20 @@ import VideoToolbox
 @Suite("Native sample browser and import arbitration", .serialized)
 @MainActor
 struct StereoNativeTransportTests {
+    @Test func timingUsesOnePictureUntilCoverageIsRequested() {
+        let timing = StereoReadRequest(index: 120, needsPair: false)
+        let coverage = StereoReadRequest(index: 120, needsPair: true)
+        #expect(timing != coverage)
+        for read in [timing, coverage] {
+            #expect(read.canReuse(index: 120, hasPair: true, hasPicture: false))
+            #expect(!read.canReuse(index: 119, hasPair: true, hasPicture: true))
+            #expect(!read.canReuse(index: nil, hasPair: false, hasPicture: false))
+            #expect(!read.canReuse(index: 120, hasPair: false, hasPicture: false))
+        }
+        #expect(timing.canReuse(index: 120, hasPair: false, hasPicture: true))
+        #expect(!coverage.canReuse(index: 120, hasPair: false, hasPicture: true))
+    }
+
     @Test func nativeIntervalsIncludeEveryStartAndATinyLastCell() {
         let stamps = [0, 1_001, 2_500, 3_700, 5_300].map { CMTime(value: Int64($0), timescale: 30_000) }
         let end = CMTime(value: 5_301, timescale: 30_000)
