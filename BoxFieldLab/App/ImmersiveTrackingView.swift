@@ -5,7 +5,7 @@ import SwiftUI
 struct ImmersiveTrackingView: View {
     let studio: AppModel
     @State private var id = UUID()
-    @State private var updates: EventSubscription?
+    @State private var subscriptions: [EventSubscription] = []
     @Environment(\.openWindow) private var openWindow
     #if targetEnvironment(simulator)
     @Environment(\.dismissWindow) private var dismissWindow
@@ -30,7 +30,7 @@ struct ImmersiveTrackingView: View {
             studio.options.showField && !studio.analytic && !studio.options.showSection
         RealityView { [weak studio] content, attachments in
             guard let studio, !Task.isCancelled, studio.space == .opening || studio.space == .open else { return }
-            updates?.cancel()
+            subscriptions.forEach { $0.cancel() }
             renderer.mount(owner)
             content.add(renderer.rootEntity)
             // Keep this outside the field hierarchy. It must remain available
@@ -40,10 +40,27 @@ struct ImmersiveTrackingView: View {
                 recovery.isEnabled = !studio.hasVisibleWindow
                 content.add(recovery)
             }
-            updates = content.subscribe(to: SceneEvents.Update.self) { [weak studio] _ in
-                guard let studio, studio.renderer.presentation == owner else { return }
+            let handleProbe: @MainActor (FieldRenderer.ProbeInput, Entity) -> Void = { [weak studio] input, entity in
+                guard let studio, Self.canEditSection(studio, owner: owner),
+                      let edit = studio.renderer.probeEdit(input, on: entity, owner: owner,
+                                                           options: studio.options) else { return }
+                switch edit {
+                case .examples: studio.placeExampleProbes()
+                case .clear: studio.clearProbes()
+                case let .set(index, probe): studio.setProbe(probe, at: index)
+                }
+                // Publish the adjusted reading before the next VoiceOver step.
                 studio.updateScene()
             }
+            subscriptions = [
+                content.subscribe(to: SceneEvents.Update.self) { [weak studio] _ in
+                    guard let studio, studio.renderer.presentation == owner else { return }
+                    studio.updateScene()
+                },
+                content.subscribe(to: AccessibilityEvents.CustomAction.self) { handleProbe(.custom($0.key), $0.entity) },
+                content.subscribe(to: AccessibilityEvents.Increment.self) { handleProbe(.increment, $0.entity) },
+                content.subscribe(to: AccessibilityEvents.Decrement.self) { handleProbe(.decrement, $0.entity) }
+            ]
             studio.installed()
             if let error = renderer.geometryError { studio.issue = error }
             studio.updateScene()
@@ -87,22 +104,16 @@ struct ImmersiveTrackingView: View {
             SpatialTapGesture()
                 .targetedToEntity(renderer.section)
                 .onEnded { value in
-                    guard studio.space == .open, renderer.presentation == owner,
-                          studio.options.showSection, renderer.section.isEnabledInHierarchy else { return }
+                    guard Self.canEditSection(studio, owner: owner) else { return }
                     // Convert once to the section's unit space, including parent scale and rotation.
                     let p = value.convert(value.location3D, from: .local, to: renderer.section)
                     guard abs(p.z) <= 0.025 else { return }
-                    let now = CACurrentMediaTime()
-                    let state = studio.isReplay
-                        ? studio.replay.sample(at: studio.movie?.time ?? studio.transport.time(at: now)).state
-                        : studio.live.sample(at: now, relative: false).state
-                    guard state.trackingState == .tracked else { return }
                     studio.pin(FieldProbe([p.x, p.y, 0]))
                 }
         )
         .onDisappear {
-            updates?.cancel()
-            updates = nil
+            subscriptions.forEach { $0.cancel() }
+            subscriptions.removeAll()
             guard renderer.presentation == owner else {
                 if renderer.presentation == nil && studio.space == .opening { studio.uninstalled() }
                 return
@@ -111,6 +122,17 @@ struct ImmersiveTrackingView: View {
             studio.assetStatus = "Load the immersive scene to inspect the asset."
             studio.uninstalled()
         }
+    }
+
+    private static func canEditSection(_ studio: AppModel, owner: UUID) -> Bool {
+        guard studio.space == .open, studio.hasVisibleWindow, studio.renderer.presentation == owner,
+              studio.options.showSection, studio.renderer.section.isEnabledInHierarchy,
+              studio.frame.state.trackingState == .tracked else { return false }
+        let now = CACurrentMediaTime()
+        let state = studio.isReplay
+            ? studio.replay.sample(at: studio.movie?.time ?? studio.transport.time(at: now)).state
+            : studio.live.sample(at: now, relative: false).state
+        return state.trackingState == .tracked
     }
 
     private func reopenControls() {

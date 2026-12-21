@@ -58,6 +58,7 @@ final class FieldRenderer {
     private var placement = ReplayPlacement.identity
     private var lastTime: Double?
     private var lastFallbackTime: Double?
+    private var inspection: Inspection?
 
     private struct Layout: Equatable {
         let center: SIMD3<Float>
@@ -91,6 +92,7 @@ final class FieldRenderer {
     func reset() {
         occlusion.clear()
         rootEntity.isEnabled = false
+        describeInspection(nil)
         lastRaw = nil
         lastDisplay = nil
         lastReference = nil
@@ -218,6 +220,7 @@ final class FieldRenderer {
             referenceDot.show(false)
         }
         guard visible else {
+            describeInspection(nil)
             rawTrail.clear()
             displayTrail.clear()
             return
@@ -255,7 +258,8 @@ final class FieldRenderer {
             externalField.orientation = simd_quatf(angle: Float((now * 0.35).truncatingRemainder(dividingBy: 2 * .pi)),
                                                   axis: [0, 1, 0])
         }
-        section.show(options.showSection && tracked)
+        let showSection = options.showSection && tracked
+        section.show(showSection)
         for (index, pin) in probes.enumerated() {
             let exists = analytic && options.probes.indices.contains(index)
             pin.show(exists)
@@ -263,6 +267,10 @@ final class FieldRenderer {
                 pin.position = options.probes[index].local
             }
         }
+        if analytic && (showSection || !options.probes.isEmpty) {
+            let mode: Inspection.Mode = !tracked ? .predicted : showSection ? .editing : .readOnly
+            describeInspection(Inspection(mode: mode, probes: options.probes))
+        } else { describeInspection(nil) }
 
         if debug.showRawTrail && options.showRaw && tracked, let rawTime = state.rawTimestamp {
             rawTrail.append(state.rawWorldTransform.transformPoint(layout.center), at: rawTime, opacity: 1)
@@ -382,6 +390,116 @@ final class FieldRenderer {
         #endif
     }
 
+    // Accessibility follows the object-local measurements. Neither a camera
+    // orbit nor a changing anchor pose requires new labels or scene elements.
+    private struct Inspection: Equatable {
+        enum Mode { case editing, readOnly, predicted }
+        let mode: Mode
+        let probes: [FieldProbe]
+        static let examples: LocalizedStringResource = "Place example probes"
+        static let perpendicular: LocalizedStringResource = "Place B a quarter turn from A"
+        static let clear: LocalizedStringResource = "Clear probes"
+
+        var section: AccessibilityComponent {
+            var item = AccessibilityComponent()
+            item.isAccessibilityElement = true
+            item.label = "Dipole field section"
+            switch probes.count {
+            case 0:
+                item.value = "No probes placed"
+                item.customActions = [Self.examples]
+            case 1:
+                item.value = "Probe A placed"
+                item.customActions = [Self.perpendicular, Self.clear]
+            default:
+                let ratio = probes[0].magnitude / probes[1].magnitude
+                item.value = "Modeled magnitude of A divided by B, \(ratio, format: .number.precision(.significantDigits(1...3)))"
+                item.customActions = [Self.clear]
+            }
+            return item
+        }
+
+        func pin(_ index: Int) -> AccessibilityComponent {
+            let probe = probes[index]
+            var item = AccessibilityComponent()
+            item.isAccessibilityElement = true
+            item.label = index == 0 ? "Probe A" : "Probe B"
+            let radius = simd_length(probe.local)
+            let length = FloatingPointFormatStyle<Float>.number.precision(.fractionLength(2))
+            let value = FloatingPointFormatStyle<Float>.number.precision(.fractionLength(3))
+            item.value = "Radius \(radius, format: length) object lengths. Modeled magnitude \(probe.magnitude, format: value) relative units."
+            let x = probe.local.x == 0 ? Float.zero : probe.local.x
+            let y = probe.local.y == 0 ? Float.zero : probe.local.y
+            let coordinates: LocalizedStringResource = "X \(x, format: length), Y \(y, format: length)"
+            item.customContent = [.init(label: "Local coordinates", value: coordinates, importance: .default)]
+            if mode == .editing {
+                #if os(visionOS)
+                item.traits = [.adjustable]
+                #endif
+                if probe.steppingRadius(outward: true) != nil { item.systemActions.insert(.increment) }
+                if probe.steppingRadius(outward: false) != nil { item.systemActions.insert(.decrement) }
+            } else if mode == .predicted {
+                item.customContent.append(.init(label: "Pose", value: "Predicted", importance: .high))
+            }
+            return item
+        }
+    }
+
+    private func describeInspection(_ next: Inspection?) {
+        guard inspection != next else { return }
+        let prior = inspection
+        inspection = next
+        if let next, next.mode == .editing {
+            section.components.set(next.section)
+        } else if prior?.mode == .editing {
+            section.components.remove(AccessibilityComponent.self)
+        }
+        for (index, pin) in probes.enumerated() {
+            let existed = prior?.probes.indices.contains(index) == true
+            if let next, next.probes.indices.contains(index) {
+                if existed, prior?.mode == next.mode, prior?.probes[index] == next.probes[index] { continue }
+                pin.components.set(next.pin(index))
+            } else if existed {
+                pin.components.remove(AccessibilityComponent.self)
+            }
+        }
+    }
+
+    enum ProbeInput {
+        case custom(LocalizedStringResource)
+        case increment, decrement
+    }
+
+    enum ProbeEdit: Equatable {
+        case examples, clear
+        case set(Int, FieldProbe)
+    }
+
+    /// Ignore detached controls and changes another window has made to the
+    /// inspected pair that have not reached the scene yet.
+    func probeEdit(_ input: ProbeInput, on entity: Entity, owner: UUID, options: StageOptions) -> ProbeEdit? {
+        guard presentation == owner, options.showSection, section.isEnabledInHierarchy,
+              entity.isEnabledInHierarchy, let inspection, inspection.mode == .editing,
+              inspection.probes == options.probes else { return nil }
+        switch input {
+        case let .custom(key):
+            guard entity === section else { return nil }
+            if options.probes.isEmpty { return key.key == Inspection.examples.key ? .examples : nil }
+            if key.key == Inspection.perpendicular.key, options.probes.count == 1 {
+                let a = options.probes[0].local
+                guard let b = FieldProbe([-a.y, a.x, 0]) else { return nil }
+                return .set(1, b)
+            }
+            return key.key == Inspection.clear.key ? .clear : nil
+        case .increment, .decrement:
+            guard let index = probes.firstIndex(where: { $0 === entity }),
+                  options.probes.indices.contains(index) else { return nil }
+            let outward = if case .increment = input { true } else { false }
+            guard let next = options.probes[index].steppingRadius(outward: outward) else { return nil }
+            return .set(index, next)
+        }
+    }
+
     private func ghostBox(_ color: FieldColor, opacity: Float) -> ModelEntity {
         let box = ModelEntity(mesh: unitBox, materials: [UnlitMaterial(color: color)])
         box.components.set(OpacityComponent(opacity: opacity))
@@ -446,6 +564,19 @@ final class FieldRenderer {
         }
 
         return root
+    }
+}
+
+private extension FieldProbe {
+    /// Match the numeric editor's annulus. Scaling at a diagonal can round a
+    /// boundary point just outside the allowed radius. Retry slightly inside.
+    func steppingRadius(outward: Bool) -> FieldProbe? {
+        let radius = simd_length(local)
+        let target: Float = min(1.45, max(0.1, radius + (outward ? 0.1 : -0.1)))
+        guard abs(radius - target) > 1e-6 else { return nil }
+        let direction = local / radius
+        return FieldProbe(direction * target) ??
+            FieldProbe(direction * (outward ? target.nextDown.nextDown : target.nextUp.nextUp))
     }
 }
 

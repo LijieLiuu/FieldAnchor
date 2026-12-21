@@ -48,6 +48,11 @@ struct StageView: View {
         let frame = studio.frame
         let camera = studio.previewCamera
         let parameters = studio.parameters
+        #if os(visionOS)
+        let toolSpacing: CGFloat = 16
+        #else
+        let toolSpacing: CGFloat = 8
+        #endif
         // Apply the accessibility preference to the viewport only. Saved
         // media stays reproducible regardless of the viewing device.
         var options = studio.options
@@ -109,7 +114,7 @@ struct StageView: View {
                         Text(studio.probeInstructions)
                             .font(StudioTheme.small).padding(8).background(.black.opacity(0.5), in: .capsule)
                     }
-                    HStack(spacing: 8) {
+                    HStack(spacing: toolSpacing) {
                         legend("Field", color: StudioTheme.cyan, enabled: $studio.options.showField)
                         legend("Raw", color: StudioTheme.coral, enabled: $studio.options.showRaw)
                         if frame.reference != nil {
