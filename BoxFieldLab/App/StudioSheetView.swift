@@ -605,9 +605,9 @@ struct StudioSheetView: View {
         Text("Choose Frame timing (Timing beside Inspect stereo frame) to compare consecutive pictures. Changes shows absolute RGB differences at 16×. Slide between pose times without seeking. Inputs shows how far the predictor would have moved without new reports.")
         Text("With stereo decoding, Inspect stereo frame reads both views of one sample. Export renders a new frame with your current filter.")
         if #available(macOS 26, visionOS 26, *) {
-            Text("Choose Freeze on a supported pair to compare the original with a reopened HEIC. Difference amplifies each channel 16×. The score uses the actual pixel change. Max detail can make the file larger.")
-        Text("Open a calibrated SDR spatial MOV to compare its two views at their original presentation times. Play a muted preview, then pause to inspect the pair. Timing compares the left eye with a 30 fps lookup at the same instant. Peak jumps to the largest offset. This read-only inspector has no poses or depth model.")
-            Text("For either movie, switch to Matches and choose Freeze to make a spatial photo from the selected pair. Difference magnifies the change after HEIC compression. Save HEIC writes the reviewed bytes for both eyes. Max detail may increase the file size.")
+            Text("Open a calibrated SDR spatial MOV. Play the muted preview, then pause. Timing compares the picture selected by the movie clock with a 30 fps lookup in the same view. Peak jumps to the largest offset. This read-only inspector has no poses or depth model.")
+            Text("With stereo decoding, switch to Matches to inspect both eyes at one time. With a single decoded view, use Timing. You can still open a saved spatial photo separately.")
+            Text("Choose Freeze on a supported pair to compare it with a reopened HEIC. Difference amplifies each channel 16×. The score uses the actual pixel change. Save HEIC writes the reviewed bytes for both eyes. Max detail may increase the file size.")
         }
     }
 }

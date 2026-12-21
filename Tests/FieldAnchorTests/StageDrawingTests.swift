@@ -232,15 +232,17 @@ struct StageDrawingTests {
         #expect(cache.layer(for: painter, scale: 2)?.includesGrid == true)
     }
 
-    @Test func recordedCanvasUsesOnlyTheCurrentProfileAndSize() async throws {
+    @Test(.timeLimit(.minutes(1)))
+    func recordedCanvasUsesOnlyTheCurrentProfileAndSize() async throws {
         let cache = StagePainter.Backdrop()
         func waitForLayer(scale: CGFloat) async throws -> StagePainter.Backdrop.Layer {
-            let end = ContinuousClock.now + .seconds(5)
-            while ContinuousClock.now < end {
+            // These probes also request the replacement after a stale draw
+            // finishes. Always check readiness when rescheduled. Cancellation
+            // from the test time limit interrupts the sleep if drawing stalls.
+            while true {
                 if let layer = cache.recording(for: size, scale: scale) { return layer }
                 try await Task.sleep(for: .milliseconds(2))
             }
-            throw CocoaError(.coderValueNotFound)
         }
         #expect(cache.recording(for: size, scale: 1) == nil)
         let rgb = try #require(CGColorSpace(name: CGColorSpace.sRGB))

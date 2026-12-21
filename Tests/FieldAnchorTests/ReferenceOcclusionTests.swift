@@ -7,9 +7,19 @@ import Testing
 
 /// These fixtures exercise the meshes shipped in this repository. The app
 /// itself uses ARKit's referenceObject.usdzFile and never unpacks the archive.
-@Suite("Live reference occlusion", .serialized,
+@Suite("Live reference occlusion", .serialized, .timeLimit(.minutes(1)),
        .enabled(if: MTLCreateSystemDefaultDevice() != nil, "RealityKit requires Metal"))
 @MainActor struct ReferenceOcclusionTests {
+    // Await the actual load, including a legitimate unavailable result.
+    // The suite's time limit applies per test case, even under instrumentation.
+    private func waitForLoad(_ occlusion: ReferenceOcclusion) async throws {
+        try #require(occlusion.status == .loading)
+        let finish = try #require(occlusion.loadCompletion)
+        await finish()
+        try #require(occlusion.status != .loading)
+        #expect(occlusion.loadCompletion == nil)
+    }
+
     private struct Metadata: Decodable {
         struct Geometry: Decodable {
             struct Box: Decodable {
@@ -73,11 +83,8 @@ import Testing
         refresh(.init(showSection: true))
         #expect(requests == 0)
         refresh()
-        let deadline = ContinuousClock.now + .seconds(12)
-        while renderer.occlusion.status == .loading {
-            try #require(ContinuousClock.now < deadline)
-            try await Task.sleep(for: .milliseconds(10))
-        }
+        try await waitForLoad(renderer.occlusion)
+        try #require(renderer.occlusion.status == .ready)
         let mask = try #require(renderer.rootEntity.findEntity(named: "Reference depth mask") as? ModelEntity)
         let parent = try #require(mask.parent)
         #expect(!mask.isEnabled && parent.name == "Reference pose" && parent.parent === renderer.rootEntity)
@@ -156,7 +163,9 @@ import Testing
         renderer.reset()
         refresh()
         #expect(renderer.occlusion.status == .loading && requests == 4)
+        let disabled = try #require(renderer.occlusion.loadCompletion)
         renderer.occlusion.enabled = false
+        await disabled()
         #expect(mask.parent == nil && parent.parent == nil && renderer.occlusion.status == .idle)
         renderer.unmount()
     }
@@ -183,12 +192,8 @@ import Testing
             }
         }
         func finish() async throws {
-            #expect(root.children.isEmpty && occlusion.status == .loading)
-            let deadline = ContinuousClock.now + .seconds(12)
-            while occlusion.status == .loading {
-                try #require(ContinuousClock.now < deadline)
-                try await Task.sleep(for: .milliseconds(10))
-            }
+            #expect(root.children.isEmpty)
+            try await waitForLoad(occlusion)
         }
 
         // A transient center error on the very first accepted observation
@@ -247,12 +252,8 @@ import Testing
             occlusion.update(owner: who, anchorID: id, frame: frame, fieldVisible: true, under: root) { _ in source }
         }
         func finishLoad() async throws {
-            #expect(occlusion.status == .loading && root.children.isEmpty)
-            let deadline = ContinuousClock.now + .seconds(12)
-            while occlusion.status == .loading {
-                try #require(ContinuousClock.now < deadline)
-                try await Task.sleep(for: .milliseconds(10))
-            }
+            #expect(root.children.isEmpty)
+            try await waitForLoad(occlusion)
             #expect(occlusion.status == .ready && root.children.count == 1)
             #expect(root.findEntity(named: "Reference depth mask")?.isEnabled == false)
         }
@@ -266,9 +267,11 @@ import Testing
         try await finishLoad()
         update(UUID(), other, kind: .box)
         #expect(occlusion.status == .loading && root.children.isEmpty)
-        await Task.yield()
+        let previousOwner = try #require(occlusion.loadCompletion)
         update(owner, other, kind: .box)
         try await finishLoad()
+        await previousOwner()
+        #expect(occlusion.status == .ready && root.children.count == 1)
         update(owner, nil, id: nil)
         update(UUID(), nil, id: nil)
         update(owner, other, kind: .box)
@@ -282,11 +285,70 @@ import Testing
         let id = UUID()
         update(owner, other, id: id, kind: .box)
         #expect(occlusion.status == .loading)
+        let sameID = try #require(occlusion.loadCompletion)
         occlusion.clear(keepingGeometry: true)
         update(owner, file, id: id, kind: .box)
         try await finishLoad()
+        await sameID()
+        #expect(occlusion.status == .ready && root.children.count == 1)
         update(nil, file)
         #expect(occlusion.status == .idle && root.children.isEmpty)
+    }
+
+    @Test(arguments: [false, true])
+    func aLateSuccessfulLoadCannotReplaceTheSameAnchor(replacementFirst: Bool) async throws {
+        // Simulate a decoder that ignores cancellation. Both requests share
+        // the very same target and source. Only the replacement mesh fits.
+        var requests = [CheckedContinuation<ModelEntity, Never>]()
+        let occlusion = ReferenceOcclusion { _ in
+            await withCheckedContinuation { requests.append($0) }
+        }
+        defer {
+            occlusion.clear()
+            for request in requests { request.resume(returning: ModelEntity()) }
+        }
+        let root = Entity()
+        let owner = UUID(), id = UUID(), url = URL(fileURLWithPath: "/fixture.usdz")
+        let state = StabilizedTrackedState(kind: .box, timestamp: 1, rawWorldTransform: matrix_identity_float4x4,
+            displayWorldTransform: matrix_identity_float4x4, rawBoundingBoxCenter: .zero,
+            rawBoundingBoxExtent: SIMD3(repeating: 0.25), trackingState: .tracked,
+            rawTimestamp: 1, lastSeenTimestamp: 1)
+        let frame = ReplayFrame(index: 0, time: 1, state: state, decision: .corrected, reference: nil)
+        func update() {
+            occlusion.update(owner: owner, anchorID: id, frame: frame, fieldVisible: true, under: root) { _ in url }
+        }
+        func start(_ count: Int) async throws -> @Sendable () async -> Void {
+            update()
+            let finish = try #require(occlusion.loadCompletion)
+            while requests.count < count { try await Task.sleep(for: .milliseconds(1)) }
+            return finish
+        }
+        occlusion.enabled = true
+        let old = try await start(1)
+        occlusion.clear(keepingGeometry: true)
+        let replacement = try await start(2)
+        if !replacementFirst {
+            requests.removeFirst().resume(returning: ModelEntity(mesh: .generateBox(size: 0.1)))
+            await old()
+            #expect(occlusion.status == .loading && root.children.isEmpty)
+            #expect(occlusion.loadCompletion != nil)
+        }
+        requests.removeLast().resume(returning: ModelEntity(mesh: .generateBox(size: 0.25)))
+        await replacement()
+        let mask = try #require(root.findEntity(named: "Reference depth mask"))
+        #expect(occlusion.status == .ready && !mask.isEnabled)
+        update()
+        #expect(mask.isEnabled)
+        if replacementFirst {
+            requests.removeFirst().resume(returning: ModelEntity(mesh: .generateBox(size: 0.1)))
+            await old()
+            #expect(occlusion.status == .ready && mask.isEnabled)
+            #expect(root.findEntity(named: "Reference depth mask") === mask)
+        }
+        update()
+        #expect(occlusion.status == .ready && occlusion.loadCompletion == nil)
+        #expect(root.children.count == 1 && root.findEntity(named: "Reference depth mask") === mask)
+        #expect(mask.isEnabled && requests.isEmpty)
     }
 
     @Test func unsupportedGeometryAndStaleLoadsNeverMaskTheScene() async throws {
@@ -307,9 +369,10 @@ import Testing
         let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".usdz")
         renderer.updateOcclusion(frame: frame, anchorID: id, options: .init(), analytic: true) { _ in url }
         #expect(renderer.occlusion.status == .loading)
+        let unmounted = try #require(renderer.occlusion.loadCompletion)
         renderer.unmount()
         renderer.mount(UUID())
-        await Task.yield()
+        await unmounted()
         #expect(renderer.occlusion.status == .idle)
         #expect(renderer.rootEntity.findEntity(named: "Reference depth mask") == nil)
     }

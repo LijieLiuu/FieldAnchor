@@ -43,7 +43,19 @@ final class ReferenceOcclusion {
     private let pose = Entity()
     @ObservationIgnored private var lastPose: simd_float4x4?
 
-    init() { pose.name = "Reference pose" }
+    private let loadModel: @MainActor (URL) async throws -> ModelEntity
+
+    init(loadModel: @escaping @MainActor (URL) async throws -> ModelEntity = { try await ModelEntity(contentsOf: $0) }) {
+        self.loadModel = loadModel
+        pose.name = "Reference pose"
+    }
+
+    /// Join this specific request even after clear() or a provider restart.
+    /// The caller cannot cancel the job or accidentally wait on its successor.
+    var loadCompletion: (@Sendable () async -> Void)? {
+        guard let loading else { return nil }
+        return { await loading.value }
+    }
 
     /// Only anchor replacement within a running provider may keep geometry.
     /// Never retain the old pose, an in-flight request or an enabled mask.
@@ -102,11 +114,13 @@ final class ReferenceOcclusion {
         geometry = nil
         loadingBounds = ReportedBounds(state)
         status = .loading
-        loading = Task { [weak self, weak parent] in
+        loading = Task { [weak self, weak parent, loadModel] in
             guard !Task.isCancelled else { return }
             let interval = FieldTrace.begin("Load reference mask")
             defer { interval?.end() }
-            let loaded = try? await ModelEntity(contentsOf: url)
+            let loaded = try? await loadModel(url)
+            // A decoder can finish after cancellation. Even the same target
+            // may denote a newer request after a provider restart.
             guard let self, !Task.isCancelled, self.target == next else { return }
             self.loading = nil
             let reported = self.loadingBounds
