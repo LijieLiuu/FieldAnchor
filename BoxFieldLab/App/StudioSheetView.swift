@@ -500,13 +500,13 @@ struct StudioSheetView: View {
     private var labDescription: String {
         var tips = [String]()
         if files.timingDemoURL != nil {
-            tips.append("Compare the movie timestamps with a 30 fps lookup, then choose Read dials.")
+            tips.append("Solar & Lunar opens at Peak. Choose Read dials, then Use rays.")
         }
         if files.photoDemoURL != nil {
             tips.append("Pair 121 shows both eyes at 4.500 s, even with 2D movie playback.")
         }
         if files.inputDemoURL != nil {
-            tips.append("In Motion inputs, compare Cruise with Stop. One report can undo most of a prediction.")
+            tips.append("In Motion inputs, compare Cruise with Stop. Try Requests to see which pictures come back.")
         }
         return tips.joined(separator: " ") + " Your replay stays open."
     }
@@ -606,7 +606,7 @@ struct StudioSheetView: View {
         Text("With stereo decoding, Inspect stereo frame reads both views of one sample. Export renders a new frame with your current filter.")
         if #available(macOS 26, visionOS 26, *) {
             Text("Open a calibrated SDR spatial MOV. Play the muted preview, then pause. Timing compares the picture selected by the movie clock with a 30 fps lookup in the same view. Peak jumps to the largest offset. This read-only inspector has no poses or depth model.")
-            Text("With stereo decoding, switch to Matches to inspect both eyes at one time. With a single decoded view, use Timing. You can still open a saved spatial photo separately.")
+            Text("With stereo decoding, choose Matches to inspect both eyes at one time. In 2D only, Timing is already visible. Choose Peak directly or open a saved spatial photo separately.")
             Text("Choose Freeze on a supported pair to compare it with a reopened HEIC. Difference amplifies each channel 16×. The score uses the actual pixel change. Save HEIC writes the reviewed bytes for both eyes. Max detail may increase the file size.")
         }
     }
