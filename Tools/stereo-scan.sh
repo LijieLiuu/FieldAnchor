@@ -3,17 +3,17 @@
 set -euo pipefail
 unset CDPATH
 usage() {
-    echo 'Usage: bash Tools/stereo-scan.sh movie.mov [--scan-only | --workers] [rounds] or movie.mov (--rows | --frame-timing | --frame-requests)' >&2
+    echo 'Usage: bash Tools/stereo-scan.sh movie.mov [--scan-only | --workers] [rounds] or movie.mov (--rows | --frame-timing | --frame-requests | --frame-sync)' >&2
     exit 64
 }
-(( $# >= 1 )) && [[ "$1" != --frame-timing && "$1" != --frame-requests ]] || usage
+(( $# >= 1 )) && [[ "$1" != --frame-timing && "$1" != --frame-requests && "$1" != --frame-sync ]] || usage
 movie=$1
 shift
 [[ "$movie" = /* ]] || movie="$PWD/$movie"
 mode=compare
 driver=Tools/StereoScanBenchmark.swift
 case "${1:-}" in
-    --frame-timing|--frame-requests)
+    --frame-timing|--frame-requests|--frame-sync)
         (( $# == 1 )) || usage
         if [[ ! -f "$movie" || ! -r "$movie" || ! -s "$movie" ]]; then
             echo 'Choose a readable, nonempty FieldAnchor movie.' >&2

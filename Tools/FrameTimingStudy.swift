@@ -135,11 +135,28 @@ import Foundation
         return output
     }
 
+    /// Diagnostic only. On an authored identity timeline each step must land on i/30.
+    /// Read the encoder's sample flags without asking an image generator for any pictures.
+    private static func syncMap(_ track: AVAssetTrack, count: Int, take: SpatialTake) throws -> [String] {
+        guard let cursor = track.makeSampleCursor(presentationTimeStamp: .zero) else { throw MovieProblem.duration }
+        let hash = SHA256.hash(data: try take.encode()).map { String(format: "%02x", $0) }.joined()
+        var rows = ["index,ptsValue,ptsScale,fullSync,takeSHA256"]
+        for index in 0..<count {
+            let time = cursor.presentationTimeStamp
+            guard time == CMTime(value: Int64(index), timescale: 30) else { throw MovieProblem.duration }
+            let sync = cursor.currentSampleSyncInfo.sampleIsFullSync.boolValue
+            rows.append("\(index),\(time.value),\(time.timescale),\(sync ? 1 : 0),\(hash)")
+            guard cursor.stepInPresentationOrder(byCount: 1) == (index + 1 == count ? 0 : 1)
+            else { throw MovieProblem.duration }
+        }
+        return rows
+    }
+
     @available(macOS 26, *)
     @MainActor private static func run() async throws {
         let args = CommandLine.arguments
-        guard args.count == 3, ["--frame-requests", "--frame-timing"].contains(args[2]) else {
-            throw Failure("Use stereo-scan.sh movie.mov --frame-timing or --frame-requests")
+        guard args.count == 3, ["--frame-requests", "--frame-timing", "--frame-sync"].contains(args[2]) else {
+            throw Failure("Use stereo-scan.sh movie.mov --frame-timing, --frame-requests or --frame-sync")
         }
         let file = ScopedFile(URL(fileURLWithPath: args[1]))
         guard let asset = file.movieAsset else { throw MovieProblem.unsupported }
@@ -150,6 +167,12 @@ import Foundation
         let width = Int(video.dimensions.width), height = Int(video.dimensions.height)
         let count = Int(try await asset.load(.duration).convertScale(30, method: .roundTowardPositiveInfinity).value)
         guard (1...1800).contains(count) else { throw MovieProblem.duration }
+        if args[2] == "--frame-sync" {
+            let rows = try syncMap(track, count: count, take: take)
+            guard try ScopedFile.MovieStamp(file.url) == stamp else { throw StereoMovieFrame.Problem.changed }
+            print(rows.joined(separator: "\n"))
+            return
+        }
         let order = shuffled(count)
         if args[2] == "--frame-requests" {
             let expected = try await reference(asset, count: count, width: width, height: height)

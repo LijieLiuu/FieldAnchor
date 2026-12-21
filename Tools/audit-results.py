@@ -1023,6 +1023,119 @@ def authored_pictures(root):
           f"{total(runs.values(), 'active_comparisons') + total(runs.values(), 'successor_comparisons')} "
           f"indexed raster comparisons across {len(runs)} runs")
 
+    sync_study(root, requests, digests)
+
+
+def sync_study(root, original, hashes):
+    """Evaluate the measured and nominal sync maps without using the study driver."""
+    formats = ("standard", "spatial")
+    design = {}
+    for trial in (1, 2):
+        for i, (k, fmt) in enumerate(product((1, 6, 15, 30), formats), 1):
+            design[f"orbit-{trial}-{fmt}-{k}"] = trial, i if trial == 1 else 9 - i, "steadyOrbit", fmt, k, 96
+        for i, (take, fmt) in enumerate(product(("hiddenStop", "phoneLift"), formats), 1):
+            n = 240 if take == "hiddenStop" else 225
+            design[f"control-{trial}-{take}-{fmt}"] = trial, i, take, fmt, 30, n
+    movies = table(root, "sync-movies", "clip", {(c,) for c in design},
+                   "trial order take format interval sha256 takeSHA256 bytes codec width_px height_px frames "
+                   "distinct_frames measured_requests first_index active_comparisons successor_comparisons "
+                   "terminal_checks first_ms median_ms p95_ms max_ms read_peak_rss_bytes")
+    samples = table(root, "sync-samples", "clip index", {(c, i) for c, spec in design.items() for i in range(spec[-1])},
+                    "fullSync default defaultIntended defaultReported rounded roundedIntended roundedReported "
+                    "rational rationalIntended rationalReported")
+
+    def digest(value):
+        return isinstance(value, str) and len(value) == 64 and all(x in "0123456789abcdef" for x in value)
+
+    takes = {}
+    scores = {True: [0] * 7, False: [0] * 7}
+    for clip, (trial, order, take, fmt, k, count) in design.items():
+        movie = movies[clip,]
+        orbit = take == "steadyOrbit"
+        check(digest(movie["sha256"]) and digest(movie["takeSHA256"]) and
+              takes.setdefault(take, movie["takeSHA256"]) == movie["takeSHA256"], f"Sync input {clip}")
+        check(all(type(movie[f]) is int for f in movie if f not in
+                  ("clip", "take", "format", "sha256", "takeSHA256", "codec") and not f.endswith("_ms")),
+              f"Sync counters {clip}")
+        check((movie["trial"], movie["order"], movie["take"], movie["format"], movie["interval"]) ==
+              (trial, order, take, fmt, k) and movie["codec"] == ("H.264" if fmt == "standard" else "MV-HEVC")
+              and (movie["width_px"], movie["height_px"]) == (1280, 720), f"Sync design {clip}")
+        check(movie["frames"] == movie["measured_requests"] == movie["distinct_frames"] == count and
+              movie["first_index"] == {96: 37, 225: 31, 240: 67}[count] and
+              (movie["active_comparisons"], movie["successor_comparisons"], movie["terminal_checks"]) ==
+              (2 * count, 2 * count - 2, 2), f"Sync timing coverage {clip}")
+        check(0 < movie["median_ms"] <= movie["p95_ms"] <= movie["max_ms"] and
+              0 < movie["first_ms"] <= movie["max_ms"] and movie["read_peak_rss_bytes"] > 0 and movie["bytes"] > 0,
+              f"Sync timing {clip}")
+        if not orbit and trial == 1:
+            check(movie["sha256"] == hashes[take, fmt], f"Original movie digest {clip}")
+        pins = [i for i in range(count) if samples[clip, i]["fullSync"]]
+        check(pins and pins[0] == 0, f"First sync sample {clip}")
+        if orbit:
+            stride = {1: (1, 1), 6: (5, 4), 15: (13, 12), 30: (29, 28)}[k][formats.index(fmt)]
+            check(pins == list(range(0, count, stride)), f"Observed sync map {clip}")
+        for i in range(count):
+            r = samples[clip, i]
+            check(all(type(v) is int for key, v in r.items() if key != "clip") and r["fullSync"] in (0, 1),
+                  f"Sync sample {clip} {i}")
+            for policy in ("default", "rounded", "rational"):
+                j = r[policy]
+                check(0 <= j < count and r[policy + "Reported"] == 1 and r[policy + "Intended"] == int(i == j),
+                      f"Sync pixels {clip} {i} {policy}")
+                if not orbit and trial == 1:
+                    check(j == original[take, fmt, policy, i]["actualIndex"], f"Replayed selection {clip} {i}")
+            check(r["rational"] == i and r["rounded"] == i - int(i % 3 == 1), f"Exact requests {clip} {i}")
+            # Minimize the distance first. Resolve ties by an independent forward scan.
+            distance = min(abs(j - i) for j in pins)
+            candidates = [j for j in pins if abs(j - i) == distance]
+            actual = r["default"]
+            check(actual == candidates[0], f"Archived nearest sync observation {clip} {i}")
+            nominal = min(range(0, count, k), key=lambda j: abs(j - i))
+            values = (1, actual != nominal, len(candidates) > 1, i > pins[-1], actual < i, actual > i, r["rounded"] != i)
+            scores[orbit] = [a + b for a, b in zip(scores[orbit], values)]
+    check(len(set(takes.values())) == 3 and len({m["sha256"] for m in movies.values()}) == 24, "Sync fixture IDs")
+    check(scores[True] == [1536, 942, 66, 74, 578, 438, 512] and
+          scores[False] == [1860, 1740, 32, 88, 955, 835, 620], "Sync map coverage and misses")
+    a, b = (f"control-{trial}-hiddenStop-standard" for trial in (1, 2))
+    shifts = [abs(samples[a, i]["default"] - samples[b, i]["default"]) for i in range(240)]
+    check([shifts.count(d) for d in (0, 2, 27)] == [43, 184, 13] and
+          (samples[a, 43]["default"], samples[b, 43]["default"]) == (56, 29), "Re-encode example")
+    print("Sync map predicted 1,536/1,536 defaults on Steady orbit and 1,860/1,860 on the two control exports")
+
+    views = {"standard": ("center",), "spatial": ("left", "right")}
+    keys = {(clip, i, v) for clip, (_, _, take, fmt, _, n) in design.items() if take == "steadyOrbit"
+            for i in range(n) for v in views[fmt]}
+    quality = table(root, "sync-fidelity", "clip index view", keys, "referenceSHA256 squaredRGB peak swappedSquaredRGB")
+    references = {}
+    channels = 1280 * 720 * 3
+    for (clip, i, view), r in quality.items():
+        ref, err, peak, swapped = (r[f] for f in ("referenceSHA256", "squaredRGB", "peak", "swappedSquaredRGB"))
+        check(type(i) is int and digest(ref) and references.setdefault((i, view), ref) == ref,
+              f"Reference mismatch {clip} {i} {view}")
+        check(type(err) is int and type(peak) is int and 0 < peak <= 255 and peak ** 2 <= err <= channels * peak ** 2,
+              f"RGB score {clip} {i} {view}")
+        check(swapped == "" if view == "center" else type(swapped) is int and err < swapped <= channels * 255 ** 2,
+              f"Swapped control {clip} {i} {view}")
+        if design[clip][0] == 2:
+            prior = quality[clip.replace("orbit-2-", "orbit-1-"), i, view]
+            check(all(r[key] == prior[key] for key in r if key != "clip"), f"Replicate {clip} {i} {view}")
+    check(len(set(references.values())) == 288, "Orbit reference diversity")
+    targets = {
+        "standard": [(2444874, 35.46, 153, 10.950, 13.138), (2190770, 38.68, 120, 14.121, 13.965),
+                     (1635532, 38.68, 123, 14.648, 15.803), (1490759, 38.71, 123, 15.705, 15.609)],
+        "spatial": [(4035809, 41.21, 71, 10.772, 12.823), (2804099, 42.36, 64, 13.725, 14.171),
+                    (2505339, 42.34, 66, 15.463, 14.552), (2471769, 42.29, 66, 15.333, 15.341)]}
+    for fmt, conditions in targets.items():
+        for k, (size, db, peak, first, second) in zip((1, 6, 15, 30), conditions):
+            for trial, ms in enumerate((first, second), 1):
+                name = f"orbit-{trial}-{fmt}-{k}"
+                rows = [r for (c, _, _), r in quality.items() if c == name]
+                mse = total(rows, "squaredRGB") / (channels * len(rows))
+                close(10 * math.log10(255 ** 2 / mse), db, f"Orbit pooled RGB {name}", .00501)
+                check(max(r["peak"] for r in rows) == peak and movies[name,]["bytes"] == size and
+                      movies[name,]["median_ms"] == ms, f"Orbit cost {name}")
+    print("Orbit fidelity, 2,304 view comparisons and 1,536 off-eye controls checked")
+
 
 def reader_concurrency(root):
     # Balanced process order, validated independently of the Swift driver.
