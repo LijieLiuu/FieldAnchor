@@ -70,7 +70,7 @@ Try **⌘3 → Probe → Example pair** at 3.50 s. Holding the false rotation pu
 
 ## Replay measured camera motion
 
-[Drive a virtual phone with six optical trajectories](BoxFieldLab/Docs/MOTION.md) from the TUM RGB-D benchmark. The example takes use measured poses and simulated delivery. In `plant`, pause at **20.792300** and select **Close-up**. Under **3D rotation**, compare **Standard**, **Sustained** and **Adaptive** while holding the camera and cursor fixed. Whole-replay angle RMS is about 2.42°, 1.56° and 1.18° respectively on this example. A better average can hide a larger peak.
+[Drive a virtual phone with six optical trajectories](BoxFieldLab/Docs/MOTION.md) from the TUM RGB-D benchmark. The example takes use measured poses and simulated delivery. In `plant`, choose **Angle error** in the timeline menu. Press **⌘G**, enter **11.582600** and select **Close-up**. Under **3D rotation**, switch from **Sustained** to **Adaptive**. Angle error rises from **2.0° to 6.2°** while whole-replay angular RMS falls from **1.56° to 1.18°**. The larger local error follows a gap in the observations.
 
 The [offline inertial study](BoxFieldLab/Docs/FUSION_RESULTS.md) adds a second measured sensor on the moving body. Compare it with optical velocity, change the simulated delay or mounting alignment, and inspect the failure cases. Create an interactive report locally with `python3 Tools/fusion-report.py --output /tmp/fieldanchor-study.html`. Pick an unused output filename on repeat runs. No headset IMU substitutes for an independently moving object.
 

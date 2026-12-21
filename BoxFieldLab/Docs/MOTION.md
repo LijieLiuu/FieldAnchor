@@ -22,7 +22,13 @@ Run from the repository root with Xcode selected. [TUMTrajectory.swift](../../To
 )
 ```
 
-[Open FieldAnchor](../../README.md) and load `TUM-fr1-plant-lag4.json`. Pause, press **⌘G**, enter **20.792300** and select **Close-up**. Keep **Balanced** selected. Under **3D rotation**, switch between the three policies. Compare **Angle error** and **Center error** in the plot with whole-replay **Angle RMS**. Repeat on `TUM-fr1-desk-lag4.json` at **11.659800**.
+[Open FieldAnchor](../../README.md) and load `TUM-fr1-plant-lag4.json`. The plot starts on **Position error**. Open its menu, choose **Angle error** and turn off **Hold** to focus on the displayed pose. Keep **Balanced** selected.
+
+1. Under **3D rotation**, choose **Adaptive** and wait for **Angle RMS**. Open the plot menu again and choose **Display** under **Jump to chart peak**. At **11.432499 s**, the visible error is 8.6°. The last delivery was only 9.999 ms ago, yet **Pose age** is 240 ms. A 200 ms gap in the optical log made a four-report delay much longer than usual.
+2. Press **⌘G**, enter **11.582600** and choose **Go**, then **Close-up**. Pose age is back near 40 ms. Leave the playhead and camera fixed. Switching from **Adaptive** to **Sustained** reduces **Angle error** from **6.2° to 2.0°** and increases the whole-replay **Angle RMS** from **1.18° to 1.56°**. The first number is the error now. The second summarizes the replay.
+3. **Why this time?** We scanned the delivery instants for the largest disadvantage of Adaptive versus Sustained on this example. It is a deliberately selected failure. The earlier chart peak falls between deliveries and uses an interpolated reference. The second comparison is at a recorded instant.
+
+The film uses the middle event at **20.792300 s**. Both alternative models round to **0.5°** in the side panel there. The table shows the underlying measurements at higher precision. For a second example, open `TUM-fr1-desk-lag4.json` and enter **11.659800**. Choose **Angle error**, then **Center error** from the timeline menu.
 
 | Balanced policy | Plant angle now | Plant angle RMS | Desk angle now | Desk center now |
 | --- | ---: | ---: | ---: | ---: |
