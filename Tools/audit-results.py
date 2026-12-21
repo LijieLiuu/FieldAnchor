@@ -943,6 +943,87 @@ def compare_tracking(root, rerun):
     print("Tracking comparison, 1,794 synthetic and 9,872 optical, fusion and outage rows identical at saved precision")
 
 
+def authored_pictures(root):
+    """Check the two clock domains independently on the four archived movies."""
+    clips = (("hiddenStop", "standard"), ("phoneLift", "spatial"),
+             ("hiddenStop", "spatial"), ("phoneLift", "standard"))
+    counts = {"hiddenStop": 240, "phoneLift": 225}
+    methods = ("default", "rounded", "rational")
+    requests = table(root, "frame-requests", "take format policy index",
+                     {(t, f, p, i) for t, f in clips for p in methods for i in range(counts[t])},
+                     "requestValue requestScale actualValue actualScale actualIndex "
+                     "matchesIntendedPixels matchesReportedPixels")
+    errors = {p: [] for p in methods}
+    differs_from_request = {p: 0 for p in methods}
+    for key, row in requests.items():
+        take, _, policy, i = key
+        check(all(type(v) is int and v >= 0 for k, v in row.items()
+                  if k not in ("take", "format", "policy")), f"Invalid frame value {key}")
+        rounded = policy == "rounded"
+        target = ((i * 1_000_000 + 15) // 30, 1_000_000) if rounded else (i, 30)
+        check((row["requestValue"], row["requestScale"]) == target, f"Frame request {key}")
+        n, d, j = row["actualValue"], row["actualScale"], row["actualIndex"]
+        check(d > 0 and j < counts[take] and n * 30 == d * j, f"Returned picture time {key}")
+        if rounded:
+            check(j == i - int(i % 3 == 1), f"Wrong rounded frame {key}")
+        # These specific movies have distinct content at every timestamp.
+        check(row["matchesReportedPixels"] == 1 and row["matchesIntendedPixels"] == int(j == i),
+              f"Returned picture pixels {key}")
+        differs_from_request[policy] += int(n * target[1] != d * target[0])
+        errors[policy].append(abs(i - j))
+    for policy, misses, off_request, p95, peak in zip(methods, (895, 310, 0), (895, 620, 0),
+                                                    (14, 1, 0), (21, 1, 0)):
+        values = sorted(errors[policy])
+        check((len(values), sum(map(bool, values)), differs_from_request[policy],
+               values[math.ceil(.95 * len(values)) - 1], max(values)) ==
+              (930, misses, off_request, p95, peak), f"Frame request controls {policy}")
+
+    check(requests["phoneLift", "standard", "default", 224]["actualIndex"] == 203,
+          "Expected the H.264 phone tail 21 frames early")
+
+    runs = table(root, "frame-timing", "trial order take format",
+                 {(r, k, *clips[(r + k - 2) % 4]) for r, k in product(range(1, 5), repeat=2)},
+                 "sha256 codec width_px height_px frames distinct_frames measured_requests first_index "
+                 "active_comparisons successor_comparisons terminal_checks first_ms median_ms p95_ms "
+                 "max_ms read_peak_rss_bytes")
+    digests = {}
+    for key, row in runs.items():
+        _, _, take, fmt = key
+        n = counts[take]
+        digest = row["sha256"]
+        check(isinstance(digest, str) and len(digest) == 64 and all(c in "0123456789abcdef" for c in digest)
+              and digests.setdefault((take, fmt), digest) == digest, f"Timing fixture {key}")
+        check(row["codec"] == ("H.264" if fmt == "standard" else "MV-HEVC")
+              and (row["width_px"], row["height_px"]) == (1280, 720), f"Timing movie {key}")
+        check(row["frames"] == row["distinct_frames"] == row["measured_requests"] == n
+              and row["first_index"] == (67 if n == 240 else 31), f"Timing requests {key}")
+        check((row["active_comparisons"], row["successor_comparisons"], row["terminal_checks"]) ==
+              (2 * n, 2 * (n - 1), 2), f"Timing comparisons {key}")
+        check(all(type(row[k]) is int for k in ("trial", "order", "frames", "distinct_frames", "first_index",
+                                                 "measured_requests", "active_comparisons", "successor_comparisons",
+                                                 "terminal_checks", "read_peak_rss_bytes")), f"Timing counters {key}")
+        check(0 < row["median_ms"] <= row["p95_ms"] <= row["max_ms"]
+              and 0 < row["first_ms"] == row["max_ms"] and row["read_peak_rss_bytes"] > 0,
+              f"Timing measurements {key}")
+    check(len(set(digests.values())) == 4, "Expected four separate movie files")
+    for metric, low, high in (("first_ms", 118.6, 144.8), ("median_ms", 17.0, 18.0),
+                              ("p95_ms", 18.8, 20.8), ("read_peak_rss_bytes", 37.8, 44.0)):
+        scale = 2**20 if metric == "read_peak_rss_bytes" else 1
+        values = [row[metric] / scale for row in runs.values()]
+        close(min(values), low, f"Minimum {metric}", .05001)
+        close(max(values), high, f"Maximum {metric}", .05001)
+    published = ((132.14, 17.63, 19.66, 38.73), (130.00, 17.28, 19.57, 40.85),
+                 (129.62, 17.13, 19.10, 41.34), (125.26, 17.78, 20.05, 38.38))
+    for clip, targets in zip(clips, published):
+        group = [row for key, row in runs.items() if key[2:] == clip]
+        for metric, target in zip(("first_ms", "median_ms", "p95_ms", "read_peak_rss_bytes"), targets):
+            scale = 2**20 if metric == "read_peak_rss_bytes" else 1
+            close(median(row[metric] for row in group) / scale, target, f"{clip} {metric}", .00501)
+    print(f"Authored movies: {len(requests)} generator requests, "
+          f"{total(runs.values(), 'active_comparisons') + total(runs.values(), 'successor_comparisons')} "
+          f"indexed raster comparisons across {len(runs)} runs")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("directory", nargs="?", type=Path, default=DEFAULT, help="Measurements directory")
@@ -962,6 +1043,7 @@ def main():
         dials(root, lab)
     playback(root)
     pause_selection(root)
+    authored_pictures(root)
     print("PASS. CSV consistency and derived metrics only. No sensor replay, pixel decode or device run.")
 
 
