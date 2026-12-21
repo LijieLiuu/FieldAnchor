@@ -108,17 +108,29 @@ final class TrackingCoordinator {
         return nil
     }
 
+    private func pauseStream() {
+        guard clock.pause() else { return }
+        mappedClock = false
+        interrupted?()
+    }
+
+    private func restartClock(_ recover: (() -> Void)?) {
+        if let recover { recover() }
+        else { fail("The tracking clock changed again. Restart tracking.") }
+    }
+
     private func listen(to current: ARKitSession, provider: ObjectTrackingProvider,
                         kinds: [ReferenceObject.ID: TrackedObjectKind], recover: (() -> Void)?) {
         updates = Task { [weak self] in
             for await change in provider.anchorUpdates {
                 guard let self, self.session === current, !Task.isCancelled else { return }
                 let delivery = CACurrentMediaTime()
-                guard provider.state == .running, let kind = kinds[change.anchor.referenceObject.id] else { continue }
+                let state = provider.state
+                if state == .paused { self.pauseStream() }
+                guard state == .running, let kind = kinds[change.anchor.referenceObject.id] else { continue }
                 guard let time = self.clock.time(sensor: change.timestamp, received: delivery) else {
                     guard self.clock.needsRestart else { continue }
-                    if let recover { recover() }
-                    else { self.fail("The tracking clock changed again. Restart tracking.") }
+                    self.restartClock(recover)
                     return
                 }
                 // Never mix timestamps from different epochs in one filter
@@ -151,10 +163,13 @@ final class TrackingCoordinator {
                     self.phase = state.description.capitalized
                     if let error { self.fail(error.localizedDescription) }
                     else if state == .stopped { self.fail("ARKit stopped. Restart tracking.") }
-                    else if state == .paused {
-                        self.clock = SensorClock()
-                        self.mappedClock = false
-                        self.interrupted?()
+                    else if state == .paused { self.pauseStream() }
+                    else if state == .running {
+                        self.clock.resume(at: CACurrentMediaTime())
+                        if self.clock.needsRestart {
+                            self.restartClock(recover)
+                            return
+                        }
                     }
                 @unknown default: break
                 }

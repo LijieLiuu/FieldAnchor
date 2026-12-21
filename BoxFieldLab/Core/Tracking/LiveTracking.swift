@@ -9,6 +9,28 @@ struct SensorClock: Sendable {
     private(set) var didRealign = false
     private var newestSensor = -Double.infinity
     private(set) var needsRestart = false
+    private var paused = false
+    private var resumeBoundary: Double?
+
+    /// State changes and anchors arrive on independent sequences. Once a pause
+    /// is observed, even a provider whose state already reads "running" must
+    /// wait for the matching event before it can seed the next acquisition.
+    mutating func pause() -> Bool {
+        guard !paused else { return false }
+        paused = true
+        suspect = nil
+        didRealign = false
+        return true
+    }
+
+    mutating func resume(at now: Double) {
+        guard paused, now.isFinite else { return }
+        paused = false
+        resumeBoundary = now
+        // The first delivery can bias an inferred offset. A host-time
+        // cutoff on that stream could admit an old anchor as new.
+        if mappedEpoch { needsRestart = true }
+    }
 
     // A different epoch can look like a queue of old updates. Detect a
     // sustained clock conflict, but never promote the suspect poses to "now".
@@ -28,7 +50,23 @@ struct SensorClock: Sendable {
     mutating func time(sensor: Double, received: Double) -> Double? {
         didRealign = false
         let difference = received - sensor
-        guard difference.isFinite, !needsRestart else { return nil }
+        guard difference.isFinite, !paused, !needsRestart else { return nil }
+        if let resumeBoundary {
+            // A long pause must not turn its last buffered pose into the
+            // origin of a new, delivery-aligned epoch. If no clock was ever
+            // established require sustained evidence before requesting a
+            // fresh provider for an unfamiliar time base.
+            if offset == nil && abs(difference) > Self.epochDistance {
+                needsRestart = confirmed(.restart, sensor: sensor, received: received)
+                return nil
+            }
+            if sensor < resumeBoundary {
+                if sensor < newestSensor - Self.epochDistance && difference > Self.epochDistance {
+                    needsRestart = confirmed(.restart, sensor: sensor, received: received)
+                }
+                return nil
+            }
+        }
         // Never let a rejected first packet commit an epoch. In particular
         // a small future timestamp must not lock a later relative stream
         // into the host time base before a single valid report has arrived.
